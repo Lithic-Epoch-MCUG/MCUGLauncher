@@ -48,3 +48,9 @@ cargo check --manifest-path src-tauri/Cargo.toml
 - [V2 状态与迁移方案](docs/BACKEND_V2.md)
 - [UI 迁移说明](docs/UI_PORTING.md)
 - [DTO JSON Schema](schemas/README.md)
+
+## 开源协议
+
+Copyright (C) 2026 Lithic-Epoch-MCUG / MCUG Launcher contributors
+
+本项目基于 [GNU General Public License v3.0 (GPL-3.0-only)](LICENSE) 开源。基于 `@mcugl/frontpack-sdk` 与 `mcugl.kernel/v1` 协议开发的第三方前端包（`.mcuglf`）可自由选择开源或闭源协议。
