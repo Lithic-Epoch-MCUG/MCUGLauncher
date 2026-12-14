@@ -3,10 +3,14 @@ name: CI
 on:
   push:
     branches:
+      - main
+      - 'feat/**'
       - tauri
       - 'tauri-feat/**'
   pull_request:
     branches:
+      - main
+      - 'feat/**'
       - tauri
       - 'tauri-feat/**'
   workflow_dispatch:
@@ -38,15 +42,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: Lithic-Epoch-MCUG/mcugl-frontpack-sdk
-          ref: main
-          path: .sdk-upstream
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/check-backend-sdk.mjs --sdk .sdk-upstream
+      - run: node scripts/check-backend-sdk.mjs --sdk packages/frontpack-sdk
 
   frontend:
     runs-on: ubuntu-latest
@@ -60,4 +59,5 @@ jobs:
       - run: npm run build
       - run: npm run dto:check
       - run: npm run sdk:check
+      - run: npm run buildtool:test
       - run: npm run frontend:audit

@@ -28,7 +28,10 @@ function parseArgs(argv) {
       }
     }
   }
-  return { sdkDir: sdkDir ? resolve(sdkDir) : resolve("node_modules/@mcugl/frontpack-sdk") };
+  const defaultSdk = existsSync(resolve("packages/frontpack-sdk"))
+    ? resolve("packages/frontpack-sdk")
+    : resolve("node_modules/@mcugl/frontpack-sdk");
+  return { sdkDir: sdkDir ? resolve(sdkDir) : defaultSdk };
 }
 
 function resolveSdkCommandsFile(sdkDir) {

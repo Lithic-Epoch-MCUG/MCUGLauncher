@@ -1,0 +1,71 @@
+name: Sync Packages to External Mirrors
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'packages/frontpack-sdk/**'
+      - 'packages/frontpack-buildtool/**'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: frontpack-sdk
+            source: packages/frontpack-sdk
+            repo: Lithic-Epoch-MCUG/mcugl-frontpack-sdk
+            build: true
+          - name: frontpack-buildtool
+            source: packages/frontpack-buildtool
+            repo: Lithic-Epoch-MCUG/mcugl-frontpack-buildtool
+            build: false
+    steps:
+      - name: Check mirror token
+        id: token
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$SYNC_TOKEN" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 secrets.SYNC_PACKAGES_TOKEN，跳过同步到 ${{ matrix.repo }}。如需自动同步外部镜像仓库，请在仓库 Settings → Secrets 中添加具有目标仓库 contents:write 权限的 PAT。"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.enabled == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.enabled == 'true' && matrix.build
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build workspace package
+        if: steps.token.outputs.enabled == 'true' && matrix.build
+        run: |
+          npm ci
+          npm run sdk:build
+
+      - name: Sync ${{ matrix.source }} to ${{ matrix.repo }}
+        if: steps.token.outputs.enabled == 'true'
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_PACKAGES_TOKEN }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${SYNC_TOKEN}@github.com/${{ matrix.repo }}.git" /tmp/mirror
+          rsync -av --delete --exclude='.git' --exclude='node_modules' "${{ matrix.source }}/" /tmp/mirror/
+          cd /tmp/mirror
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to sync for ${{ matrix.repo }}."
+            exit 0
+          fi
+          git commit -m "chore: sync ${{ matrix.name }} from MCUGLauncher@${GITHUB_SHA::7}"
+          git push origin main

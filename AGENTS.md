@@ -18,12 +18,12 @@ MCUGLauncher 的官方前端与第三方前端包（`.mcuglf`）共享同一套�
 
 1. **后端注册**：在 `src-tauri/src/lib.rs` 的 `tauri::generate_handler![...]` 中注册命令。
 2. **内核方法表登记**：在 `src-tauri/src/commands/kernel.rs` 的 `METHODS` 常量数组中添加命令名，并同步更新该文件单元测试中的 `METHODS.len()` 断言。
-3. **同步 SDK 与构建工具**（位于仓库 [`mcugl-buildtool`](https://github.com/Ecmon-mc/mcugl-buildtool)）：
-   - `sdk` 分支（`@mcugl/frontpack-sdk`）：更新 `src/commands.ts`、`src/methods.ts`，重新编译 `dist/`，升级版本号并发布 npm。
-   - `buildtool` 分支（`@mcugl/frontpack-buildtool`）：同步更新 `shared/kernel-methods.json`、`shared/pack-frontend.mjs`、`templates/vite-react/frontend/src/actions.ts`、`tests/create.test.mjs`，运行 `npm test` 通过后升级版本号并发布 npm。
-4. **更新本仓库依赖与演示后端**：
-   - 升级 `MCUGLauncher/package.json` 中的 `@mcugl/frontpack-sdk` 依赖，确保 `npm run sdk:check` 通过。
+3. **同步仓库内 SDK 与构建工具（Monorepo `packages/`）**：
+   - `packages/frontpack-sdk`（`@mcugl/frontpack-sdk`）：更新 `src/commands.ts`、`src/methods.ts`、`src/generated.ts`（如有 DTO 变更），运行 `npm run sdk:build` 重新编译 `dist/`。
+   - `packages/frontpack-buildtool`（`@mcugl/frontpack-buildtool`）：同步更新 `shared/kernel-methods.json`、`shared/pack-frontend.mjs`、`templates/vite-react/frontend/src/actions.ts`、`tests/create.test.mjs`，运行 `npm run buildtool:test` 通过。
+4. **更新演示后端**：
    - 同步在 `src/demo/backend.ts` 补齐演示模式分支，避免 `npm run dev:demo` 报错。
+   - 对外发版时再统一 bump `packages/*` 版本号并发布 npm；如配置了 `SYNC_PACKAGES_TOKEN`，合入 `main` 后 GitHub Actions 会自动同步到外部镜像仓库。
 
 ---
 
@@ -31,11 +31,13 @@ MCUGLauncher 的官方前端与第三方前端包（`.mcuglf`）共享同一套�
 
 ### 前端 CI（在 `MCUGLauncher/` 目录执行）
 ```bash
-npm ci               # CI 中执行；本地依赖已装可跳过
-npm run build        # tsc 类型检查 + vite 生产构建
-npm run dto:check    # 校验 schema 生成的 src/types/generated.ts 与定义一致
-npm run sdk:check    # 校验 @mcugl/frontpack-sdk 的 KERNEL_METHODS 与 kernel.rs::METHODS 完全一致
-npm run frontend:audit  # 审计 UI 解耦边界（@tauri-apps 白名单、call/callHost 边界、public/frontend.json）
+npm ci                    # CI 中执行；本地依赖已装可跳过
+npm run build             # 构建 packages/frontpack-sdk + tsc 类型检查 + vite 生产构建
+npm run dto:check         # 校验 schema 生成的 src/types/generated.ts 与定义一致
+npm run sdk:check         # 校验 packages/frontpack-sdk 的 KERNEL_METHODS 与 kernel.rs::METHODS 完全一致
+npm run backend:sdk:check # 校验后端命令注册与参数签名和 packages/frontpack-sdk 完全对齐
+npm run buildtool:test    # 校验 packages/frontpack-buildtool 方法表、模板与打包测试
+npm run frontend:audit    # 审计 UI 解耦边界（@tauri-apps 白名单、call/callHost 边界、public/frontend.json）
 ```
 
 ### 后端 CI（在 `MCUGLauncher/src-tauri/` 目录执行）
