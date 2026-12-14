@@ -4,7 +4,7 @@ import { compile } from "json-schema-to-typescript";
 const schemaFiles = (await readdir("schemas"))
   .filter((file) => file.endsWith(".schema.json"))
   .sort();
-const outputPath = "src/types/generated.ts";
+const outputPath = "packages/frontpack-sdk/src/generated.ts";
 const header = `/* eslint-disable */\n/**\n * GENERATED FILE — do not edit by hand.\n * Source: schemas/*.schema.json\n * Run: npm run dto:generate\n */\n\n`;
 const definitions = {};
 for (const file of schemaFiles) {
@@ -19,6 +19,6 @@ const output = await compile({
   $defs: definitions,
 }, "LauncherDTO", { bannerComment: "", style: { singleQuote: false, semi: true }, additionalProperties: false });
 
-await mkdir("src/types", { recursive: true });
+await mkdir("packages/frontpack-sdk/src", { recursive: true });
 await writeFile(outputPath, header + output, "utf8");
 console.log(`Generated ${outputPath} from ${schemaFiles.join(", ")}`);

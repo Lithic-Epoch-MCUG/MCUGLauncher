@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LiquidGlassRect } from "@mcugl/frontpack-sdk";
 import DiscoverIcon from "../assets/icons/capsule/DiscoverIcon.svg";
 import DiscoverIconActive from "../assets/icons/capsule/DiscoverIconActive.svg";
@@ -10,12 +10,14 @@ import launchIcon from "../assets/icons/capsule/LaunchIcon.svg";
 import launchIconActive from "../assets/icons/capsule/LaunchIconActive.svg";
 import settingsIcon from "../assets/icons/capsule/SettingsIcon.svg";
 import settingsIconActive from "../assets/icons/capsule/SettingsIconActive.svg";
-import AccountPage from "../pages/AccountPage";
-import DiscoverPage, { type DiscoverSectionKey } from "../pages/DiscoverPage";
-import DownloadPage from "../pages/DownloadPage";
 import HomePage from "../pages/HomePage";
-import InstanceManagerPage from "../pages/InstanceManagerPage";
-import SettingsPage from "../pages/SettingsPage";
+import type { DiscoverSectionKey } from "../pages/DiscoverPage";
+
+const AccountPage = lazy(() => import("../pages/AccountPage"));
+const DiscoverPage = lazy(() => import("../pages/DiscoverPage"));
+const DownloadPage = lazy(() => import("../pages/DownloadPage"));
+const InstanceManagerPage = lazy(() => import("../pages/InstanceManagerPage"));
+const SettingsPage = lazy(() => import("../pages/SettingsPage"));
 import TopStatus from "./TopStatusButtons";
 import { useLauncher } from "../state/launcher";
 import { useI18n } from "../i18n";
@@ -303,7 +305,9 @@ export default function Shell() {
             <main className="page-host">
               {error.length > 0 ? <div className="backend-error">{error}</div> : null}
               <div className={stageClass} ref={stageRef}>
-                <div className={fadeClass}>{content}</div>
+                <div className={fadeClass}>
+                  <Suspense fallback={null}>{content}</Suspense>
+                </div>
               </div>
             </main>
           </div>

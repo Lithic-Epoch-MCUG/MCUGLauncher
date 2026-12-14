@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import defaultWallpaperUrl from "../assets/wallpaper/TmpBackground.png";
+import defaultWallpaperUrl from "../assets/wallpaper/default-wallpaper.jpg";
 
 export type WallpaperSelection =
   | { kind: "preset"; id: "default" }

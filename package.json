@@ -14,7 +14,7 @@
     "build": "npm run sdk:build && tsc && vite build",
     "build:demo": "npm run sdk:build && tsc && vite build --mode demo",
     "dto:generate": "node scripts/split-schemas.mjs && node scripts/annotate-schemas.mjs && node scripts/generate-dto.mjs",
-    "dto:check": "npm run dto:generate && git diff --exit-code -- src/types/generated.ts",
+    "dto:check": "npm run dto:generate && git diff --exit-code -- packages/frontpack-sdk/src/generated.ts",
     "sdk:check": "node scripts/check-sdk.mjs",
     "backend:sdk:check": "node scripts/check-backend-sdk.mjs",
     "buildtool:test": "npm --workspace @mcugl/frontpack-buildtool test",
