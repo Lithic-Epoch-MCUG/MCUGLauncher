@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { addLoginSource, removeLoginSource } from "../api/commands/accounts";
+import { addLoginSource, removeLoginSource, updateLoginSource } from "../api/commands/accounts";
 import { AppInput } from "../components/AppInput";
 import Modal from "../components/Modal";
 import { LOGIN_SOURCES } from "../config/loginSources";
@@ -11,7 +11,11 @@ export type LoginSourceLibrary =
   | { status: "ready"; sources: LoginSourceInfo[] };
 
 type SourceInput = Parameters<typeof addLoginSource>[0];
-type View = { type: "list" } | { type: "add" } | { type: "delete"; source: LoginSourceInfo };
+type View =
+  | { type: "list" }
+  | { type: "add" }
+  | { type: "rename"; source: LoginSourceInfo }
+  | { type: "delete"; source: LoginSourceInfo };
 
 const AUTH_LABELS = { yggdrasil: "Yggdrasil", oauth: "OAuth" } as const;
 const OAUTH_FIELDS = ["clientId", "scope", "deviceCodePath", "tokenPath"] as const;
@@ -101,8 +105,8 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
       >
         <form id="login-source-form" className="account-add-panel" onSubmit={submitSource} noValidate>
           <label className="account-add-field">
-            <span className="account-add-label">名称</span>
-            <AppInput name="name" required autoFocus disabled={busy} />
+            <span className="account-add-label">别名 / 名称</span>
+            <AppInput name="name" placeholder="例如：红石皮肤站" required autoFocus disabled={busy} />
           </label>
           <label className="account-add-field">
             <span className="account-add-label">API 地址</span>
@@ -123,6 +127,46 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
               <AppInput name={field} disabled={busy} />
             </label>
           ))}
+          {message && <p className="status" role="alert">{message}</p>}
+        </form>
+      </Modal>
+    );
+  }
+
+  if (view.type === "rename") {
+    const { source } = view;
+    const submitRename = (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const name = String(data.get("name") ?? "").trim();
+      if (!name) {
+        setMessage("请输入来源别名。");
+        return;
+      }
+      void save(() => updateLoginSource({ id: source.id, name }));
+    };
+    return (
+      <Modal
+        key={`rename-${source.id}`}
+        title="设置来源别名"
+        width={420}
+        dismissOnEscape={!busy}
+        onClose={() => changeView({ type: "list" })}
+        footer={(close) => (
+          <>
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => close()}>取消</button>
+            <button type="submit" className="btn primary" form="login-source-rename-form" disabled={busy}>
+              {busy ? "保存中…" : "保存"}
+            </button>
+          </>
+        )}
+      >
+        <form id="login-source-rename-form" className="account-add-panel" onSubmit={submitRename} noValidate>
+          <p className="muted" style={{ overflowWrap: "anywhere" }}>{source.apiUrl}</p>
+          <label className="account-add-field">
+            <span className="account-add-label">别名</span>
+            <AppInput name="name" defaultValue={source.name} placeholder="输入便于区分的皮肤站别名" required autoFocus disabled={busy} />
+          </label>
           {message && <p className="status" role="alert">{message}</p>}
         </form>
       </Modal>
@@ -162,22 +206,30 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
   const missingPresets = LOGIN_SOURCES.filter((preset) => !sources.some((source) =>
     source.authType === preset.authType && source.apiUrl.replace(/\/+$/, "") === preset.apiUrl,
   ));
-  const renderRow = (source: LoginSourceInfo, action: string, onClick: () => void) => (
+  const renderRow = (
+    source: LoginSourceInfo,
+    actions: { label: string; onClick: () => void }[],
+  ) => (
     <li key={source.id} className="login-source-row">
       <div className="login-source-details">
         <strong>{source.name}</strong>
         <span className="muted">{AUTH_LABELS[source.authType]}</span>
         <span className="muted">{source.apiUrl}</span>
       </div>
-      <button
-        type="button"
-        className="btn ghost"
-        aria-label={`${action} ${source.name}`}
-        disabled={busy}
-        onClick={onClick}
-      >
-        {action}
-      </button>
+      <div className="login-source-row-actions">
+        {actions.map((action) => (
+          <button
+            key={action.label}
+            type="button"
+            className="btn ghost"
+            aria-label={`${action.label} ${source.name}`}
+            disabled={busy}
+            onClick={action.onClick}
+          >
+            {action.label}
+          </button>
+        ))}
+      </div>
     </li>
   );
 
@@ -218,17 +270,25 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
         <>
           {sources.length === 0 ? <p className="muted">尚未添加登录来源。</p> : (
             <ul className="login-source-list" aria-label="已保存的来源">
-              {sources.map((source) => renderRow(source, "删除", () => changeView({ type: "delete", source })))}
+              {sources.map((source) => renderRow(source, [
+                { label: "改别名", onClick: () => changeView({ type: "rename", source }) },
+                { label: "删除", onClick: () => changeView({ type: "delete", source }) },
+              ]))}
             </ul>
           )}
           {missingPresets.length > 0 && (
             <section className="account-add-panel" aria-labelledby="login-source-presets">
               <h3 id="login-source-presets" className="account-add-label">预置来源</h3>
               <ul className="login-source-list">
-                {missingPresets.map((source) => renderRow(source, "添加为来源", () => {
-                  const { id: _id, name, apiUrl, authType, ...preset } = source;
-                  void save(() => addLoginSource({ name, apiUrl, authType, preset }));
-                }))}
+                {missingPresets.map((source) => renderRow(source, [
+                  {
+                    label: "添加为来源",
+                    onClick: () => {
+                      const { id: _id, name, apiUrl, authType, ...preset } = source;
+                      void save(() => addLoginSource({ name, apiUrl, authType, preset }));
+                    },
+                  },
+                ]))}
               </ul>
             </section>
           )}

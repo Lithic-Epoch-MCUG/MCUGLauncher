@@ -1,5 +1,15 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LiquidGlassRect } from "@mcugl/frontpack-sdk";
+import * as accountsApi from "../api/commands/accounts";
+import { LOGIN_SOURCES } from "../config/loginSources";
+import type { PendingExternalSource } from "../pages/AccountPage";
+import {
+  hasPotentialUriDrop,
+  parseAuthlibInjectorDrop,
+  resolveYggdrasilServerMetadata,
+  yggdrasilApiUrlKey,
+} from "../utils/yggdrasilDrop";
+import { useToast } from "./toast";
 import DiscoverIcon from "../assets/icons/capsule/DiscoverIcon.svg";
 import DiscoverIconActive from "../assets/icons/capsule/DiscoverIconActive.svg";
 import accountIcon from "../assets/icons/capsule/AccountIcon.svg";
@@ -39,6 +49,7 @@ const NAV: { key: PageKey; labelKey: string; icon: string; iconActive: string }[
 /** 应用外壳：悬浮胶囊导航 + 页面宿主 + 后端错误提示（Toast 由 App 统一提供）。 */
 export default function Shell() {
   const { error } = useLauncher();
+  const { notify } = useToast();
   const { locale, t } = useI18n();
   const backgroundStyle = useBackgroundStyle();
   const wallpaper = useWallpaper();
@@ -55,6 +66,11 @@ export default function Shell() {
   const [instanceTarget, setInstanceTarget] = useState<string | undefined>();
   /** 发现页当前分区；由外壳保存，跨页面跳转时才能直接落到「我的收藏」。 */
   const [discoverSection, setDiscoverSection] = useState<DiscoverSectionKey>("servers");
+  /** 全局拖拽 `authlib-injector:yggdrasil-server:...` 后待预选的外置登录来源。 */
+  const [pendingExternalSource, setPendingExternalSource] = useState<PendingExternalSource | null>(null);
+  const [uriDragging, setUriDragging] = useState(false);
+  const dragDepthRef = useRef(0);
+  const handlingDropRef = useRef(false);
   /**
    * 导航按钮的「高亮」状态：页面可以立刻切（`page`），但按钮的图标/文字颜色要等玻璃滑到位再变，
    * 所以按钮外观单独用 activeKey，默认跟着 page 走，只有玻璃动画期间被延后。
@@ -236,6 +252,109 @@ export default function Shell() {
   }, [go]);
   const goHome = useCallback(() => go("home"), [go]);
 
+  // 全局监听来自浏览器的 `authlib-injector:yggdrasil-server:...` 按钮拖拽，在任意页面均可直接添加外置认证服务器。
+  useEffect(() => {
+    const onDragEnter = (event: DragEvent) => {
+      if (!hasPotentialUriDrop(event.dataTransfer)) return;
+      event.preventDefault();
+      dragDepthRef.current += 1;
+      setUriDragging(true);
+    };
+    const onDragOver = (event: DragEvent) => {
+      if (!hasPotentialUriDrop(event.dataTransfer)) return;
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = "copy";
+      }
+      setUriDragging(true);
+    };
+    const resetDrag = () => {
+      dragDepthRef.current = 0;
+      setUriDragging(false);
+    };
+    const onDragLeave = () => {
+      if (dragDepthRef.current <= 0) return;
+      dragDepthRef.current -= 1;
+      if (dragDepthRef.current === 0) {
+        setUriDragging(false);
+      }
+    };
+    const onDrop = (event: DragEvent) => {
+      dragDepthRef.current = 0;
+      setUriDragging(false);
+      const droppedApiUrl = parseAuthlibInjectorDrop(event.dataTransfer);
+      if (!droppedApiUrl) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (handlingDropRef.current) return;
+      handlingDropRef.current = true;
+
+      void (async () => {
+        notify("正在解析 Yggdrasil 认证服务器…");
+        try {
+          const resolved = await resolveYggdrasilServerMetadata(droppedApiUrl);
+          const targetKey = yggdrasilApiUrlKey(resolved.apiUrl);
+          const savedSources = await accountsApi.listLoginSources();
+          const existingSaved = savedSources.find(
+            (item) => item.authType === "yggdrasil" && yggdrasilApiUrlKey(item.apiUrl) === targetKey,
+          );
+          const presetMatch = LOGIN_SOURCES.find(
+            (item) => item.authType === "yggdrasil" && yggdrasilApiUrlKey(item.apiUrl) === targetKey,
+          );
+
+          let selectedId: string;
+          let selectedName: string;
+          let created = false;
+
+          if (existingSaved) {
+            selectedId = existingSaved.id;
+            selectedName = existingSaved.name;
+          } else if (presetMatch) {
+            selectedId = presetMatch.id;
+            selectedName = presetMatch.name;
+          } else {
+            const added = await accountsApi.addLoginSource({
+              name: resolved.name,
+              apiUrl: resolved.apiUrl,
+              authType: "yggdrasil",
+            });
+            selectedId = added.id;
+            selectedName = added.name;
+            created = true;
+          }
+
+          setPendingExternalSource({ sourceId: selectedId, nonce: Date.now() });
+          go("account");
+          notify(
+            created
+              ? `已添加外置认证服务器「${selectedName}」，请输入账号密码登录。`
+              : `已选中外置认证服务器「${selectedName}」，请输入账号密码登录。`,
+          );
+        } catch (cause) {
+          const message = cause instanceof Error ? cause.message : String(cause);
+          notify(`添加 Yggdrasil 认证服务器失败：${message}`);
+        } finally {
+          handlingDropRef.current = false;
+        }
+      })();
+    };
+
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("dragend", resetDrag);
+    window.addEventListener("blur", resetDrag);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("dragend", resetDrag);
+      window.removeEventListener("blur", resetDrag);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [go, notify]);
+
   let content;
   switch (shown) {
     case "home":
@@ -251,7 +370,7 @@ export default function Shell() {
       content = <SettingsPage />;
       break;
     case "account":
-      content = <AccountPage />;
+      content = <AccountPage pendingExternalSource={pendingExternalSource} />;
       break;
     case "instances":
       content = (
@@ -309,6 +428,16 @@ export default function Shell() {
                   <Suspense fallback={null}>{content}</Suspense>
                 </div>
               </div>
+              {uriDragging ? (
+                <div className="yggdrasil-drop-overlay" aria-hidden="true">
+                  <div className="yggdrasil-drop-card">
+                    <div className="yggdrasil-drop-title">松开以添加 Yggdrasil 认证服务器</div>
+                    <div className="yggdrasil-drop-sub">
+                      支持从皮肤站拖入 authlib-injector:yggdrasil-server 快捷配置按钮
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </main>
           </div>
         </div>

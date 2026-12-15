@@ -1,6 +1,7 @@
 import { ChakraProvider } from "@chakra-ui/react";
 import DemoBadge from "./demo/DemoBadge";
 import { isDemoMode } from "./api/invoke";
+import ErrorBoundary from "./shell/ErrorBoundary";
 import GlobalTooltip from "./shell/GlobalTooltip";
 import Shell from "./shell/Shell";
 import { ToastProvider } from "./shell/toast";
@@ -14,7 +15,9 @@ export default function App() {
       <I18nProvider>
         <ToastProvider>
           <LauncherProvider>
-            <Shell />
+            <ErrorBoundary>
+              <Shell />
+            </ErrorBoundary>
             <GlobalTooltip />
             {isDemoMode() ? <DemoBadge /> : null}
           </LauncherProvider>

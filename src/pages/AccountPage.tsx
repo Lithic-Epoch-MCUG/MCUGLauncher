@@ -1,8 +1,9 @@
-import { LOGIN_SOURCES } from "../config/loginSources";
+import { LOGIN_SOURCES, type LoginSource } from "../config/loginSources";
+import { yggdrasilApiUrlKey } from "../utils/yggdrasilDrop";
 import { useEffect, useRef, useState } from "react";
 import navAccount from "../assets/icons/nav/nav-account.svg";
 import navMicrosoft from "../assets/icons/nav/nav-microsoft.svg";
-import navMua from "../assets/icons/nav/nav-mua.svg";
+import navServers from "../assets/icons/nav/nav-servers.svg";
 import navOffline from "../assets/icons/nav/nav-offline.svg";
 import closeIcon from "../assets/icons/ui/close.svg";
 import copyIcon from "../assets/icons/ui/copy.svg";
@@ -43,13 +44,13 @@ const SOURCES: { key: AccountSource; label: string; icon: string }[] = [
   { key: "all", label: "全部来源", icon: navAccount },
   { key: "offline", label: "离线模式", icon: navOffline },
   { key: "microsoft", label: "微软账户", icon: navMicrosoft },
-  { key: "external", label: "外置登录", icon: navMua },
+  { key: "external", label: "外置登录", icon: navServers },
 ];
 
 const ADD_TABS: { key: AddAccountTab; label: string; icon: string }[] = [
   { key: "offline", label: "离线模式", icon: navOffline },
   { key: "microsoft", label: "微软账户", icon: navMicrosoft },
-  { key: "external", label: "外置登录", icon: navMua },
+  { key: "external", label: "外置登录", icon: navServers },
 ];
 
 const NAV_GROUPS: NavItem[][] = [
@@ -74,8 +75,17 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export interface PendingExternalSource {
+  sourceId: string;
+  nonce: number;
+}
+
+interface AccountPageProps {
+  pendingExternalSource?: PendingExternalSource | null;
+}
+
 /** 账户页：左侧按来源筛选，右侧以网格/列表管理本机保存的账号。 */
-export default function AccountPage() {
+export default function AccountPage({ pendingExternalSource }: AccountPageProps) {
   const { overview, accounts: accountList, avatar, refreshState, refreshAvatar } = useLauncher();
   const { notify } = useToast();
   const [source, setSource] = useState<AccountSource>("all");
@@ -91,9 +101,18 @@ export default function AccountPage() {
   const [sourceLibrary, setSourceLibrary] = useState<LoginSourceLibrary>({ status: "loading" });
   const [sourceLoadVersion, setSourceLoadVersion] = useState(0);
   const [manageSourcesOpen, setManageSourcesOpen] = useState(false);
-  const usesPresetSources = sourceLibrary.status === "ready" && sourceLibrary.sources.length === 0;
-  const loginSources = sourceLibrary.status === "ready"
-    ? (usesPresetSources ? LOGIN_SOURCES : sourceLibrary.sources)
+  const loginSources: (LoginSource & { isPreset: boolean })[] = sourceLibrary.status === "ready"
+    ? [
+      ...sourceLibrary.sources.map((item) => ({ ...item, isPreset: false })),
+      ...LOGIN_SOURCES
+        .filter((preset) => {
+          const presetKey = yggdrasilApiUrlKey(preset.apiUrl);
+          return !sourceLibrary.sources.some(
+            (saved) => saved.authType === preset.authType && yggdrasilApiUrlKey(saved.apiUrl) === presetKey,
+          );
+        })
+        .map((item) => ({ ...item, isPreset: true })),
+    ]
     : [];
   const loginSource = loginSources.find((item) => item.id === loginSourceId) ?? loginSources[0];
   const [profiles, setProfiles] = useState<LoginProfile[]>([]);
@@ -118,6 +137,23 @@ export default function AccountPage() {
     setSourceLibrary({ status: "loading" });
     setSourceLoadVersion((version) => version + 1);
   };
+
+  const handledExternalNonce = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!pendingExternalSource) return;
+    if (handledExternalNonce.current === pendingExternalSource.nonce) return;
+    handledExternalNonce.current = pendingExternalSource.nonce;
+    setSource("external");
+    setModalStatus("");
+    setExternalAccount("");
+    setExternalPassword("");
+    setLoginSourceId(pendingExternalSource.sourceId);
+    setAddTab("external");
+    setAddOpen(true);
+    setSourceLibrary({ status: "loading" });
+    setSourceLoadVersion((version) => version + 1);
+  }, [pendingExternalSource]);
 
   useEffect(() => {
     if (!addOpen || addTab !== "external") return;
@@ -276,7 +312,7 @@ export default function AccountPage() {
     try {
       let request: Promise<LoginSessionInfo>;
       if (externalSource) {
-        const { id: _id, ...sourceInput } = externalSource;
+        const { id: _id, isPreset: _isPreset, ...sourceInput } = externalSource;
         request = accounts.startThirdPartyLogin(sourceInput, usesPassword ? externalAccount.trim() : undefined, usesPassword ? externalPassword : undefined);
       } else {
         request = accounts.startLogin("microsoft");
@@ -848,22 +884,39 @@ export default function AccountPage() {
                         </>
                       ) : null}
                       {loginSource ? (
-                        <AppSelect
-                          id="external-login-source"
-                          aria-label="登录来源"
-                          value={loginSource.id}
-                          disabled={loginBusy}
-                          onChange={(event) => {
-                            setLoginSourceId(event.target.value);
-                            setExternalAccount("");
-                            setExternalPassword("");
-                            setModalStatus("");
-                          }}
-                        >
-                          {loginSources.map((item) => (
-                            <option key={item.id} value={item.id}>{item.name}{usesPresetSources ? "（预置）" : ""}</option>
-                          ))}
-                        </AppSelect>
+                        <div className="login-source-picker-row">
+                          <AppSelect
+                            id="external-login-source"
+                            aria-label="登录来源"
+                            value={loginSource.id}
+                            disabled={loginBusy}
+                            onChange={(event) => {
+                              setLoginSourceId(event.target.value);
+                              setExternalAccount("");
+                              setExternalPassword("");
+                              setModalStatus("");
+                            }}
+                          >
+                            {loginSources.map((item) => (
+                              <option key={item.id} value={item.id} data-sublabel={item.apiUrl}>
+                                {item.name}{item.isPreset ? "（预置）" : ""}
+                              </option>
+                            ))}
+                          </AppSelect>
+                          <button
+                            type="button"
+                            className="btn ghost login-source-alias-btn"
+                            disabled={loginBusy}
+                            onClick={() => {
+                              setExternalAccount("");
+                              setExternalPassword("");
+                              setModalStatus("");
+                              setManageSourcesOpen(true);
+                            }}
+                          >
+                            设置别名
+                          </button>
+                        </div>
                       ) : null}
                       {loginSource?.authType === "yggdrasil" ? (
                         <>

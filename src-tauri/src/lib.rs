@@ -96,6 +96,9 @@ fn build_main_window(
         .center()
         .decorations(true)
         .resizable(true)
+        // 关闭 Tauri 原生文件拖拽拦截，让 WebView2 直接接收浏览器拖入的
+        // `authlib-injector:yggdrasil-server:...` 等 HTML5 链接/文本拖拽事件。
+        .disable_drag_drop_handler()
         .initialization_script(&init_script);
     if let Some(directory) = data_directory {
         builder = builder.data_directory(directory);

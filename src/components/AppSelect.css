@@ -148,6 +148,21 @@
   white-space: nowrap;
 }
 
+.app-select-sublabel {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--app-ink-3);
+  opacity: 0.72;
+}
+
 .app-select-check {
   flex: none;
   width: 13px;

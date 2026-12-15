@@ -45,6 +45,7 @@ export const AppTextarea = forwardRef<HTMLTextAreaElement, TextareaProps>(functi
 interface SelectOptionItem {
   value: string;
   label: string;
+  sublabel?: string;
   disabled: boolean;
 }
 
@@ -59,7 +60,12 @@ function extractOptions(children: ReactNode): SelectOptionItem[] {
   const result: SelectOptionItem[] = [];
   const walk = (nodes: ReactNode) => {
     Children.forEach(nodes, (child) => {
-      if (!isValidElement<{ value?: string | number; disabled?: boolean; children?: ReactNode }>(child)) {
+      if (!isValidElement<{
+        value?: string | number;
+        disabled?: boolean;
+        children?: ReactNode;
+        "data-sublabel"?: string;
+      }>(child)) {
         return;
       }
       if (child.type === Fragment || child.type === "optgroup") {
@@ -72,9 +78,11 @@ function extractOptions(children: ReactNode): SelectOptionItem[] {
           child.props.value !== undefined && child.props.value !== null
             ? String(child.props.value)
             : label;
+        const sublabel = child.props["data-sublabel"];
         result.push({
           value,
           label,
+          sublabel: typeof sublabel === "string" && sublabel.trim() ? sublabel.trim() : undefined,
           disabled: Boolean(child.props.disabled),
         });
       }
@@ -274,6 +282,11 @@ export function AppSelect({
         onKeyDown={handleKeyDown}
       >
         <span className="app-select-label">{selectedOption?.label ?? ""}</span>
+        {selectedOption?.sublabel ? (
+          <span className="app-select-sublabel" title={selectedOption.sublabel}>
+            {selectedOption.sublabel}
+          </span>
+        ) : null}
         <SvgIcon src={chevronDownIcon} className="app-select-caret" />
       </button>
 
@@ -301,6 +314,11 @@ export function AppSelect({
                     onClick={() => commitValue(option.value)}
                   >
                     <span className="app-select-option-text">{option.label}</span>
+                    {option.sublabel ? (
+                      <span className="app-select-sublabel" title={option.sublabel}>
+                        {option.sublabel}
+                      </span>
+                    ) : null}
                     {selected ? <SvgIcon src={checkIcon} className="app-select-check" /> : null}
                   </button>
                 );
