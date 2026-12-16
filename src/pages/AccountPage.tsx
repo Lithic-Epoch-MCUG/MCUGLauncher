@@ -1,6 +1,6 @@
 import { LOGIN_SOURCES, type LoginSource } from "../config/loginSources";
 import { yggdrasilApiUrlKey } from "../utils/yggdrasilDrop";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import navAccount from "../assets/icons/nav/nav-account.svg";
 import navMicrosoft from "../assets/icons/nav/nav-microsoft.svg";
 import navServers from "../assets/icons/nav/nav-servers.svg";
@@ -76,16 +76,16 @@ function errorText(error: unknown): string {
 }
 
 export interface PendingExternalSource {
-  sourceId: string;
-  nonce: number;
+  apiUrl: string;
 }
 
 interface AccountPageProps {
   pendingExternalSource?: PendingExternalSource | null;
+  onExternalSourceConsumed: (request: PendingExternalSource) => void;
 }
 
 /** 账户页：左侧按来源筛选，右侧以网格/列表管理本机保存的账号。 */
-export default function AccountPage({ pendingExternalSource }: AccountPageProps) {
+export default function AccountPage({ pendingExternalSource, onExternalSourceConsumed }: AccountPageProps) {
   const { overview, accounts: accountList, avatar, refreshState, refreshAvatar } = useLauncher();
   const { notify } = useToast();
   const [source, setSource] = useState<AccountSource>("all");
@@ -98,6 +98,8 @@ export default function AccountPage({ pendingExternalSource }: AccountPageProps)
   const [externalAccount, setExternalAccount] = useState("");
   const [externalPassword, setExternalPassword] = useState("");
   const [loginSourceId, setLoginSourceId] = useState("");
+  const [droppedApiUrl, setDroppedApiUrl] = useState<string | null>(null);
+  const [savingSource, setSavingSource] = useState(false);
   const [sourceLibrary, setSourceLibrary] = useState<LoginSourceLibrary>({ status: "loading" });
   const [sourceLoadVersion, setSourceLoadVersion] = useState(0);
   const [manageSourcesOpen, setManageSourcesOpen] = useState(false);
@@ -114,7 +116,14 @@ export default function AccountPage({ pendingExternalSource }: AccountPageProps)
         .map((item) => ({ ...item, isPreset: true })),
     ]
     : [];
-  const loginSource = loginSources.find((item) => item.id === loginSourceId) ?? loginSources[0];
+  const droppedSource = droppedApiUrl ? loginSources.find(
+    (item) => item.authType === "yggdrasil" && yggdrasilApiUrlKey(item.apiUrl) === yggdrasilApiUrlKey(droppedApiUrl),
+  ) : undefined;
+  const temporarySource: (LoginSource & { isPreset: boolean }) | undefined =
+    droppedApiUrl && !droppedSource
+      ? { id: `drop:${droppedApiUrl}`, apiUrl: droppedApiUrl, name: new URL(droppedApiUrl).hostname, authType: "yggdrasil", isPreset: false }
+      : undefined;
+  const loginSource = temporarySource ?? droppedSource ?? loginSources.find((item) => item.id === loginSourceId) ?? loginSources[0];
   const [profiles, setProfiles] = useState<LoginProfile[]>([]);
   const [selectingProfile, setSelectingProfile] = useState(false);
   const [deviceCode, setDeviceCode] = useState<DeviceCode | null>(null);
@@ -138,22 +147,36 @@ export default function AccountPage({ pendingExternalSource }: AccountPageProps)
     setSourceLoadVersion((version) => version + 1);
   };
 
-  const handledExternalNonce = useRef<number | null>(null);
+  const cancelAddLogin = useCallback((showCancelled = false) => {
+    const current = attempt.current;
+    attempt.current = null;
+    setProfiles([]);
+    setSelectingProfile(false);
+    setDeviceCode(null);
+    setLoginBusy(false);
+    if (current?.sessionId) {
+      void accounts.cancelLogin(current.sessionId).then(async (session) => {
+        if (showCancelled && session.state === "cancelled") {
+          notify(current.source === "external" ? "外置登录已取消。" : "微软登录已取消。");
+        }
+        if (session.state === "succeeded") await refreshState();
+      }).catch((error: unknown) => notify(errorText(error)));
+    }
+  }, [notify, refreshState]);
 
   useEffect(() => {
-    if (!pendingExternalSource) return;
-    if (handledExternalNonce.current === pendingExternalSource.nonce) return;
-    handledExternalNonce.current = pendingExternalSource.nonce;
+    if (!pendingExternalSource || !overview || offlineBusy || savingSource) return;
+    cancelAddLogin();
+    onExternalSourceConsumed(pendingExternalSource);
     setSource("external");
     setModalStatus("");
     setExternalAccount("");
     setExternalPassword("");
-    setLoginSourceId(pendingExternalSource.sourceId);
+    setDroppedApiUrl(pendingExternalSource.apiUrl);
     setAddTab("external");
     setAddOpen(true);
-    setSourceLibrary({ status: "loading" });
-    setSourceLoadVersion((version) => version + 1);
-  }, [pendingExternalSource]);
+    setManageSourcesOpen(false);
+  }, [cancelAddLogin, offlineBusy, onExternalSourceConsumed, overview, pendingExternalSource, savingSource]);
 
   useEffect(() => {
     if (!addOpen || addTab !== "external") return;
@@ -235,6 +258,7 @@ export default function AccountPage({ pendingExternalSource }: AccountPageProps)
     setModalStatus("");
     setOfflinePlayer("");
     setExternalAccount("");
+    setDroppedApiUrl(null);
     setSourceLibrary({ status: "loading" });
     setAddTab(source === "all" ? "offline" : source);
     setAddOpen(true);
@@ -278,20 +302,25 @@ export default function AccountPage({ pendingExternalSource }: AccountPageProps)
   };
 
   const closeAdd = () => {
-    const current = attempt.current;
-    const sessionId = current?.sessionId;
-    attempt.current = null;
+    cancelAddLogin(true);
     setAddOpen(false);
+    setDroppedApiUrl(null);
     setExternalPassword("");
-    setProfiles([]);
-    setSelectingProfile(false);
-    setDeviceCode(null);
-    setLoginBusy(false);
-    if (sessionId) {
-      void accounts.cancelLogin(sessionId).then(async (session) => {
-        if (session.state === "cancelled") notify(current?.source === "external" ? "外置登录已取消。" : "微软登录已取消。");
-        if (session.state === "succeeded") await refreshState();
-      }).catch((error: unknown) => notify(errorText(error)));
+  };
+
+  const saveDroppedSource = async () => {
+    if (!temporarySource || savingSource) return;
+    setSavingSource(true);
+    setModalStatus("");
+    try {
+      const { apiUrl, name, authType } = temporarySource;
+      const saved = await accounts.addLoginSource({ apiUrl, name, authType });
+      setLoginSourceId(saved.id);
+      reloadLoginSources();
+    } catch (error) {
+      setModalStatus(errorText(error));
+    } finally {
+      setSavingSource(false);
     }
   };
 
@@ -889,35 +918,41 @@ export default function AccountPage({ pendingExternalSource }: AccountPageProps)
                             id="external-login-source"
                             aria-label="登录来源"
                             value={loginSource.id}
-                            disabled={loginBusy}
+                            disabled={loginBusy || savingSource}
                             onChange={(event) => {
                               setLoginSourceId(event.target.value);
+                              setDroppedApiUrl(null);
                               setExternalAccount("");
                               setExternalPassword("");
                               setModalStatus("");
                             }}
                           >
-                            {loginSources.map((item) => (
+                            {[...(temporarySource ? [temporarySource] : []), ...loginSources].map((item) => (
                               <option key={item.id} value={item.id} data-sublabel={item.apiUrl}>
-                                {item.name}{item.isPreset ? "（预置）" : ""}
+                                {item.name}{item.id === temporarySource?.id ? "（本次登录）" : item.isPreset ? "（预置）" : ""}
                               </option>
                             ))}
                           </AppSelect>
                           <button
                             type="button"
                             className="btn ghost login-source-alias-btn"
-                            disabled={loginBusy}
+                            disabled={loginBusy || savingSource || sourceLibrary.status === "loading"}
                             onClick={() => {
+                              if (temporarySource) {
+                                void saveDroppedSource();
+                                return;
+                              }
                               setExternalAccount("");
                               setExternalPassword("");
                               setModalStatus("");
                               setManageSourcesOpen(true);
                             }}
                           >
-                            设置别名
+                            {temporarySource ? "保存来源" : "设置别名"}
                           </button>
                         </div>
                       ) : null}
+                      {droppedApiUrl ? <p className="muted" style={{ overflowWrap: "anywhere" }}>{droppedApiUrl}</p> : null}
                       {loginSource?.authType === "yggdrasil" ? (
                         <>
                           <AppInput
@@ -943,7 +978,7 @@ export default function AccountPage({ pendingExternalSource }: AccountPageProps)
                         <button
                           type="button"
                           className="btn primary"
-                          disabled={loginBusy || !loginSource}
+                          disabled={loginBusy || savingSource || !loginSource}
                           onClick={() => void login("external", close)}
                         >
                           {loginSource?.authType === "oauth" ? "获取设备码" : "登录"}

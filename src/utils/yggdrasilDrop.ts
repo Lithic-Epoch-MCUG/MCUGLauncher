@@ -1,7 +1,4 @@
-import { LOGIN_SOURCES } from "../config/loginSources";
-
 const AUTHLIB_PREFIX = "authlib-injector:yggdrasil-server:";
-const METADATA_TIMEOUT_MS = 4000;
 
 /**
  * 规范化 Yggdrasil API 根地址，与后端 `external_auth::normalize_root` 保持一致：
@@ -12,6 +9,7 @@ const METADATA_TIMEOUT_MS = 4000;
 export function normalizeYggdrasilApiUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(trimmed) && !/^https?:\/\//i.test(trimmed)) return null;
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   let parsed: URL;
   try {
@@ -45,12 +43,12 @@ export function yggdrasilApiUrlKey(raw: string): string | null {
   }
 }
 
-function decodePayload(encoded: string): string {
+function decodePayload(encoded: string): string | null {
   const trimmed = encoded.trim();
   try {
     return decodeURIComponent(trimmed);
   } catch {
-    return trimmed;
+    return null;
   }
 }
 
@@ -67,8 +65,8 @@ export function parseAuthlibInjectorUri(text: string): string | null {
     // 截断可能跟在后面的空白、引号或尖括号（例如从 HTML 片段里提取时）
     const rest = line.slice(index + AUTHLIB_PREFIX.length).split(/[\s"'<>]/, 1)[0] ?? "";
     const decoded = decodePayload(rest);
-    const normalized = normalizeYggdrasilApiUrl(decoded);
-    if (normalized) return normalized;
+    const normalized = decoded && normalizeYggdrasilApiUrl(decoded);
+    if (normalized && normalized.startsWith("https://")) return normalized;
   }
   return null;
 }
@@ -98,75 +96,5 @@ export function hasPotentialUriDrop(dataTransfer: DataTransfer | null): boolean 
   if (types.includes("Files") && !types.includes("text/uri-list")) {
     return false;
   }
-  return types.includes("text/uri-list") || types.includes("text/plain");
-}
-
-function fallbackServerName(apiUrl: string): string {
-  const key = yggdrasilApiUrlKey(apiUrl);
-  if (key) {
-    const preset = LOGIN_SOURCES.find((item) => yggdrasilApiUrlKey(item.apiUrl) === key);
-    if (preset) return preset.name;
-  }
-  try {
-    return new URL(apiUrl).hostname;
-  } catch {
-    return "Yggdrasil";
-  }
-}
-
-async function fetchJsonWithTimeout(url: string): Promise<Response> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), METADATA_TIMEOUT_MS);
-  try {
-    return await fetch(url, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      signal: controller.signal,
-    });
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
-
-function readServerName(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") return null;
-  const meta = (payload as { meta?: unknown }).meta;
-  if (!meta || typeof meta !== "object") return null;
-  const name = (meta as { serverName?: unknown }).serverName;
-  if (typeof name === "string" && name.trim()) return name.trim();
-  return null;
-}
-
-/**
- * 按 authlib-injector ALI（API Location Indication）规范探测服务器元数据：
- * 1. 请求 `apiUrl`，如响应头含 `X-Authlib-Injector-API-Location` 则解析并跟踪一次；
- * 2. 读取 JSON 里的 `meta.serverName` 作为显示名；
- * 3. 若因跨域（CORS）或网络原因无法读取，平滑降级为规范化后的 `apiUrl` 与预设名/域名。
- */
-export async function resolveYggdrasilServerMetadata(
-  initialApiUrl: string,
-): Promise<{ apiUrl: string; name: string }> {
-  let apiUrl = initialApiUrl;
-  try {
-    let response = await fetchJsonWithTimeout(apiUrl);
-    const ali = response.headers.get("X-Authlib-Injector-API-Location");
-    if (ali && ali.trim()) {
-      const resolved = new URL(ali.trim(), apiUrl.endsWith("/") ? apiUrl : `${apiUrl}/`).toString();
-      const normalizedAli = normalizeYggdrasilApiUrl(resolved);
-      if (normalizedAli && yggdrasilApiUrlKey(normalizedAli) !== yggdrasilApiUrlKey(apiUrl)) {
-        apiUrl = normalizedAli;
-        response = await fetchJsonWithTimeout(apiUrl);
-      }
-    }
-    if (response.ok) {
-      const payload: unknown = await response.json();
-      const serverName = readServerName(payload);
-      if (serverName) {
-        return { apiUrl, name: serverName };
-      }
-    }
-  } catch {
-    // 跨域或离线时回退到初始 URL 与预设/域名
-  }
-  return { apiUrl, name: fallbackServerName(apiUrl) };
+  return types.includes("text/uri-list") || types.includes("text/plain") || types.includes("text/html");
 }

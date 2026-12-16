@@ -1,6 +1,6 @@
 # 后端任务进度
 
-更新日期为 2026-12-12。账号统一持久化基于 `tauri-feat/account-store` 的 `7001f6c`。
+更新日期为 2026-12-16。账号统一持久化基于 `tauri-feat/account-store` 的 `7001f6c`。
 
 ## 已实现后端模块
 
@@ -10,6 +10,8 @@
 
 | 功能 | 当前进度 |
 | --- | --- |
+| 认证来源和整合包拖放 | 账号弹窗可从拖入文本预填认证地址。下载页可预览并安装拖入的 Modrinth 压缩包或仅含一个候选包的目录。[拖放实现报告](2026-12-16-launcher-drag-and-drop.md) |
+| Yggdrasil 角色确认 | MUA、LittleSkin 和自定义 Yggdrasil 登录统一返回可确认的角色列表，单角色也需确认。已绑定令牌只显示其对应角色，未绑定时经确认后刷新绑定。真实账号进服待验证。[角色确认报告](2026-12-15-yggdrasil-profile-selection.md) |
 | 外置账号启动 | 外置登录保存规范化的 `apiUrl`，启动读取系统凭据库的 access token 并注入经过大小和 SHA-256 校验的 authlib-injector 1.2.7。普通和直连启动使用同一条准备流程。旧账号缺少地址时需重新登录。真实进服待实机验证。[实现与验证报告](2026-12-12-external-login-launch.md) |
 | 披风读取与皮肤导出 | 微软披风按账号缓存并支持从 Minecraft 档案强制刷新。PNG 导出校验数据和路径后原子写入。内核方法表与 SDK 0.1.1 的 72 项同序。真实微软披风与桌面保存流程待实机验证。[实现与验证报告](2026-12-07-cape-and-skin-export.md) |
 | 账号存储与离线账号 | 配置目录统一保存微软和离线账号，启动迁移旧微软列表并在缺少离线账号时创建 `LocalPlayer`。账号页支持新建、选用和删除离线账号。桌面界面与真实游戏启动待实机验证。[实现与验证报告](2026-12-07-account-store.md) |
@@ -28,13 +30,14 @@
 ## 待接通
 
 - 内核能力清单剩余 8 项未实现。[`save_launch_options` 接通报告](2026-12-02-launch-options.md)；本轮接通的 7 项见[服务器探测与系统命令报告](2026-12-06-server-ping-and-system-commands.md)。
-- **加载器与登录。** OptiFine、LiteLoader 等加载器的安装和启动，Minecraft 1.20.1 的旧版 NeoForge 安装与 MUA 在线账号认证。
+- **加载器与登录。** OptiFine、LiteLoader 等加载器的安装和启动，Minecraft 1.20.1 的旧版 NeoForge 安装，以及 OAuth 服务商的 Minecraft 角色与游戏令牌适配。
 - **实例与模组管理。** 实例卸载、克隆和导出仍待接通。实例内安装、读取与管理已实现。Windows 已编译验证（65 项测试通过），Linux 实机仍待验证。[实例模组管理报告](2026-11-29-instance-mod-management.md)
-- **维护功能。** 整合包页面入口、其他整合包格式、整合包可选文件选择、内容更新、存档备份与恢复，以及任务重启恢复。
+- **维护功能。** 其他整合包格式、整合包可选文件选择、内容更新、存档备份与恢复，以及任务重启恢复。
 - 系统化的未实现接口清单见 [剩余工作与未实现接口清单](remaining-work.md)。
 
 ## 已验证
 
+- Linux 的 Yggdrasil 角色确认通过格式检查、严格 Clippy、172 项 Rust 测试、SDK 契约校验，以及正式版和演示版前端构建。[验证结果](2026-12-15-yggdrasil-profile-selection.md)
 - Windows 披风与皮肤导出验证通过。格式检查、严格 Clippy、139 项 Rust 测试、SDK 72 项顺序校验和前端构建均通过。[验证结果](2026-12-07-cape-and-skin-export.md)
 
 - Windows 账号存储验证通过。格式检查、严格 Clippy、Rust 测试、DTO 生成和前端构建均以 0 退出，133 项 Rust 测试通过。[验证结果](2026-12-07-account-store.md)

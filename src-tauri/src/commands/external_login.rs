@@ -68,41 +68,28 @@ pub async fn start_third_party_login(
                 .authenticate(account, password, &client_token)
                 .await
                 .map_err(login_error)?;
-            let needs_binding = result.selected_profile.is_none();
-            match session::login_profiles(result).map_err(login_error)? {
-                LoginProfiles::Selected(profile, tokens) => {
-                    let (profile, tokens) = if needs_binding {
-                        bind_profile(&yggdrasil, &profile, &tokens)
-                            .await
-                            .map_err(login_error)?
-                    } else {
-                        (profile, tokens)
-                    };
-                    let worker_app = app.clone();
-                    let status = async_runtime::spawn_blocking(move || {
-                        save(&worker_app, &source, &profile, &tokens)
-                    })
-                    .await
-                    .map_err(|_| login_error(Error::Storage))?;
-                    Ok(register(
-                        &app,
-                        id.clone(),
-                        Arc::new(ExternalSession::finished(id, status)),
-                    ))
-                }
-                LoginProfiles::Choices(profiles, tokens) => {
-                    let (external, receiver) = ExternalSession::profiles(id.clone(), &profiles);
-                    let external = Arc::new(external);
-                    let initial = register(&app, id, external.clone());
-                    let worker = external.clone();
-                    run_worker(external, session::timeout(), async move {
-                        let profile = choose(profiles, receiver).await?;
-                        let (profile, tokens) = bind_profile(&yggdrasil, &profile, &tokens).await?;
-                        persist(app, worker, source, profile, tokens).await
-                    });
-                    Ok(initial)
-                }
-            }
+            let LoginResult {
+                selected_profile,
+                available_profiles,
+                tokens,
+            } = result;
+            let needs_binding = selected_profile.is_none();
+            let profiles = session::selectable_profiles(selected_profile, available_profiles)
+                .map_err(login_error)?;
+            let (external, receiver) = ExternalSession::profiles(id.clone(), &profiles);
+            let external = Arc::new(external);
+            let initial = register(&app, id, external.clone());
+            let worker = external.clone();
+            run_worker(external, session::timeout(), async move {
+                let profile = choose(profiles, receiver).await?;
+                let (profile, tokens) = if needs_binding {
+                    bind_profile(&yggdrasil, &profile, &tokens).await?
+                } else {
+                    (profile, tokens)
+                };
+                persist(app, worker, source, profile, tokens).await
+            });
+            Ok(initial)
         }
         AuthType::OAuth => {
             let mut device = OAuth::with_client(&source, OAuthOptions::default(), client)
@@ -260,6 +247,11 @@ fn login_error(error: Error) -> ApiError {
             true,
         ),
         Error::Storage => ("IO_ERROR", "无法保存外置账号。", true),
+        Error::NoProfiles => (
+            "AUTH_REQUIRED",
+            "该账号没有可用的 Minecraft 角色，请在对应的皮肤站创建角色后重试。",
+            false,
+        ),
         _ => (
             "INTERNAL_ERROR",
             "外置登录服务返回无效的认证结果或缺少 Minecraft 角色。",

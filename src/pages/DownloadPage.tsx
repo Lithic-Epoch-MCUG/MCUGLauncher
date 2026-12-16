@@ -157,7 +157,7 @@ function downloadWeight(value: string): number {
 }
 
 /** 下载页：原版安装与内容搜索。 */
-export default function DownloadPage() {
+export default function DownloadPage({ onImportPack }: { onImportPack: () => void }) {
     const { overview, instances: instanceCatalog, bookmarks, tasks, refreshState, refreshTasks } = useLauncher();
     const { notify } = useToast();
     const demo = isDemoMode();
@@ -1076,7 +1076,13 @@ export default function DownloadPage() {
                 onShownChange={handleShownChange}
                 contentClassName="dl-scroll"
                 footer={
-                    section === 'vanilla' && vanillaPick ? (
+                    section === 'modpack' ? (
+                        <div className="vd-bar">
+                            <button type="button" className="btn primary" onClick={onImportPack}>
+                                导入本地整合包
+                            </button>
+                        </div>
+                    ) : section === 'vanilla' && vanillaPick ? (
                         /* 下载按钮固定在右栏底部中央，不随内容滚动 */
                         <div className="vd-bar">
                             <button

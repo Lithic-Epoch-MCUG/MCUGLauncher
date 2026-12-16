@@ -96,10 +96,12 @@ fn build_main_window(
         .center()
         .decorations(true)
         .resizable(true)
-        // 关闭 Tauri 原生文件拖拽拦截，让 WebView2 直接接收浏览器拖入的
-        // `authlib-injector:yggdrasil-server:...` 等 HTML5 链接/文本拖拽事件。
-        .disable_drag_drop_handler()
         .initialization_script(&init_script);
+    // WebKitGTK 可以同时接收网页文本与原生文件拖放。其他桌面平台使用独立的文件导入窗口。
+    #[cfg(not(target_os = "linux"))]
+    {
+        builder = builder.disable_drag_drop_handler();
+    }
     if let Some(directory) = data_directory {
         builder = builder.data_directory(directory);
     }

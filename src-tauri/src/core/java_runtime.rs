@@ -347,6 +347,7 @@ fn collect_windows_registry_homes() -> Vec<PathBuf> {
     homes
 }
 
+#[cfg(any(windows, test))]
 fn parse_reg_query_homes(output: &str) -> Vec<PathBuf> {
     let mut homes = Vec::new();
     for line in output.lines() {
