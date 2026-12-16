@@ -97,7 +97,7 @@ fn build_main_window(
         .decorations(true)
         .resizable(true)
         .initialization_script(&init_script);
-    // WebKitGTK 可以同时接收网页文本与原生文件拖放。其他桌面平台使用独立的文件导入窗口。
+    // WebKitGTK 使用 Tauri 的文件事件。WebView2 通过网页拖放接收文本和文件对象。
     #[cfg(not(target_os = "linux"))]
     {
         builder = builder.disable_drag_drop_handler();
@@ -109,8 +109,18 @@ fn build_main_window(
     if let Some(frontend) = frontend {
         builder = builder.initialization_script(frontend.initialization_script());
     }
-    builder.build()
+    let window = builder.build()?;
+    #[cfg(windows)]
+    if frontend.is_none()
+        && let Err(error) = windows_file_drop::attach(&window)
+    {
+        eprintln!("无法启用 WebView2 文件拖放：{error}");
+    }
+    Ok(window)
 }
+
+#[cfg(windows)]
+mod windows_file_drop;
 
 /// `0x800700AA（请求的资源在使用中）`：上一次的 `msedgewebview2.exe` 没退干净，还占着 WebView2 的
 /// user data folder。常见于 `tauri dev` 重启、WebStorm 停止运行，或者被别的工具（沙箱/任务管理器）

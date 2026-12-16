@@ -59,7 +59,7 @@ export default function PackImport({ open, onOpenChange, standalone, onQueued }:
         void run(() => readPreview(paths[0]));
       } else {
         setPreview(null);
-        setMessage("请一次拖入一个整合包文件或一个文件夹。");
+        setMessage(paths.length ? "请一次拖入一个整合包文件或一个文件夹。" : "无法读取拖入的文件路径，请选择要导入的文件。");
       }
     });
     void listener.catch(() => {

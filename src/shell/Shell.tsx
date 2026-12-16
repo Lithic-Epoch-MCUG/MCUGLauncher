@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LiquidGlassRect } from "@mcugl/frontpack-sdk";
 import { isTauri } from "../api/invoke";
-import { mainWindowAcceptsPackDrops, openPackImportWindow } from "../api/window";
+import { mainWindowAcceptsPackDrops, openPackImportWindow, sendWindowsFileDrop } from "../api/window";
 import PackImport from "./PackImport";
 import type { PendingExternalSource } from "../pages/AccountPage";
 import { hasPotentialUriDrop, parseAuthlibInjectorDrop } from "../utils/yggdrasilDrop";
@@ -304,7 +304,19 @@ export default function Shell() {
       const editable = event.target instanceof Element
         && event.target.closest("input, textarea, [contenteditable]");
       if (kind === "pack" || (kind === "source" && !editable)) event.preventDefault();
-      if (kind === "pack" && !mainWindowAcceptsPackDrops()) openPackImport();
+      if (kind === "pack" && event.dataTransfer) {
+        const transfer = event.dataTransfer;
+        if (!mainWindowAcceptsPackDrops()) {
+          openPackImport();
+        } else if (/Windows/i.test(navigator.userAgent)) {
+          openPackImport();
+          void sendWindowsFileDrop(transfer).then((sent) => {
+            if (!sent) {
+              notify("无法读取拖入的文件路径，请在导入窗口选择文件。");
+            }
+          });
+        }
+      }
     };
     window.addEventListener("dragenter", onDrag);
     window.addEventListener("dragover", onDrag);
@@ -320,7 +332,7 @@ export default function Shell() {
       window.removeEventListener("blur", resetDrag);
       window.removeEventListener("drop", onDrop);
     };
-  }, [go, openPackImport]);
+  }, [go, notify, openPackImport]);
 
   let content;
   switch (shown) {
