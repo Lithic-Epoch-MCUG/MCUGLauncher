@@ -31,6 +31,7 @@ pub(crate) enum Error {
     ServiceUnavailable,
     Network,
     InvalidResponse,
+    NoProfiles,
     Http(u16),
     AccessDenied,
     ExpiredToken,

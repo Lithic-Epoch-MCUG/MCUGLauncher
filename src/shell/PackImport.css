@@ -1,0 +1,21 @@
+.pack-import-window {
+  padding: 24px;
+  height: 100%;
+  overflow: auto;
+}
+
+.pack-import-form,
+.pack-import-field {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pack-import-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pack-import-field > button {
+  justify-self: start;
+}
