@@ -259,14 +259,19 @@ pub fn save_custom_sources(
     activate: Option<bool>,
 ) -> Result<SavedInfo, ApiError> {
     let activate = activate.unwrap_or(false);
+    crate::core::community::Config::from(&sources)
+        .validate()
+        .map_err(|reason| ApiError::validation("保存社区源失败。", "sources", reason))?;
     {
         let mut data = backend.data.lock().unwrap();
+        let previous = super::community::active(&data);
         let mut config = data.state.config.clone();
         config.custom_data_sources = sources;
         if activate {
             config.data_source_mode = "custom".into();
         }
         backend.save_config(&mut data, config, expected_revision)?;
+        super::community::invalidate(&mut data, previous);
     }
     Ok(SavedInfo::changed(
         if activate {
@@ -301,7 +306,9 @@ pub fn use_data_sources(
         let mut data = backend.data.lock().unwrap();
         let mut config = data.state.config.clone();
         config.data_source_mode = mode.clone();
+        let previous = super::community::active(&data);
         backend.save_config(&mut data, config, expected_revision)?;
+        super::community::invalidate(&mut data, previous);
     }
     let message = if mode == "custom" {
         "已切换为自定义数据源。"
@@ -320,7 +327,7 @@ pub fn use_data_sources(
 
 /// 测试数据源地址是否可访问。
 ///
-/// `http://` 与 `https://` 统一交给 `core::data_source_probe` 探测，不解析正文。
+/// 公告验证索引、清单及正文，其他地址只验证连通性。
 /// 探测失败落到 `TestResultInfo::ok = false`；仅地址格式非法时返回 `VALIDATION_ERROR`。
 #[tauri::command]
 pub async fn test_data_source(name: String, url: String) -> Result<TestResultInfo, ApiError> {
@@ -330,6 +337,20 @@ pub async fn test_data_source(name: String, url: String) -> Result<TestResultInf
     data_source_probe::parse_url(&url)
         .map_err(|message| ApiError::validation(message, "url", "数据源地址格式不正确。"))?;
 
+    if matches!(name.as_str(), "公告" | "announcements") {
+        let started = std::time::Instant::now();
+        let result = crate::core::community::probe(&url).await;
+        return Ok(TestResultInfo {
+            name,
+            url,
+            ok: result.is_ok(),
+            message: match result {
+                Ok(count) => format!("已校验 {count} 篇公告。"),
+                Err(reason) => reason.into(),
+            },
+            ms: started.elapsed().as_millis() as i64,
+        });
+    }
     let probe_url = url.clone();
     let report = tauri::async_runtime::spawn_blocking(move || data_source_probe::probe(&probe_url))
         .await

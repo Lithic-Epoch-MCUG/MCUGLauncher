@@ -1,6 +1,7 @@
 //! 启动器核心业务逻辑。
 
 pub mod avatar;
+pub(crate) mod community;
 pub mod data_source_probe;
 pub(crate) mod external_auth;
 pub mod file_download;
