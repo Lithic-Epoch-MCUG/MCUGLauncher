@@ -67,6 +67,8 @@ pub struct Data {
     pub tasks: Vec<TaskInfo>,
     pub games: Vec<GameSessionInfo>,
     pub community: CommunityData,
+    pub local_recommendations: Vec<RecommendationInfo>,
+    pub remote_recommendations: bool,
     pub plans: HashMap<String, PlanRecord>,
     next_plan_id: u64,
 }
@@ -85,6 +87,8 @@ impl Data {
             capes: HashMap::new(),
             tasks: Vec::new(),
             games: Vec::new(),
+            local_recommendations: Vec::new(),
+            remote_recommendations: false,
             community: CommunityData {
                 announcements: Vec::new(),
                 recommendations: Vec::new(),
