@@ -124,6 +124,7 @@ pub(super) async fn versions(
                 _ => "release",
             };
             Some(ModVersion {
+                kind: super::ContentKind::Mod,
                 id: format!("curseforge:{}", file.id),
                 name: file.display_name,
                 file: ModFile {

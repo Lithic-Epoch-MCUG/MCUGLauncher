@@ -41,6 +41,7 @@ pub(crate) struct ModFile {
 
 #[derive(Clone)]
 pub(crate) struct ModVersion {
+    pub kind: ContentKind,
     pub id: String,
     pub name: String,
     pub file: ModFile,
@@ -57,7 +58,7 @@ pub(crate) async fn versions(
     loader: &str,
 ) -> io::Result<Vec<ModVersion>> {
     let modrinth_error = if let Some(slug) = sources.modrinth.as_deref() {
-        match modrinth::versions(client, slug, game, loader).await {
+        match modrinth::versions(client, slug, game, loader, ContentKind::Mod).await {
             Ok(versions) if !versions.is_empty() => return Ok(versions),
             Ok(_) => None,
             Err(error) => Some(error.without_url()),
@@ -87,8 +88,61 @@ pub(crate) async fn versions(
 }
 
 fn valid_file(filename: &str, sha1: &str) -> bool {
-    super::vanilla_download::safe_component(filename)
-        && filename.to_ascii_lowercase().ends_with(".jar")
-        && sha1.len() == 40
-        && sha1.bytes().all(|byte| byte.is_ascii_hexdigit())
+    ContentKind::Mod.valid_file(filename, sha1)
+}
+
+/// 分类随版本令牌保存。下载时不接受前端传入的扩展名和实例子目录。
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum ContentKind {
+    #[default]
+    Mod,
+    Modpack,
+    Resourcepack,
+    Shader,
+    Datapack,
+}
+
+impl ContentKind {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "mod" => Some(Self::Mod),
+            "modpack" => Some(Self::Modpack),
+            "resourcepack" => Some(Self::Resourcepack),
+            "shader" => Some(Self::Shader),
+            "datapack" => Some(Self::Datapack),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Mod => "mod",
+            Self::Modpack => "modpack",
+            Self::Resourcepack => "resourcepack",
+            Self::Shader => "shader",
+            Self::Datapack => "datapack",
+        }
+    }
+
+    pub(crate) fn folder(self) -> Option<&'static str> {
+        match self {
+            Self::Mod => Some("mods"),
+            Self::Resourcepack => Some("resourcepacks"),
+            Self::Shader => Some("shaderpacks"),
+            Self::Datapack | Self::Modpack => None,
+        }
+    }
+
+    fn valid_file(self, filename: &str, sha1: &str) -> bool {
+        let suffix = match self {
+            Self::Mod => ".jar",
+            Self::Modpack => ".mrpack",
+            _ => ".zip",
+        };
+        super::vanilla_download::safe_component(filename)
+            && super::paths::validate_filename(std::ffi::OsStr::new(filename)).is_ok()
+            && filename.to_ascii_lowercase().ends_with(suffix)
+            && sha1.len() == 40
+            && sha1.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }
 }

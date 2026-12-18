@@ -4,7 +4,9 @@ mod files;
 mod metadata;
 mod scan;
 
-pub(crate) use files::{delete, install_destination, publish, stage_install, toggle};
+pub(crate) use files::{
+    content_destination, delete, install_destination, publish, stage_install, toggle,
+};
 pub(crate) use scan::scan;
 
 use std::{
@@ -49,7 +51,17 @@ pub(crate) fn game_dir(instance: &Path) -> io::Result<PathBuf> {
 }
 
 fn mods_dir(root: &Path, create: bool) -> io::Result<PathBuf> {
-    let name = OsStr::new("mods");
+    content_dir(root, crate::core::mod_sources::ContentKind::Mod, create)
+}
+
+fn content_dir(
+    root: &Path,
+    kind: crate::core::mod_sources::ContentKind,
+    create: bool,
+) -> io::Result<PathBuf> {
+    let name = OsStr::new(kind.folder().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "该分类仅支持下载到本地目录。")
+    })?);
     if create {
         match fs::create_dir(root.join(name)) {
             Ok(()) => {}
@@ -61,7 +73,7 @@ fn mods_dir(root: &Path, create: bool) -> io::Result<PathBuf> {
     if !directory.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "mods 路径不是目录。",
+            "资源路径不是目录。",
         ));
     }
     Ok(directory)

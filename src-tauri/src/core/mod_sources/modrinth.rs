@@ -3,7 +3,23 @@
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 
-use super::{ModFile, ModVersion, valid_file};
+use super::{ContentKind, ModFile, ModVersion};
+
+pub(crate) fn project_key(kind: ContentKind, id: &str) -> String {
+    if kind == ContentKind::Mod {
+        format!("{PROJECT_PREFIX}{id}")
+    } else {
+        format!("{PROJECT_PREFIX}{}:{id}", kind.key())
+    }
+}
+
+pub(crate) fn project_parts(key: &str) -> Option<(ContentKind, &str)> {
+    let raw = key.strip_prefix(PROJECT_PREFIX)?;
+    match raw.split_once(':') {
+        Some((kind, id)) => Some((ContentKind::parse(kind)?, id)),
+        None => Some((ContentKind::Mod, raw)),
+    }
+}
 
 pub(crate) const PROJECT_PREFIX: &str = "modrinth:";
 
@@ -302,6 +318,7 @@ pub(crate) async fn versions(
     slug: &str,
     game: &str,
     loader: &str,
+    kind: ContentKind,
 ) -> Result<Vec<ModVersion>, reqwest::Error> {
     let mut url = Url::parse("https://api.modrinth.com/v2/project/").expect("fixed Modrinth URL");
     url.path_segments_mut()
@@ -312,6 +329,12 @@ pub(crate) async fn versions(
         url.query_pairs_mut()
             .append_pair("game_versions", &serde_json::json!([game]).to_string());
     }
+    let loader = match kind {
+        ContentKind::Datapack => "datapack",
+        ContentKind::Resourcepack => "",
+        _ if loader == "vanilla" => "",
+        _ => loader,
+    };
     if !loader.is_empty() {
         url.query_pairs_mut()
             .append_pair("loaders", &serde_json::json!([loader]).to_string());
@@ -323,8 +346,13 @@ pub(crate) async fn versions(
         .error_for_status()?
         .json::<Vec<Version>>()
         .await?;
-    Ok(versions
+    Ok(select_versions(versions, kind))
+}
+
+fn select_versions(versions: Vec<Version>, kind: ContentKind) -> Vec<ModVersion> {
+    versions
         .into_iter()
+        .filter(|v| kind != ContentKind::Datapack || v.loaders.iter().any(|l| l == "datapack"))
         .filter_map(|version| {
             let file = version
                 .files
@@ -333,7 +361,9 @@ pub(crate) async fn versions(
                     let url = Url::parse(&file.url).ok()?;
                     if url.scheme() != "https"
                         || !matches!(url.host_str(), Some("cdn.modrinth.com"))
-                        || !valid_file(&file.filename, &file.hashes.sha1)
+                        || file.size == 0
+                        || !kind.valid_file(&file.filename, &file.hashes.sha1)
+                        || (kind != ContentKind::Mod && !file.primary)
                     {
                         return None;
                     }
@@ -350,6 +380,7 @@ pub(crate) async fn versions(
                 .max_by_key(|(primary, _)| *primary)?
                 .1;
             Some(ModVersion {
+                kind,
                 id: format!("{PROJECT_PREFIX}{}", version.id),
                 name: version.name,
                 file,
@@ -361,5 +392,84 @@ pub(crate) async fn versions(
                     .unwrap_or_else(|| "release".into()),
             })
         })
-        .collect())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn version(filename: &str, loader: &str) -> Version {
+        serde_json::from_value(json!({
+            "id":"abc", "name":"Example", "loaders":[loader],
+            "files":[{"filename":filename,"size":3,"primary":true,
+            "hashes":{"sha1":"a".repeat(40)},"url":"https://cdn.modrinth.com/example"}]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn project_keys_distinguish_shared_projects_and_preserve_mod_bookmarks() {
+        assert_eq!(project_key(ContentKind::Mod, "abc"), "modrinth:abc");
+        for category in ["mod", "modpack", "shader", "resourcepack", "datapack"] {
+            let kind = ContentKind::parse(category).unwrap();
+            assert_eq!(
+                project_parts(&project_key(kind, "abc")),
+                Some((kind, "abc"))
+            );
+        }
+        assert_eq!(project_parts("modrinth:unknown:abc"), None);
+    }
+
+    #[test]
+    fn versions_only_include_files_for_the_requested_category() {
+        for (kind, filename, loader) in [
+            (ContentKind::Mod, "item.jar", "fabric"),
+            (ContentKind::Modpack, "item.mrpack", "fabric"),
+            (ContentKind::Resourcepack, "item.zip", "minecraft"),
+            (ContentKind::Shader, "item.zip", "iris"),
+            (ContentKind::Datapack, "item.zip", "datapack"),
+        ] {
+            let rows = select_versions(
+                vec![version(filename, loader), version("bad.exe", loader)],
+                kind,
+            );
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].kind, kind);
+            assert_eq!(rows[0].file.filename, filename);
+        }
+        assert!(
+            select_versions(
+                vec![
+                    version("mod.jar", "neoforge"),
+                    version("other.zip", "fabric")
+                ],
+                ContentKind::Datapack
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn rejects_unsafe_names_untrusted_downloads_and_secondary_archives() {
+        let mut bad_host = version("a.zip", "iris");
+        bad_host.files[0].url = "https://example.org/a.zip".into();
+        let mut bad_hash = version("b.zip", "iris");
+        bad_hash.files[0].hashes.sha1.clear();
+        let mut secondary = version("cosign-bundle.zip", "iris");
+        secondary.files[0].primary = false;
+        assert!(
+            select_versions(
+                vec![
+                    bad_host,
+                    bad_hash,
+                    secondary,
+                    version("../escape.zip", "iris")
+                ],
+                ContentKind::Shader
+            )
+            .is_empty()
+        );
+    }
 }

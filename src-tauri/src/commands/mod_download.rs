@@ -1,4 +1,4 @@
-//! 模组下载令牌、后台任务和安全落盘。
+//! 资源下载令牌、后台任务和安全落盘。
 
 use std::{
     collections::HashMap,
@@ -16,7 +16,7 @@ use crate::{
     core::{
         file_download::{FileIntegrity, stage_file, verify_file},
         instance_mods as mod_files,
-        mod_sources::{ModVersion, download_client},
+        mod_sources::{ContentKind, ModVersion, download_client},
         paths::{same_filename, validate_filename},
     },
     model::{ApiError, ResourceKeyInfo, SavedInfo, TaskInfo, TaskProgressInfo},
@@ -90,7 +90,7 @@ pub fn queue_content_version(
                 .map(str::trim)
                 .filter(|id| !id.is_empty())
                 .ok_or_else(|| {
-                    ApiError::validation("无法安装模组。", "instanceId", "请选择目标实例。")
+                    ApiError::validation("无法安装资源。", "instanceId", "请选择目标实例。")
                 })?,
         )
     } else {
@@ -104,11 +104,19 @@ pub fn queue_content_version(
         (folder.join(&version.file.filename), None, None)
     } else {
         let raw_id = raw_id.expect("instance mode has a validated ID");
+        if version.kind.folder().is_none() {
+            return Err(ApiError::validation(
+                "该资源仅支持本地下载。",
+                "mode",
+                "请选择下载目录。",
+            ));
+        }
         let (instance_dir, label) = resolve_instance(&data, raw_id)?;
         let root = mod_files::game_dir(&instance_dir)
             .map_err(|failure| instance_mods::file_error("instanceId", failure))?;
-        let destination = mod_files::install_destination(&root, OsStr::new(&version.file.filename))
-            .map_err(|failure| instance_mods::file_error("filename", failure))?;
+        let destination =
+            mod_files::content_destination(&root, OsStr::new(&version.file.filename), version.kind)
+                .map_err(|failure| instance_mods::file_error("filename", failure))?;
         (destination, Some((raw_id.to_string(), root)), Some(label))
     };
     if let Some((_, task_id)) = store.active.iter().find(|(active, _)| {
@@ -133,7 +141,9 @@ pub fn queue_content_version(
         instance_id: None,
     }];
     let target_instance_id = instance.as_ref().map(|(id, _)| id.clone());
-    if let Some(instance_id) = &target_instance_id {
+    if version.kind == ContentKind::Mod
+        && let Some(instance_id) = &target_instance_id
+    {
         changed.push(instance_mods::resource(instance_id.clone()));
     }
     data.tasks.insert(
@@ -141,7 +151,12 @@ pub fn queue_content_version(
         TaskInfo {
             id: id.clone(),
             name: task_name,
-            kind: "downloadMod".into(),
+            kind: if version.kind == ContentKind::Mod {
+                "downloadMod"
+            } else {
+                "downloadContent"
+            }
+            .into(),
             instance_id: target_instance_id,
             status: "queued".into(),
             phase: "waiting".into(),
@@ -172,7 +187,7 @@ pub fn queue_content_version(
     data.touch(StateResource::Tasks);
     let message = match target_label {
         Some(label) => format!("已提交安装到实例「{label}」。"),
-        None => "模组下载已提交。".into(),
+        None => "资源下载已提交。".into(),
     };
     Ok(SavedInfo::changed(message, changed, vec![id]))
 }
@@ -212,11 +227,11 @@ fn local_folder(path: Option<&str>) -> Result<PathBuf, ApiError> {
     let folder = path
         .map(Path::new)
         .filter(|path| path.is_absolute())
-        .ok_or_else(|| ApiError::validation("无法下载模组。", "path", "请选择下载目录。"))?;
+        .ok_or_else(|| ApiError::validation("无法下载资源。", "path", "请选择下载目录。"))?;
     let folder = folder.canonicalize().map_err(io_error)?;
     if !folder.is_dir() {
         return Err(ApiError::validation(
-            "无法下载模组。",
+            "无法下载资源。",
             "path",
             "目标不是目录。",
         ));
@@ -264,6 +279,7 @@ fn run(
         });
         task.result = Some(TaskResultInfo {
             changed: instance
+                .filter(|_| version.kind == ContentKind::Mod)
                 .into_iter()
                 .map(|(id, _)| TaskResource {
                     kind: "instanceMods".into(),
@@ -305,16 +321,20 @@ fn stage_and_publish(
     let client =
         download_client().map_err(|failure| error("NETWORK_ERROR", failure.without_url()))?;
     let staged = match instance_root {
-        Some(root) => mod_files::stage_install(root, &client, file.url.as_str(), &integrity),
+        Some(root) => {
+            mod_files::stage_install(root, version.kind, &client, file.url.as_str(), &integrity)
+        }
         None => stage_file(&client, file.url.as_str(), folder, &integrity),
     }
     .map_err(io_error)?;
     phase(backend, task_id, "committing")?;
     if let Some(root) = instance_root {
         let mut data = backend.data.lock().unwrap();
-        mod_files::publish(root, destination, staged)
+        mod_files::publish(root, version.kind, destination, staged)
             .map_err(|failure| instance_mods::file_error("filename", failure))?;
-        data.touch(StateResource::InstanceMods);
+        if version.kind == ContentKind::Mod {
+            data.touch(StateResource::InstanceMods);
+        }
         return Ok(());
     }
     staged
@@ -332,7 +352,7 @@ fn phase(backend: &Backend, task_id: &str, phase: &str) -> Result<(), ApiError> 
             .find(|task| task.id == task_id)
             .ok_or_else(|| error("NOT_FOUND", "下载任务不存在。"))?;
         match task.status.as_str() {
-            "cancelling" => return Err(error("CONFLICT", "模组下载已取消。")),
+            "cancelling" => return Err(error("CONFLICT", "资源下载已取消。")),
             "paused" => {
                 drop(data);
                 thread::sleep(Duration::from_millis(100));
@@ -449,6 +469,7 @@ mod tests {
                 .unwrap();
         });
         let version = ModVersion {
+            kind: ContentKind::Mod,
             id: "provider:version".into(),
             name: "Example mod".into(),
             file: ModFile {
@@ -513,6 +534,7 @@ mod tests {
             }
         });
         let version = ModVersion {
+            kind: ContentKind::Mod,
             id: "provider:version".into(),
             name: "Example mod".into(),
             file: ModFile {
