@@ -1,9 +1,11 @@
 //! 模组来源的查询接口。
 
+pub(crate) mod archive;
 pub mod curseforge;
 pub mod mcmod;
 pub mod modrinth;
 pub(crate) mod modrinth_search;
+pub(crate) mod records;
 
 use std::{io, time::Duration};
 
@@ -42,6 +44,7 @@ pub(crate) struct ModFile {
 #[derive(Clone)]
 pub(crate) struct ModVersion {
     pub kind: ContentKind,
+    pub project_id: String,
     pub id: String,
     pub name: String,
     pub file: ModFile,
@@ -102,7 +105,27 @@ pub(crate) enum ContentKind {
     Datapack,
 }
 
+impl ModVersion {
+    /// 以服务端声明的支持范围复核筛选条件；无筛选时仍可下载到本地。
+    pub(crate) fn compatible(&self, game: &str, loader: &str) -> bool {
+        let game_ok = game.is_empty() || self.game_versions.iter().any(|v| v == game);
+        let loader_ok =
+            loader.is_empty() || self.loaders.iter().any(|l| l.eq_ignore_ascii_case(loader));
+        game_ok && loader_ok
+    }
+}
+
 impl ContentKind {
+    pub(crate) fn task(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Mod => ("downloadMod", "模组"),
+            Self::Modpack => ("downloadModpack", "整合包"),
+            Self::Resourcepack => ("downloadResourcePack", "资源包"),
+            Self::Shader => ("downloadShader", "光影包"),
+            Self::Datapack => ("downloadDataPack", "数据包"),
+        }
+    }
+
     pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
             "mod" => Some(Self::Mod),

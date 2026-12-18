@@ -125,6 +125,7 @@ pub(super) async fn versions(
             };
             Some(ModVersion {
                 kind: super::ContentKind::Mod,
+                project_id: format!("curseforge:{}", project.id),
                 id: format!("curseforge:{}", file.id),
                 name: file.display_name,
                 file: ModFile {
@@ -138,5 +139,6 @@ pub(super) async fn versions(
                 version_type: version_type.into(),
             })
         })
+        .filter(|version| version.compatible(game, loader))
         .collect())
 }

@@ -288,6 +288,7 @@ pub(crate) async fn project_detail(
 
 #[derive(Deserialize)]
 struct Version {
+    project_id: String,
     id: String,
     name: String,
     #[serde(default)]
@@ -346,7 +347,10 @@ pub(crate) async fn versions(
         .error_for_status()?
         .json::<Vec<Version>>()
         .await?;
-    Ok(select_versions(versions, kind))
+    Ok(select_versions(versions, kind)
+        .into_iter()
+        .filter(|v| v.compatible(game, loader))
+        .collect())
 }
 
 fn select_versions(versions: Vec<Version>, kind: ContentKind) -> Vec<ModVersion> {
@@ -381,6 +385,7 @@ fn select_versions(versions: Vec<Version>, kind: ContentKind) -> Vec<ModVersion>
                 .1;
             Some(ModVersion {
                 kind,
+                project_id: project_key(kind, &version.project_id),
                 id: format!("{PROJECT_PREFIX}{}", version.id),
                 name: version.name,
                 file,
@@ -402,7 +407,7 @@ mod tests {
 
     fn version(filename: &str, loader: &str) -> Version {
         serde_json::from_value(json!({
-            "id":"abc", "name":"Example", "loaders":[loader],
+            "project_id":"demo","id":"abc", "name":"Example", "loaders":[loader],
             "files":[{"filename":filename,"size":3,"primary":true,
             "hashes":{"sha1":"a".repeat(40)},"url":"https://cdn.modrinth.com/example"}]
         }))

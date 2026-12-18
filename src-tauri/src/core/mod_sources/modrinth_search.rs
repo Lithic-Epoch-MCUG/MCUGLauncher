@@ -241,13 +241,14 @@ mod tests {
                     size: Some(file.size),
                     sha1: &file.sha1,
                 };
-                stage_file(
+                let staged = stage_file(
                     &mod_sources::download_client().unwrap(),
                     file.url.as_str(),
                     dir.path(),
                     &integrity,
                 )
                 .unwrap();
+                mod_sources::archive::validate(staged.path(), kind).unwrap();
             })
             .await
             .unwrap();

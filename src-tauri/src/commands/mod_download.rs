@@ -16,7 +16,7 @@ use crate::{
     core::{
         file_download::{FileIntegrity, stage_file, verify_file},
         instance_mods as mod_files,
-        mod_sources::{ContentKind, ModVersion, download_client},
+        mod_sources::{ContentKind, ModVersion, archive, download_client, records},
         paths::{same_filename, validate_filename},
     },
     model::{ApiError, ResourceKeyInfo, SavedInfo, TaskInfo, TaskProgressInfo},
@@ -99,6 +99,7 @@ pub fn queue_content_version(
 
     let mut store = backend.mod_downloads.lock().unwrap();
     let version = store.version(&token, &version_id)?;
+    let (task_kind, label) = version.kind.task();
     let mut data = backend.data.lock().unwrap();
     let (destination, instance, target_label) = if let Some(folder) = local_folder {
         (folder.join(&version.file.filename), None, None)
@@ -106,11 +107,12 @@ pub fn queue_content_version(
         let raw_id = raw_id.expect("instance mode has a validated ID");
         if version.kind.folder().is_none() {
             return Err(ApiError::validation(
-                "该资源仅支持本地下载。",
+                format!("{label}仅支持本地下载。"),
                 "mode",
                 "请选择下载目录。",
             ));
         }
+        check_instance(&data, raw_id, &version)?;
         let (instance_dir, label) = resolve_instance(&data, raw_id)?;
         let root = mod_files::game_dir(&instance_dir)
             .map_err(|failure| instance_mods::file_error("instanceId", failure))?;
@@ -130,11 +132,11 @@ pub fn queue_content_version(
     }) {
         return Err(error("BUSY", format!("此文件已有下载任务（{task_id}）。")));
     }
-    let id = generated_id("download-mod");
+    let id = generated_id(task_kind);
     let now = timestamp();
     let task_name = match &target_label {
-        Some(label) => format!("安装 {} → {}", version.name, label),
-        None => format!("下载 {}", version.name),
+        Some(target) => format!("安装{label} {} → {target}", version.name),
+        None => format!("下载{label} {}", version.name),
     };
     let mut changed = vec![ResourceKeyInfo {
         kind: "tasks".into(),
@@ -151,12 +153,7 @@ pub fn queue_content_version(
         TaskInfo {
             id: id.clone(),
             name: task_name,
-            kind: if version.kind == ContentKind::Mod {
-                "downloadMod"
-            } else {
-                "downloadContent"
-            }
-            .into(),
+            kind: task_kind.into(),
             instance_id: target_instance_id,
             status: "queued".into(),
             phase: "waiting".into(),
@@ -186,10 +183,37 @@ pub fn queue_content_version(
     }
     data.touch(StateResource::Tasks);
     let message = match target_label {
-        Some(label) => format!("已提交安装到实例「{label}」。"),
-        None => "资源下载已提交。".into(),
+        Some(target) => format!("已提交{label}安装任务，目标实例「{target}」。"),
+        None => format!("{label}下载已提交。"),
     };
     Ok(SavedInfo::changed(message, changed, vec![id]))
+}
+
+fn check_instance(data: &Data, id: &str, version: &ModVersion) -> Result<(), ApiError> {
+    let target = data
+        .state
+        .instances
+        .iter()
+        .find(|item| item.id == id && !item.is_placeholder)
+        .ok_or_else(|| error("NOT_FOUND", "目标实例未登记或已移除，请刷新实例列表。"))?;
+    // Fabric、Forge 等不是光影加载器，不能据此推断 Iris 或 OptiFine 已安装。
+    let loader = if version.kind == ContentKind::Mod {
+        target.loader.as_str()
+    } else {
+        ""
+    };
+    if target.minecraft.trim().is_empty() || !version.compatible(&target.minecraft, loader) {
+        let label = version.kind.task().1;
+        return Err(ApiError::validation(
+            format!(
+                "{label}版本与实例「{}」（Minecraft {}，{}）不兼容。",
+                target.display_name, target.minecraft, target.loader
+            ),
+            "versionId",
+            "请选择支持当前实例的版本，或仅下载到本地。",
+        ));
+    }
+    Ok(())
 }
 
 fn resolve_instance(data: &Data, raw_id: &str) -> Result<(PathBuf, String), ApiError> {
@@ -254,6 +278,15 @@ fn run(
         version,
         instance.map(|(_, root)| root.as_path()),
     );
+    if result.is_ok()
+        && let Some((id, _)) = instance
+        && let Err(e) = records::save(backend.config_dir(), id, destination, version)
+    {
+        backend.data.lock().unwrap().log(&format!(
+            "{}已安装，但写入安装记录失败：{e}",
+            version.kind.task().1
+        ));
+    }
     let mut store = backend.mod_downloads.lock().unwrap();
     let mut data = backend.data.lock().unwrap();
     store.active.remove(destination);
@@ -266,7 +299,12 @@ fn run(
         task.status = "failed".into();
         task.error = Some(TaskInfoError {
             code: failure.code,
-            message: failure.message,
+            message: format!(
+                "{}「{}」：{}",
+                version.kind.task().1,
+                version.file.filename,
+                failure.message
+            ),
             retryable: failure.retryable,
             field_errors: failure.field_errors,
         });
@@ -307,9 +345,14 @@ fn stage_and_publish(
         size: Some(file.size),
         sha1: &file.sha1,
     };
+    let validate = |path: &Path| {
+        archive::validate(path, version.kind)
+            .map_err(|failure| error("INVALID_ARCHIVE", format!("压缩包结构校验失败：{failure}")))
+    };
     if instance_root.is_none() {
         match fs::symlink_metadata(destination) {
             Ok(metadata) if metadata.is_file() && verify_file(destination, &integrity).is_ok() => {
+                validate(destination)?;
                 return phase(backend, task_id, "committing");
             }
             Ok(_) => return Err(error("CONFLICT", "目标目录已有同名文件。")),
@@ -327,6 +370,8 @@ fn stage_and_publish(
         None => stage_file(&client, file.url.as_str(), folder, &integrity),
     }
     .map_err(io_error)?;
+    phase(backend, task_id, "verifying")?;
+    validate(staged.path())?;
     phase(backend, task_id, "committing")?;
     if let Some(root) = instance_root {
         let mut data = backend.data.lock().unwrap();
@@ -377,6 +422,7 @@ fn timestamp() -> String {
 fn io_error(failure: io::Error) -> ApiError {
     let code = match failure.kind() {
         io::ErrorKind::AlreadyExists => "CONFLICT",
+        io::ErrorKind::InvalidData => "INTEGRITY_ERROR",
         _ if failure
             .get_ref()
             .is_some_and(|source| source.is::<reqwest::Error>()) =>
@@ -406,6 +452,87 @@ mod tests {
 
     use super::*;
     use crate::core::mod_sources::ModFile;
+    use sha1::{Digest, Sha1};
+
+    fn sample_jar() -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"{}").unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn matching_digest_does_not_bypass_structure_checks() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend =
+            Backend::open(dir.path().join("config"), || Ok(dir.path().join("game"))).unwrap();
+        backend.data.lock().unwrap().tasks.push(TaskInfo {
+            id: "task".into(),
+            status: "queued".into(),
+            ..Default::default()
+        });
+        let mut version = sample_version();
+        version.kind = ContentKind::Shader;
+        version.file.sha1 = format!("{:x}", Sha1::digest(b"abc"));
+        let path = dir.path().join("pack.zip");
+        fs::write(&path, b"abc").unwrap();
+        let failure = stage_and_publish(&backend, "task", &path, &version, None).unwrap_err();
+        assert_eq!(failure.code, "INVALID_ARCHIVE");
+        assert_eq!(fs::read(path).unwrap(), b"abc");
+        assert!(!backend.config_dir().join("content-installs").exists());
+    }
+
+    #[test]
+    fn task_types_are_unique_and_install_records_do_not_expose_urls() {
+        let kinds = [
+            ContentKind::Mod,
+            ContentKind::Modpack,
+            ContentKind::Resourcepack,
+            ContentKind::Shader,
+            ContentKind::Datapack,
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for kind in kinds {
+            assert!(seen.insert(kind.task().0));
+            assert!(!kind.task().1.is_empty());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pack.zip");
+        let mut version = sample_version();
+        version.kind = ContentKind::Resourcepack;
+        for id in ["modrinth:old", "modrinth:new"] {
+            version.id = id.into();
+            records::save(dir.path(), "instance", &path, &version).unwrap();
+        }
+        let mut files = fs::read_dir(dir.path().join("content-installs")).unwrap();
+        let text = fs::read_to_string(files.next().unwrap().unwrap().path()).unwrap();
+        assert!(files.next().is_none());
+        let record: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(record["versionId"], "modrinth:new");
+        assert_eq!(record["category"], "resourcepack");
+        assert_eq!(record["instanceId"], "instance");
+        assert_eq!(record["provider"], "modrinth");
+        assert!(!text.contains("secret"));
+    }
+
+    fn sample_version() -> ModVersion {
+        ModVersion {
+            kind: ContentKind::Mod,
+            project_id: "modrinth:abc".into(),
+            id: "modrinth:v".into(),
+            name: "Example".into(),
+            file: ModFile {
+                filename: "pack.zip".into(),
+                url: reqwest::Url::parse("https://example.org/pack.zip?token=secret").unwrap(),
+                size: 3,
+                sha1: "a".repeat(40),
+            },
+            game_versions: vec!["1.21.4".into()],
+            loaders: vec!["Fabric".into()],
+            version_type: "release".into(),
+        }
+    }
 
     #[test]
     fn resolves_explicit_instance_ids_and_labels() {
@@ -425,6 +552,16 @@ mod tests {
             updates: 0,
             is_placeholder: false,
         });
+        let mut version = sample_version();
+        assert!(check_instance(&data, "registered", &version).is_ok());
+        assert!(check_instance(&data, "missing", &version).is_err());
+        version.loaders = vec!["forge".into()];
+        assert!(check_instance(&data, "registered", &version).is_err());
+        version.kind = ContentKind::Shader;
+        version.loaders = vec!["iris".into()];
+        assert!(check_instance(&data, "registered", &version).is_ok());
+        version.game_versions = vec!["1.21.1".into()];
+        assert!(check_instance(&data, "registered", &version).is_err());
         let (path, label) = resolve_instance(&data, "registered").unwrap();
         assert_eq!(path, instance_dir);
         assert_eq!(label, "Test instance");
@@ -453,6 +590,8 @@ mod tests {
         });
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/mod.jar", listener.local_addr().unwrap());
+        let jar = sample_jar();
+        let payload = jar.clone();
         let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream
@@ -464,19 +603,24 @@ mod tests {
                 stream.read_exact(&mut byte).unwrap();
                 request.extend(byte);
             }
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc")
-                .unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                payload.len()
+            )
+            .unwrap();
+            stream.write_all(&payload).unwrap();
         });
         let version = ModVersion {
             kind: ContentKind::Mod,
+            project_id: "provider:project".into(),
             id: "provider:version".into(),
             name: "Example mod".into(),
             file: ModFile {
                 filename: "mod.jar".into(),
                 url: reqwest::Url::parse(&url).unwrap(),
-                size: 3,
-                sha1: "a9993e364706816aba3e25717850c26c9cd0d89d".into(),
+                size: jar.len() as u64,
+                sha1: format!("{:x}", Sha1::digest(&jar)),
             },
             game_versions: vec!["1.21.4".into()],
             loaders: vec!["fabric".into()],
@@ -491,7 +635,7 @@ mod tests {
 
         fs::remove_file(&destination).unwrap();
         stage_and_publish(&backend, "task", &destination, &version, None).unwrap();
-        assert_eq!(fs::read(&destination).unwrap(), b"abc");
+        assert_eq!(fs::read(&destination).unwrap(), jar);
         server.join().unwrap();
     }
     #[test]
@@ -515,8 +659,10 @@ mod tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/mod.jar", listener.local_addr().unwrap());
+        let jar = sample_jar();
+        let payload = jar.clone();
         let server = thread::spawn(move || {
-            for bytes in [b"bad", b"abc", b"abc"] {
+            for bytes in [b"bad".as_slice(), &payload, &payload] {
                 let (mut stream, _) = listener.accept().unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_secs(5)))
@@ -527,28 +673,32 @@ mod tests {
                     stream.read_exact(&mut byte).unwrap();
                     request.extend(byte);
                 }
-                stream
-                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\n")
-                    .unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    bytes.len()
+                )
+                .unwrap();
                 stream.write_all(bytes).unwrap();
             }
         });
         let version = ModVersion {
             kind: ContentKind::Mod,
+            project_id: "provider:project".into(),
             id: "provider:version".into(),
             name: "Example mod".into(),
             file: ModFile {
                 filename: "mod.jar".into(),
                 url: reqwest::Url::parse(&url).unwrap(),
-                size: 3,
-                sha1: "a9993e364706816aba3e25717850c26c9cd0d89d".into(),
+                size: jar.len() as u64,
+                sha1: format!("{:x}", Sha1::digest(&jar)),
             },
             game_versions: vec!["1.21.4".into()],
             loaders: vec!["fabric".into()],
             version_type: "release".into(),
         };
         let install = || stage_and_publish(&backend, "task", &destination, &version, Some(&root));
-        assert_eq!(install().unwrap_err().code, "IO_ERROR");
+        assert_eq!(install().unwrap_err().code, "INTEGRITY_ERROR");
         assert_eq!(
             fs::read_dir(destination.parent().unwrap()).unwrap().count(),
             0
@@ -560,7 +710,7 @@ mod tests {
             before + 1
         );
         assert_eq!(install().unwrap_err().code, "CONFLICT");
-        assert_eq!(fs::read(&destination).unwrap(), b"abc");
+        assert_eq!(fs::read(&destination).unwrap(), jar);
         assert_eq!(
             fs::read_dir(destination.parent().unwrap()).unwrap().count(),
             1
