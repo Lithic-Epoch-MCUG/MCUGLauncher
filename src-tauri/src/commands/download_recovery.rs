@@ -1,12 +1,11 @@
-//! 每个任务一份原子写入的恢复记录。工作线程持锁，正常结束清除，进程中断则留给下次启动。
-use super::{EVENT_TASKS, emit};
+//! Download journals outlive a worker until publish or durable cancellation is complete.
 use super::{
-    generated_id, mod_download, modrinth_pack,
+    EVENT_TASKS, emit, generated_id, mod_download, modrinth_pack,
     vanilla::{self, VersionInstall, download_error},
 };
 use crate::{
     core::{mod_sources::ModVersion, paths::existing_child},
-    model::{ApiError, ResourceKeyInfo, SavedInfo, TaskInfo},
+    model::{ApiError, TaskInfo},
     runtime::StateResource,
     schema_dto::generated::tasks::TaskInfoError,
     state::Backend,
@@ -20,7 +19,8 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 const DIR: &str = "pending-downloads";
-#[derive(Clone, Serialize, Deserialize)]
+pub(super) const RETRY_PHASE: &str = "recoveryFailed";
+#[derive(Serialize, Deserialize)]
 pub(super) enum Job {
     Version {
         root: PathBuf,
@@ -52,42 +52,34 @@ impl Job {
             Self::Pack { .. } => "install-pack",
         }
     }
-    fn kind(&self) -> &str {
+    fn task_kind(&self) -> &str {
         match self {
             Self::Version {
                 request: VersionInstall::Vanilla { .. },
                 ..
             } => "installVanilla",
-            Self::Version {
-                request: VersionInstall::Modded { .. },
-                ..
-            } => "installLoader",
+            Self::Version { .. } => "installLoader",
             Self::Content { version, .. } => version.kind.task().0,
             Self::Pack { .. } => "installPack",
         }
     }
-    fn name(&self) -> String {
+    fn task_name(&self) -> String {
         match self {
-            Self::Version {
-                request: VersionInstall::Vanilla { version, .. },
-                ..
-            } => format!("安装 Minecraft {version}"),
-            Self::Version {
-                request:
-                    VersionInstall::Modded {
-                        minecraft_version,
-                        loader_version,
-                        ..
-                    },
-                ..
-            } => format!("安装游戏版本 {minecraft_version}（{loader_version}）"),
+            Self::Version { request, .. } => format!("安装 {}", request.profile()),
             Self::Content { version, .. } => format!("下载 {}", version.name),
-            Self::Pack { path, .. } => format!(
+            Self::Pack { destination, .. } => format!(
                 "安装整合包 {}",
-                path.file_stem()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or("本地文件")
+                destination
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
             ),
+        }
+    }
+    fn pack_cleanup(&self) -> Option<[u8; 32]> {
+        match self {
+            Self::Pack { fingerprint, .. } => Some(*fingerprint),
+            _ => None,
         }
     }
     async fn resume(self, app: &AppHandle, ticket: Ticket) -> Result<(), ApiError> {
@@ -128,6 +120,15 @@ impl Job {
                 destination,
                 fingerprint,
             } => {
+                if modrinth_pack::recover_published(
+                    &backend,
+                    &destination,
+                    &ticket.id,
+                    &fingerprint,
+                )? {
+                    ticket.finish(true, false);
+                    return Ok(());
+                }
                 if !path.is_file() || !destination.parent().is_some_and(Path::is_dir) {
                     return Err(download_error(
                         "IO_ERROR",
@@ -186,13 +187,13 @@ pub(super) struct Ticket {
     pub target: PathBuf,
     record: Option<(PathBuf, File)>,
     paused: bool,
-    remove_on_drop: bool,
+    cancelled: bool,
+    pack_cleanup: Option<[u8; 32]>,
 }
 
 impl Ticket {
-    pub fn bind(mut self, app: &AppHandle) -> Self {
+    pub fn bind(self, app: &AppHandle) -> Self {
         use crate::core::file_download::task::{self, State};
-        self.remove_on_drop = true;
         let app = app.clone();
         let id = self.id.clone();
         task::bind(move || {
@@ -212,45 +213,39 @@ impl Ticket {
         self
     }
 
-    pub fn finish(mut self, app: &AppHandle) {
-        let backend = app.state::<Backend>();
-        let mut data = backend.data.lock().unwrap();
-        let Some(task) = data.tasks.iter_mut().find(|task| task.id == self.id) else {
-            return;
-        };
-        if self.record.is_some()
-            && task.status == "failed"
-            && task.error.as_ref().is_some_and(|error| error.retryable)
-        {
-            self.remove_on_drop = false;
-            task.phase = "recoveryPending".into();
-            task.updated_at = vanilla::download_timestamp();
-            data.touch(StateResource::Tasks);
-            let tasks = data.tasks.clone();
-            drop(data);
-            emit(app, EVENT_TASKS, tasks);
-        }
-    }
-
-    pub fn start(backend: &Backend, prefix: &str, previous: Option<Self>, job: Job) -> Self {
+    pub fn start(
+        backend: &Backend,
+        prefix: &str,
+        previous: Option<Self>,
+        job: Job,
+    ) -> Result<Self, ApiError> {
         if let Some(ticket) = previous {
-            return ticket;
+            return Ok(ticket);
         }
         let id = generated_id(prefix);
-        let record = directory(backend.config_dir(), true)
-            .and_then(|dir| {
-                let path = dir.join(format!("{id}.json"));
-                save(&path, &job).map(|file| (path, file))
-            })
-            .map_err(|e| eprintln!("[mcugl] 任务 {id} 无法保存恢复记录：{e}"))
-            .ok();
-        Self {
+        // Signed/nonpublic content URLs must never be persisted. Other failures to journal
+        // should stop the task before any data is written, not silently lose resumability.
+        let record = if matches!(&job, Job::Content { version, .. } if serde_json::to_vec(version).is_err())
+        {
+            None
+        } else {
+            Some(
+                directory(backend.config_dir(), true)
+                    .and_then(|dir| {
+                        let path = dir.join(format!("{id}.json"));
+                        save(&path, &job).map(|file| (path, file))
+                    })
+                    .map_err(vanilla::install_error)?,
+            )
+        };
+        Ok(Self {
             id,
             target: job.target().to_owned(),
             record,
             paused: false,
-            remove_on_drop: true,
-        }
+            cancelled: false,
+            pack_cleanup: job.pack_cleanup(),
+        })
     }
     pub fn status(&self) -> String {
         if self.paused { "paused" } else { "queued" }.into()
@@ -276,151 +271,192 @@ impl Ticket {
             return Err(invalid());
         }
         let paused = path.with_extension("paused").try_exists()?;
+        let cancelled = path.with_extension("cancelled").try_exists()?;
+        let pack_cleanup = job.pack_cleanup();
         Ok((
             Self {
                 id: id.into(),
                 target: job.target().to_owned(),
                 record: Some((path, file)),
                 paused,
-                remove_on_drop: false,
+                cancelled,
+                pack_cleanup,
             },
             job,
         ))
     }
-}
+    pub fn recoverable(&self) -> bool {
+        self.record.is_some()
+    }
 
-impl Drop for Ticket {
-    fn drop(&mut self) {
-        if !self.remove_on_drop {
-            return;
-        }
-        if let Some((path, _file)) = self.record.take() {
-            let _ = fs::remove_file(&path);
-            let _ = fs::remove_file(path.with_extension("paused"));
+    // Dropping the lock alone deliberately leaves a failed or interrupted job recoverable.
+    pub fn finish(&self, success: bool, cancelled: bool) {
+        if let Err(error) = self.finish_record(success, cancelled) {
+            eprintln!(
+                "[mcugl] 任务 {} 收尾失败，将在下次启动重试：{error}",
+                self.id
+            );
         }
     }
+
+    fn finish_record(&self, success: bool, cancelled: bool) -> io::Result<()> {
+        let Some((path, _)) = &self.record else {
+            return Ok(());
+        };
+        if cancelled {
+            set_marker(&path.with_extension("cancelled"))?;
+            if let Some(fingerprint) = self.pack_cleanup {
+                modrinth_pack::cleanup_staging(&self.target, &self.id, &fingerprint)?;
+            }
+        } else if !success {
+            return Ok(());
+        }
+        remove_if_exists(path)?;
+        remove_if_exists(&path.with_extension("paused"))?;
+        remove_if_exists(&path.with_extension("cancelled"))
+    }
+}
+
+// Markers are idempotent, including if the previous process exited while writing one.
+fn set_marker(path: &Path) -> io::Result<()> {
+    match File::create_new(path) {
+        Ok(file) => file.sync_all(),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+fn remove_if_exists(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+fn record_path(config: &Path, id: &str) -> io::Result<PathBuf> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "无效的下载任务编号",
+        ));
+    }
+    Ok(directory(config, false)?.join(format!("{id}.json")))
 }
 
 pub(super) fn action(config: &Path, id: &str, action: &str) -> io::Result<()> {
-    if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-        return Ok(());
-    }
-    let dir = match directory(config, false) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+    let path = match record_path(config, id) {
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::InvalidInput
+            ) =>
+        {
+            return Ok(());
+        }
         other => other?,
     };
-    let path = dir.join(format!("{id}.json"));
     if !path.try_exists()? {
         return Ok(());
     }
-    let marker = path.with_extension("paused");
     match action {
-        "pause" => {
-            File::create_new(marker)?;
-        }
-        "resume" => {
-            fs::remove_file(marker)?;
-        }
-        "cancel" | "delete" => {
-            fs::remove_file(path)?;
-            let _ = fs::remove_file(marker);
-        }
-        _ => {}
+        "pause" => set_marker(&path.with_extension("paused")),
+        "resume" | "retry" => remove_if_exists(&path.with_extension("paused")),
+        "cancel" => set_marker(&path.with_extension("cancelled")),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
-fn record_failure(app: &AppHandle, id: &str, job: &Job, mut error: ApiError) {
+async fn restore(app: &AppHandle, path: PathBuf) {
     let backend = app.state::<Backend>();
-    if error.code == "NOT_FOUND" {
-        error.retryable = true;
-    }
-    if !error.retryable {
-        let _ = action(backend.config_dir(), id, "delete");
-    }
-    let now = vanilla::download_timestamp();
-    let mut data = backend.data.lock().unwrap();
-    let task = TaskInfo {
-        id: id.into(),
-        name: job.name(),
-        kind: job.kind().into(),
-        status: "failed".into(),
-        phase: if error.retryable {
-            "recoveryPending".into()
-        } else {
-            "failed".into()
-        },
-        created_at: now.clone(),
-        updated_at: now,
-        error: Some(TaskInfoError {
-            code: error.code,
-            message: error.message,
-            retryable: error.retryable,
-            field_errors: error.field_errors,
-        }),
-        ..Default::default()
+    let (ticket, job) = match Ticket::load(path.clone()) {
+        Ok(record) => record,
+        Err(e) => {
+            // On explicit retry retain the visible row even if the record became unreadable.
+            if let Some(id) = path.file_stem().and_then(|value| value.to_str()) {
+                let mut data = backend.data.lock().unwrap();
+                if let Some(task) = data
+                    .tasks
+                    .iter_mut()
+                    .find(|t| t.id == id && t.phase == "restoring")
+                {
+                    task.status = "failed".into();
+                    task.phase = RETRY_PHASE.into();
+                    task.error = Some(TaskInfoError {
+                        code: "IO_ERROR".into(),
+                        message: e.to_string(),
+                        retryable: true,
+                        field_errors: Default::default(),
+                    });
+                    data.touch(StateResource::Tasks);
+                    let tasks = data.tasks.clone();
+                    drop(data);
+                    emit(app, EVENT_TASKS, tasks);
+                }
+            }
+            return;
+        }
     };
-    if let Some(existing) = data.tasks.iter_mut().find(|task| task.id == id) {
-        *existing = task;
+    let id = ticket.id.clone();
+    let name = job.task_name();
+    let kind = job.task_kind().to_owned();
+    let was_cancelled = ticket.cancelled;
+    let result = if was_cancelled {
+        ticket
+            .finish_record(false, true)
+            .map_err(super::vanilla::install_error)
     } else {
-        data.tasks.insert(0, task);
+        job.resume(app, ticket).await
+    };
+    let mut data = backend.data.lock().unwrap();
+    let placeholder = data
+        .tasks
+        .iter()
+        .position(|task| task.id == id && task.phase == "restoring");
+    match result {
+        Ok(()) => {
+            if let Some(i) = placeholder {
+                data.tasks.remove(i);
+                data.touch(StateResource::Tasks);
+            }
+        }
+        Err(error) => {
+            let ts = vanilla::download_timestamp();
+            let task = TaskInfo {
+                id: id.clone(),
+                kind,
+                name,
+                status: "failed".into(),
+                phase: if was_cancelled { "failed" } else { RETRY_PHASE }.into(),
+                created_at: ts.clone(),
+                updated_at: ts,
+                error: Some(TaskInfoError {
+                    code: error.code,
+                    message: error.message,
+                    retryable: !was_cancelled,
+                    field_errors: error.field_errors,
+                }),
+                ..Default::default()
+            };
+            if let Some(i) = placeholder {
+                data.tasks[i] = task;
+            } else if !data.tasks.iter().any(|t| t.id == id) {
+                data.tasks.push(task);
+            }
+            data.touch(StateResource::Tasks);
+        }
     }
-    data.touch(StateResource::Tasks);
     let tasks = data.tasks.clone();
     drop(data);
     emit(app, EVENT_TASKS, tasks);
 }
 
-pub(super) async fn retry(app: AppHandle, id: String) -> Result<SavedInfo, ApiError> {
-    if !id
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-    {
-        return Err(download_error("NOT_FOUND", "下载任务不存在。"));
-    }
-    let backend = app.state::<Backend>();
-    let eligible = backend
-        .data
-        .lock()
-        .unwrap()
-        .tasks
-        .iter()
-        .find(|task| task.id == id)
-        .is_some_and(|task| {
-            task.status == "failed"
-                && task.phase == "recoveryPending"
-                && task.error.as_ref().is_some_and(|error| error.retryable)
-        });
-    if !eligible {
-        return Err(download_error("CONFLICT", "当前任务不可重试。"));
-    }
-    let path = directory(backend.config_dir(), false)
-        .map_err(|error| download_error("IO_ERROR", error))?
-        .join(format!("{id}.json"));
-    let (ticket, job) = Ticket::load(path).map_err(|error| {
-        let code = if error.kind() == io::ErrorKind::WouldBlock {
-            "BUSY"
-        } else if error.kind() == io::ErrorKind::NotFound {
-            "NOT_FOUND"
-        } else {
-            "IO_ERROR"
-        };
-        download_error(code, error)
-    })?;
-    let fallback = job.clone();
-    if let Err(error) = job.resume(&app, ticket).await {
-        record_failure(&app, &id, &fallback, error);
-    }
-    let data = backend.data.lock().unwrap();
-    emit(&app, EVENT_TASKS, data.tasks.clone());
-    Ok(SavedInfo::changed(
-        "恢复任务已重试。",
-        vec![ResourceKeyInfo {
-            kind: "tasks".into(),
-            instance_id: None,
-        }],
-        vec![id],
-    ))
+pub(super) fn retry(app: AppHandle, path: PathBuf) {
+    tauri::async_runtime::spawn(async move { restore(&app, path).await });
+}
+
+pub(super) fn retry_path(config: &Path, id: &str) -> io::Result<PathBuf> {
+    let path = record_path(config, id)?;
+    existing_child(path.parent().unwrap(), path.file_name().unwrap())
 }
 
 pub(crate) fn start(app: AppHandle) {
@@ -436,26 +472,8 @@ pub(crate) fn start(app: AppHandle) {
             if entry.path().extension().is_none_or(|s| s != "json") {
                 continue;
             }
-            let Ok(path) = existing_child(&dir, &entry.file_name()) else {
-                continue;
-            };
-            let (ticket, job) = match Ticket::load(path) {
-                Ok(record) => record,
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
-                Err(e) => {
-                    eprintln!("[mcugl] 跳过不可读取的下载记录：{e}");
-                    continue;
-                }
-            };
-            let id = ticket.id.clone();
-            let fallback = job.clone();
-            if let Err(e) = job.resume(&app, ticket).await {
-                backend
-                    .data
-                    .lock()
-                    .unwrap()
-                    .log(&format!("下载任务 {id} 恢复失败：{}", e.message));
-                record_failure(&app, &id, &fallback, e);
+            if let Ok(path) = existing_child(&dir, &entry.file_name()) {
+                restore(&app, path).await;
             }
         }
     });
@@ -492,7 +510,11 @@ mod tests {
         action(config.path(), id, "resume").unwrap();
         assert!(!path.with_extension("paused").exists());
         drop(ticket);
+        let (ticket, _) = Ticket::load(path.clone()).unwrap();
+        ticket.finish(false, false);
         assert!(path.exists());
+        ticket.finish(true, false);
+        assert!(!path.exists());
     }
 
     #[test]
@@ -504,9 +526,33 @@ mod tests {
         let owner = save(&path, &example(config.path())).unwrap();
         action(config.path(), id, "cancel").unwrap();
         drop(owner);
+        let (ticket, _) = Ticket::load(path.clone()).unwrap();
+        assert!(ticket.cancelled);
+        ticket.finish(false, true);
         assert!(!path.exists());
+        drop(ticket);
         fs::write(&path, "{").unwrap();
         assert!(Ticket::load(path).is_err());
+    }
+
+    #[test]
+    fn missing_target_does_not_destroy_the_pending_record() {
+        let config = tempfile::tempdir().unwrap();
+        let path = config.path().join("install-version-789.json");
+        let drive = config.path().join("unavailable-game-root");
+        drop(save(&path, &example(&drive)).unwrap());
+
+        let (ticket, job) = Ticket::load(path.clone()).unwrap();
+        assert!(!job.target().exists());
+        ticket.finish(false, false);
+        drop(ticket);
+        assert!(path.is_file());
+
+        fs::create_dir(&drive).unwrap();
+        let (ticket, job) = Ticket::load(path.clone()).unwrap();
+        assert!(job.target().is_dir());
+        ticket.finish(true, false);
+        assert!(!path.exists());
     }
 
     #[test]

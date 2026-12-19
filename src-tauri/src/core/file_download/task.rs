@@ -6,7 +6,7 @@ use std::{
     cell::OnceCell,
     future::Future,
     io::{self, Write},
-    sync::Arc,
+    sync::{Arc, OnceLock},
     thread,
     time::Duration,
 };
@@ -19,9 +19,9 @@ pub(crate) enum State {
 }
 
 type Probe = Arc<dyn Fn() -> State + Send + Sync>;
+static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 thread_local! {
     static PROBE: OnceCell<Probe> = const { OnceCell::new() };
-    static RUNTIME: OnceCell<tokio::runtime::Runtime> = const { OnceCell::new() };
 }
 
 /// 仅在新建的任务专用线程入口调用，不向共享异步执行器设置状态。
@@ -69,23 +69,30 @@ pub(super) fn check() -> io::Result<()> {
 }
 
 pub(super) fn block_on<T>(future: impl Future<Output = T>) -> T {
-    RUNTIME.with(|slot| {
-        slot.get_or_init(|| {
-            tokio::runtime::Builder::new_current_thread()
+    // All transfer threads share one stable network reactor for pooled connections.
+    // block_on still polls the transfer on the caller, preserving its task probe.
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .thread_name("download-network")
                 .enable_all()
                 .build()
                 .expect("download runtime should initialize")
         })
         .block_on(future)
-    })
 }
 
 pub(super) async fn send(request: reqwest::RequestBuilder) -> io::Result<reqwest::Response> {
+    check()?;
     let send = request.send();
     tokio::pin!(send);
     loop {
         tokio::select! {
-            result = &mut send => return result.map_err(io::Error::other),
+            result = &mut send => {
+                check()?;
+                return result.map_err(io::Error::other);
+            },
             _ = tokio::time::sleep(Duration::from_millis(80)) => check()?,
         }
     }

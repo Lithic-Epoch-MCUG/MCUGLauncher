@@ -350,7 +350,7 @@ pub(super) fn submit_install(
                     root: root.clone(),
                     request: request.clone(),
                 },
-            );
+            )?;
             let id = ticket.id.clone();
             if recovering {
                 data.tasks.retain(|task| task.id != id);
@@ -376,8 +376,7 @@ pub(super) fn submit_install(
                 .name("version-install".into())
                 .spawn(move || {
                     let ticket = ticket.bind(&app);
-                    run_install(&app, root, request, instance_id, worker_id);
-                    ticket.finish(&app);
+                    run_install(&app, root, request, instance_id, worker_id, ticket);
                 });
             if let Err(error) = started {
                 data.tasks.retain(|task| task.id != id);
@@ -604,6 +603,7 @@ fn run_install(
     request: VersionInstall,
     instance_id: String,
     task_id: String,
+    ticket: Ticket,
 ) {
     let backend = app.state::<Backend>();
     let result = minecraft_client().and_then(|client| {
@@ -648,7 +648,24 @@ fn run_install(
             Err(error) => eprintln!("[mcugl] 安装后扫描实例失败：{error}"),
         }
     }
+    let success = result.is_ok();
+    let cancelled = data
+        .tasks
+        .iter()
+        .any(|task| task.id == task_id && task.status == "cancelling");
     finish_install(&mut data, &task_id, instance_id, result, changed);
+    if !success
+        && !cancelled
+        && ticket.recoverable()
+        && let Some(task) = data.tasks.iter_mut().find(|task| task.id == task_id)
+    {
+        task.phase = super::download_recovery::RETRY_PHASE.into();
+    }
+    ticket.finish(success, cancelled);
+    drop(ticket);
+    let tasks = data.tasks.clone();
+    drop(data);
+    super::emit(app, super::EVENT_TASKS, tasks);
 }
 
 pub(super) fn finish_install(

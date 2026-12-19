@@ -33,15 +33,13 @@ pub fn list_tasks(backend: State<'_, Backend>) -> ResourceSnapshot {
 
 /// 对任务执行暂停/继续/取消/删除。
 #[tauri::command]
-pub async fn task_action(
+pub fn task_action(
     app: AppHandle,
     backend: State<'_, Backend>,
     id: String,
     action: String,
 ) -> Result<SavedInfo, ApiError> {
-    if action == "retry" {
-        return super::download_recovery::retry(app, id).await;
-    }
+    let mut retry_path = None;
     let tasks = {
         let mut data = backend.data.lock().unwrap();
         let task = data
@@ -55,10 +53,23 @@ pub async fn task_action(
                 field_errors: HashMap::new(),
             })?;
         let previous = task.clone();
+        let retrying = previous.phase == super::download_recovery::RETRY_PHASE;
+        if retrying && matches!(action.as_str(), "retry" | "cancel") {
+            retry_path = Some(
+                super::download_recovery::retry_path(backend.config_dir(), &id)
+                    .map_err(super::vanilla::install_error)?,
+            );
+        }
         task.apply_action(&action)?;
         if let Err(error) = super::download_recovery::action(backend.config_dir(), &id, &action) {
             *task = previous;
             return Err(super::vanilla::install_error(error));
+        }
+        if retry_path.is_some() {
+            // Keep the row while acquiring the journal; no concurrent retry can start.
+            task.status = "failed".into();
+            task.phase = "restoring".into();
+            task.allowed_actions.clear();
         }
         task.updated_at = OffsetDateTime::now_utc()
             .format(&Rfc3339)
@@ -71,6 +82,9 @@ pub async fn task_action(
     };
     crate::core::file_download::wake_waiters();
     emit(&app, EVENT_TASKS, tasks);
+    if let Some(path) = retry_path {
+        super::download_recovery::retry(app, path);
+    }
     Ok(SavedInfo::changed(
         "任务操作已接受。",
         vec![ResourceKeyInfo {

@@ -198,15 +198,29 @@ fn download_can_retry(error: &io::Error) -> bool {
     }
     let mut cause = error.get_ref().map(|cause| cause as &dyn std::error::Error);
     while let Some(inner) = cause {
-        if let Some(request) = inner.downcast_ref::<reqwest::Error>() {
-            return request.is_timeout()
-                || request.is_connect()
-                || request.is_request()
-                || request.is_body()
-                || request.status().is_some_and(|status| {
-                    status.is_server_error() || matches!(status.as_u16(), 408 | 429)
-                });
+        if inner
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(|request| {
+                request.is_timeout()
+                    || request.is_connect()
+                    || request.is_request()
+                    || request.is_body()
+                    || request.status().is_some_and(|status| {
+                        status.is_server_error() || matches!(status.as_u16(), 408 | 429)
+                    })
+            })
+            || inner.downcast_ref::<io::Error>().is_some_and(|io| {
+                matches!(
+                    io.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::TimedOut
+                        | io::ErrorKind::ConnectionReset
+                )
+            })
+        {
+            return true;
         }
+        // A generic outer HTTP error can wrap retryable body truncation.
         cause = inner.source();
     }
     false
@@ -316,60 +330,67 @@ mod tests {
     }
 
     #[test]
-    fn cancellation_interrupts_a_stalled_http_read_before_total_timeout() {
-        let directory = tempfile::tempdir().unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let (received, request_received) = mpsc::channel();
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                let mut byte = [0];
-                stream.read_exact(&mut byte).unwrap();
-                request.extend(byte);
-            }
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\n")
-                .unwrap();
-            received.send(()).unwrap();
-            thread::sleep(Duration::from_secs(3));
-            let _ = stream.write_all(b"abc");
-        });
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let worker_cancelled = cancelled.clone();
-        let url = format!("http://{address}/");
-        let destination = directory.path().to_owned();
-        let worker = thread::spawn(move || {
-            task::bind(move || {
-                if worker_cancelled.load(Ordering::SeqCst) {
-                    task::State::Cancelled
-                } else {
-                    task::State::Running
+    fn cancellation_interrupts_stalled_headers_and_body() {
+        for stall_body in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/", listener.local_addr().unwrap());
+            let (request_seen, waiting) = mpsc::channel();
+            let (release, hold_open) = mpsc::channel();
+            let server = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0];
+                    stream.read_exact(&mut byte).unwrap();
+                    request.extend(byte);
                 }
+                if stall_body {
+                    stream
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\na")
+                        .unwrap();
+                }
+                request_seen.send(()).unwrap();
+                let _ = hold_open.recv_timeout(Duration::from_secs(5));
             });
-            let client = test_client(Duration::from_secs(10));
-            let integrity = FileIntegrity {
-                size: Some(3),
-                sha1: "a9993e364706816aba3e25717850c26c9cd0d89d",
-            };
-            let started = std::time::Instant::now();
-            let result = retry(&url, || {
-                download_once(&client, &url, &destination, &integrity)
+            let cancel = Arc::new(AtomicBool::new(false));
+            let probe = cancel.clone();
+            let path = dir.path().to_owned();
+            let (done, result) = mpsc::channel();
+            let worker = thread::spawn(move || {
+                task::bind(move || {
+                    if probe.load(Ordering::Acquire) {
+                        task::State::Cancelled
+                    } else {
+                        task::State::Running
+                    }
+                });
+                let client = test_client(Duration::from_secs(5));
+                let integrity = FileIntegrity {
+                    size: Some(3),
+                    sha1: "a9993e364706816aba3e25717850c26c9cd0d89d",
+                };
+                let _ = done.send(stage_file(&client, &url, &path, &integrity));
             });
-            (result.unwrap_err().kind(), started.elapsed())
-        });
-
-        request_received
-            .recv_timeout(Duration::from_secs(2))
-            .unwrap();
-        cancelled.store(true, Ordering::SeqCst);
-        let (kind, elapsed) = worker.join().unwrap();
-        assert_eq!(kind, io::ErrorKind::Interrupted);
-        assert!(elapsed < Duration::from_secs(3));
-        server.join().unwrap();
+            waiting.recv_timeout(Duration::from_secs(3)).unwrap();
+            // Give the client time to start waiting for the remainder.
+            thread::sleep(Duration::from_millis(100));
+            cancel.store(true, Ordering::Release);
+            let outcome = result.recv_timeout(Duration::from_secs(1));
+            release.send(()).unwrap();
+            server.join().unwrap();
+            worker.join().unwrap();
+            assert_eq!(
+                outcome
+                    .expect("cancel must not wait for the network timeout")
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::Interrupted
+            );
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        }
     }
 }

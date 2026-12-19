@@ -102,7 +102,6 @@ pub(super) fn submit_content(
     recovery: Option<Ticket>,
 ) -> Result<SavedInfo, ApiError> {
     let _change = backend.begin_file_change()?;
-    let recovering = recovery.is_some();
     if !version
         .kind
         .valid_file(&version.file.filename, &version.file.sha1)
@@ -169,11 +168,9 @@ pub(super) fn submit_content(
             destination: destination.clone(),
             instance_id: raw_id.map(str::to_owned),
         },
-    );
+    )?;
     let id = ticket.id.clone();
-    if recovering {
-        data.tasks.retain(|task| task.id != id);
-    }
+    data.tasks.retain(|task| task.id != id);
     let now = timestamp();
     let task_name = match &target_label {
         Some(target) => format!("安装{label} {} → {target}", version.name),
@@ -216,8 +213,8 @@ pub(super) fn submit_content(
                 &worker_destination,
                 &version,
                 instance.as_ref(),
+                ticket,
             );
-            ticket.finish(&app);
         })
     {
         data.tasks.retain(|task| task.id != id);
@@ -312,6 +309,7 @@ fn run(
     destination: &Path,
     version: &ModVersion,
     instance: Option<&(String, PathBuf)>,
+    ticket: Ticket,
 ) {
     let backend = app.state::<Backend>();
     let result = stage_and_publish(
@@ -336,7 +334,9 @@ fn run(
     let Some(task) = data.tasks.iter_mut().find(|task| task.id == task_id) else {
         return;
     };
-    if task.status == "cancelling" {
+    let success = result.is_ok();
+    let cancelled = task.status == "cancelling";
+    if cancelled {
         task.status = "cancelled".into();
     } else if let Err(failure) = result {
         task.status = "failed".into();
@@ -370,9 +370,19 @@ fn run(
             entity_ids: vec![version.id.clone()],
         });
     }
-    task.phase = task.status.clone();
+    task.phase = if !success && !cancelled && ticket.recoverable() {
+        super::download_recovery::RETRY_PHASE.into()
+    } else {
+        task.status.clone()
+    };
+    ticket.finish(success, cancelled);
+    drop(ticket);
     task.updated_at = timestamp();
     data.touch(StateResource::Tasks);
+    let tasks = data.tasks.clone();
+    drop(data);
+    drop(store);
+    super::emit(app, super::EVENT_TASKS, tasks);
 }
 
 fn stage_and_publish(

@@ -15,6 +15,7 @@ use zip::ZipArchive;
 
 use super::{
     file_download::{DownloadClient, FileIntegrity, stage_file, verify_file},
+    paths::existing_child,
     vanilla_download::safe_component,
 };
 
@@ -160,9 +161,20 @@ impl Archive {
     }
 
     /// 安装到调用方独占的暂存目录。普通覆盖先应用，客户端覆盖后应用。
+    #[cfg(test)]
     pub(crate) fn install_files(
         &mut self,
         root: &Path,
+        report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.download_files(root, false, report)?;
+        self.extract_overrides(root, report)
+    }
+
+    pub(crate) fn download_files(
+        &self,
+        root: &Path,
+        restoring_after_overrides: bool,
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
     ) -> io::Result<()> {
         let blocking = BlockingClient::builder()
@@ -190,15 +202,25 @@ impl Archive {
             .build()
             .map_err(io::Error::other)?;
         let client = DownloadClient::new(blocking, asynchronous);
+        let overrides: HashSet<_> = self
+            .overrides
+            .iter()
+            .filter(|_| restoring_after_overrides)
+            .map(|(_, _, path)| path.to_string_lossy().replace('\\', "/"))
+            .collect();
         let total = self.manifest.files.len() as u64;
         for (index, file) in self.manifest.files.iter().enumerate() {
             report("downloadingPack", Some((index as u64, total)))?;
-            file.download(&client, root)?;
+            // A local override may already have replaced the download. It will be
+            // rewritten from the original archive; all other files get reverified.
+            if !overrides.contains(&file.path) {
+                file.download(&client, root)?;
+            }
         }
-        self.extract_overrides(root, report)
+        Ok(())
     }
 
-    fn extract_overrides(
+    pub(crate) fn extract_overrides(
         &mut self,
         root: &Path,
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
@@ -208,12 +230,15 @@ impl Archive {
             report("extractingPack", Some((position as u64, total)))?;
             let entry = self.zip.by_index(*index).map_err(invalid)?;
             let size = entry.size();
-            let destination = root.join(relative);
-            fs::create_dir_all(destination.parent().expect("pack file has parent"))?;
-            let mut file = File::create(destination)?;
-            if io::copy(&mut entry.take(size + 1), &mut file)? != size {
+            let destination = staged_destination(root, relative)?;
+            let mut file = tempfile::NamedTempFile::new_in(
+                destination.parent().expect("pack file has parent"),
+            )?;
+            if io::copy(&mut entry.take(size + 1), file.as_file_mut())? != size {
                 return Err(invalid("覆盖文件大小与 ZIP 清单不一致。"));
             }
+            file.as_file().sync_all()?;
+            file.persist(destination).map_err(|error| error.error)?;
         }
         Ok(())
     }
@@ -221,13 +246,18 @@ impl Archive {
 
 impl PackFile {
     fn download(&self, client: &DownloadClient, root: &Path) -> io::Result<()> {
-        let destination = root.join(pack_path(&self.path)?);
-        if self.reuse_existing(&destination)? {
-            return Ok(());
-        }
+        let destination = staged_destination(root, &pack_path(&self.path)?)?;
         let integrity = FileIntegrity {
             size: Some(self.file_size),
             sha1: &self.hashes.sha1,
+        };
+        let replace = match verify_file(&destination, &integrity)
+            .and_then(|()| self.verify_sha512(File::open(&destination)?))
+        {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => true,
+            Err(error) => return Err(error),
         };
         let mut last_error = invalid("没有可用的整合包文件下载地址。");
         for url in self
@@ -235,69 +265,73 @@ impl PackFile {
             .iter()
             .filter_map(|url| allowed_download(url))
         {
-            let result = (|| {
+            let result: io::Result<()> = (|| {
                 let mut staged = stage_file(
                     client,
                     url.as_str(),
                     destination.parent().expect("pack file has parent"),
                     &integrity,
                 )?;
-                let mut hash = Sha512::new();
                 staged.as_file_mut().rewind()?;
-                io::copy(staged.as_file_mut(), &mut hash)?;
-                if !self
-                    .hashes
-                    .sha512
-                    .eq_ignore_ascii_case(&format!("{:x}", hash.finalize()))
-                {
-                    return Err(invalid("整合包文件 SHA-512 校验失败。"));
+                self.verify_sha512(staged.as_file_mut())?;
+                staged.as_file().sync_all()?;
+                if replace {
+                    staged.persist(&destination).map_err(|error| error.error)?;
+                } else {
+                    staged
+                        .persist_noclobber(&destination)
+                        .map_err(|error| error.error)?;
                 }
-                staged
-                    .persist_noclobber(&destination)
-                    .map_err(|error| error.error)?;
                 Ok(())
             })();
             match result {
                 Ok(()) => return Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => return Err(error),
                 Err(error) => last_error = error,
             }
         }
         Err(last_error)
     }
 
-    fn reuse_existing(&self, destination: &Path) -> io::Result<bool> {
-        let parent = destination
-            .parent()
-            .expect("validated pack file has a parent");
-        let name = destination
-            .file_name()
-            .expect("validated pack file has a name");
-        let path = match super::paths::existing_child(parent, name) {
-            Ok(path) => path,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-            Err(error) => return Err(error),
-        };
-        let integrity = FileIntegrity {
-            size: Some(self.file_size),
-            sha1: &self.hashes.sha1,
-        };
-        match verify_file(&path, &integrity) {
-            Ok(()) => {
-                let mut hash = Sha512::new();
-                io::copy(&mut File::open(&path)?, &mut hash)?;
-                if self
-                    .hashes
-                    .sha512
-                    .eq_ignore_ascii_case(&format!("{:x}", hash.finalize()))
-                {
-                    return Ok(true);
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::InvalidData => {}
+    fn verify_sha512(&self, mut file: impl Read) -> io::Result<()> {
+        let mut hash = Sha512::new();
+        io::copy(&mut file, &mut hash)?;
+        if !self
+            .hashes
+            .sha512
+            .eq_ignore_ascii_case(&format!("{:x}", hash.finalize()))
+        {
+            return Err(invalid("整合包文件 SHA-512 校验失败。"));
+        }
+        Ok(())
+    }
+}
+
+fn staged_destination(root: &Path, relative: &Path) -> io::Result<PathBuf> {
+    fs::create_dir_all(root)?;
+    let mut parent = root.canonicalize()?;
+    let filename = relative
+        .file_name()
+        .ok_or_else(|| invalid("整合包文件缺少文件名。"))?;
+    let dir = relative
+        .parent()
+        .ok_or_else(|| invalid("整合包文件路径无效。"))?;
+    for component in dir {
+        match fs::create_dir(parent.join(component)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
-        fs::remove_file(path)?;
-        Ok(false)
+        parent = existing_child(&parent, component)?;
+        if !parent.is_dir() {
+            return Err(invalid("整合包文件的父路径不是目录。"));
+        }
+    }
+    match existing_child(&parent, filename) {
+        Ok(path) if path.is_file() => Ok(path),
+        Ok(_) => Err(invalid("整合包文件目标不是普通文件。")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(parent.join(filename)),
+        Err(error) => Err(error),
     }
 }
 
@@ -371,14 +405,9 @@ mod tests {
         assert!(allowed_download("https://cdn.modrinth.com/a").is_some());
     }
 
-    #[test]
-    fn reuses_verified_downloaded_files_and_removes_corrupt_staging_files() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().canonicalize().unwrap();
-        fs::create_dir(root.join("mods")).unwrap();
-        let destination = root.join("mods/client.jar");
-        let file = PackFile {
-            path: "mods/client.jar".into(),
+    fn verified_file(path: &str) -> PackFile {
+        PackFile {
+            path: path.into(),
             downloads: Vec::new(),
             file_size: 3,
             hashes: Hashes {
@@ -386,13 +415,45 @@ mod tests {
                 sha512: format!("{:x}", Sha512::digest(b"abc")),
             },
             env: None,
-        };
-        fs::write(&destination, b"abc").unwrap();
+        }
+    }
 
-        assert!(file.reuse_existing(&destination).unwrap());
-        fs::write(&destination, b"bad").unwrap();
-        assert!(!file.reuse_existing(&destination).unwrap());
-        assert!(!destination.exists());
+    #[test]
+    fn resume_verifies_completed_files_but_reapplies_overrides_from_zip() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("resume.mrpack");
+        let mut zip = ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file(INDEX, SimpleFileOptions::default()).unwrap();
+        zip.write_all(
+            br#"{
+            "formatVersion":1,"game":"minecraft","name":"Resume",
+            "dependencies":{"minecraft":"1.21.1"},"files":[]
+        }"#,
+        )
+        .unwrap();
+        zip.start_file("overrides/mods/replaced.jar", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"override").unwrap();
+        drop(zip.finish().unwrap());
+
+        let mut pack = Archive::open(&path).unwrap();
+        // No network URL: success must use validated staged bytes or the override.
+        pack.manifest.files.push(verified_file("mods/reused.jar"));
+        pack.manifest.files.push(verified_file("mods/replaced.jar"));
+        let root = temp.path().join("game");
+        let retained = root.join("mods/reused.jar");
+        fs::create_dir_all(retained.parent().unwrap()).unwrap();
+        fs::write(&retained, b"abc").unwrap();
+        pack.extract_overrides(&root, &|_, _| Ok(())).unwrap();
+        pack.download_files(&root, true, &|_, _| Ok(())).unwrap();
+        assert_eq!(
+            fs::read(root.join("mods/replaced.jar")).unwrap(),
+            b"override"
+        );
+
+        fs::write(&retained, b"bad").unwrap();
+        assert!(pack.download_files(&root, true, &|_, _| Ok(())).is_err());
+        assert_eq!(fs::read(&retained).unwrap(), b"bad");
     }
 
     #[test]

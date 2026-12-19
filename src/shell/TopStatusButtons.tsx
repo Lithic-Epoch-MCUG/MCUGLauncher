@@ -56,7 +56,10 @@ export default function TopStatus() {
 
   const runningGames = games.filter((game) => game.status === "running");
   const activeTasks = tasks.filter(
-    (task) => !TERMINAL_TASKS.has(task.status) || task.allowedActions.includes("retry"),
+    (task) =>
+      !TERMINAL_TASKS.has(task.status) ||
+      task.phase === "recoveryFailed" ||
+      task.phase === "restoring",
   );
   const showGames = forceGames || runningGames.length > 0;
   const showTasks = forceTasks || activeTasks.length > 0;
@@ -260,10 +263,10 @@ export default function TopStatus() {
                   <article className="top-status-item" key={task.id}>
                     <div className="top-status-item-head">
                       <span className="top-status-item-name">{task.name}</span>
-                      <span className="top-status-pill">{statusText(task.status)}</span>
+                      <span className="top-status-pill">{task.phase === "restoring" ? "正在恢复" : statusText(task.status)}</span>
                     </div>
                     <span className="top-status-meta">
-                      {task.phase}
+                      {task.phase === "recoveryFailed" ? "恢复失败，可重试" : task.phase === "restoring" ? "正在读取下载记录" : task.phase}
                       {percent === null ? "" : ` · ${percent}%`}
                     </span>
                     {percent === null ? null : (
