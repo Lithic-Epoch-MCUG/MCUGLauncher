@@ -14,6 +14,33 @@ fn fixture() -> (TempDir, PathBuf) {
     (temp, root)
 }
 
+#[test]
+fn content_archives_use_separate_folders_and_never_replace_files() {
+    use crate::core::mod_sources::ContentKind;
+    let (_temp, root) = fixture();
+    let name = OsStr::new("pack.zip");
+    for (kind, folder) in [
+        (ContentKind::Resourcepack, "resourcepacks"),
+        (ContentKind::Shader, "shaderpacks"),
+    ] {
+        let destination = content_destination(&root, name, kind).unwrap();
+        assert_eq!(destination, root.join(folder).join(name));
+        let mut staged = tempfile::NamedTempFile::new_in(destination.parent().unwrap()).unwrap();
+        staged.write_all(b"verified").unwrap();
+        publish(&root, kind, &destination, staged).unwrap();
+        assert!(content_destination(&root, name, kind).is_err());
+        assert_eq!(fs::read(&destination).unwrap(), b"verified");
+        assert!(content_destination(&root, OsStr::new("mod.jar"), kind).is_err());
+    }
+    for kind in [
+        ContentKind::Datapack,
+        ContentKind::Modpack,
+        ContentKind::Mod,
+    ] {
+        assert!(content_destination(&root, name, kind).is_err());
+    }
+}
+
 fn write_jar(path: &Path, entry: &str, text: &str) {
     let mut archive = ZipWriter::new(fs::File::create(path).unwrap());
     archive
@@ -111,7 +138,14 @@ fn install_and_toggle_preserve_existing_files() {
     );
     let staged = tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
     assert_eq!(
-        publish(&root, &path, staged).unwrap_err().kind(),
+        publish(
+            &root,
+            crate::core::mod_sources::ContentKind::Mod,
+            &path,
+            staged
+        )
+        .unwrap_err()
+        .kind(),
         io::ErrorKind::AlreadyExists
     );
 

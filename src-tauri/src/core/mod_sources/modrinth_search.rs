@@ -1,9 +1,9 @@
-//! 从 Modrinth 的公开搜索索引读取模组列表摘要。
+//! 从 Modrinth 的公开搜索索引读取资源列表摘要。
 
 use reqwest::{Client, Url};
 use serde::Deserialize;
 
-use super::modrinth::PROJECT_PREFIX;
+use super::{ContentKind, modrinth};
 use crate::model::ContentItem;
 
 const MOD_LOADERS: &[&str] = &[
@@ -25,6 +25,7 @@ const MOD_LOADERS: &[&str] = &[
 
 #[derive(Default)]
 pub(crate) struct SearchFilters {
+    pub(crate) kind: ContentKind,
     pub(crate) game_versions: Vec<String>,
     pub(crate) loaders: Vec<String>,
     pub(crate) excluded_loaders: Vec<String>,
@@ -51,17 +52,23 @@ struct Project {
     versions: Vec<String>,
 }
 
-impl From<Project> for ContentItem {
-    fn from(project: Project) -> Self {
+impl Project {
+    fn into_item(self, kind: ContentKind) -> ContentItem {
+        let project = self;
         let loaders = project
             .categories
             .iter()
-            .filter(|category| MOD_LOADERS.contains(&category.as_str()))
+            .filter(|category| match kind {
+                ContentKind::Shader => matches!(category.as_str(), "iris" | "optifine" | "vanilla"),
+                ContentKind::Datapack => category.as_str() == "datapack",
+                ContentKind::Resourcepack => category.as_str() == "minecraft",
+                _ => MOD_LOADERS.contains(&category.as_str()),
+            })
             .cloned()
             .collect();
-        Self {
-            id: format!("{PROJECT_PREFIX}{}", project.project_id),
-            category: "mod".into(),
+        ContentItem {
+            id: modrinth::project_key(kind, &project.project_id),
+            category: kind.key().into(),
             name: project.title,
             description: project.description,
             author: project.author.unwrap_or_default(),
@@ -105,7 +112,7 @@ fn push_unique_normalized(
 }
 
 fn search_url(query: &str, filters: &SearchFilters) -> Url {
-    let mut facets = vec![vec!["project_type:mod".to_owned()]];
+    let mut facets = vec![vec![format!("project_type:{}", filters.kind.key())]];
 
     let mut versions = Vec::new();
     for v in &filters.game_versions {
@@ -177,12 +184,103 @@ pub(crate) async fn search(
         .error_for_status()?
         .json::<SearchResponse>()
         .await?;
-    Ok(response.hits.into_iter().map(ContentItem::from).collect())
+    Ok(response
+        .hits
+        .into_iter()
+        .map(|project| project.into_item(filters.kind))
+        .collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 手动联调公开 API，下载到临时目录校验，不安装到用户实例。
+    #[tokio::test]
+    #[ignore = "需要访问 Modrinth API 和 CDN"]
+    async fn live_content_downloads() {
+        use crate::core::{
+            file_download::{FileIntegrity, stage_file},
+            mod_sources,
+        };
+        let client = mod_sources::client().unwrap();
+        for (kind, query) in [
+            (ContentKind::Modpack, "Fabulously Optimized"),
+            (ContentKind::Resourcepack, "Fresh Animations"),
+            (ContentKind::Shader, "Complementary Reimagined"),
+            (ContentKind::Datapack, "veinminer"),
+        ] {
+            let hits = search(
+                &client,
+                query,
+                &SearchFilters {
+                    kind,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            let (_, id) = modrinth::project_parts(&hits[0].id).unwrap();
+            let detail = modrinth::project_detail(&client, id).await.unwrap();
+            let versions = modrinth::versions(&client, id, "", "", kind).await.unwrap();
+            let file = versions
+                .into_iter()
+                .map(|v| v.file)
+                .find(|file| file.size < 16 * 1024 * 1024)
+                .expect("缺少适合测试的资源");
+            println!(
+                "{} {} {} {}",
+                kind.key(),
+                detail.title,
+                file.filename,
+                file.size
+            );
+            tokio::task::spawn_blocking(move || {
+                let dir = tempfile::tempdir().unwrap();
+                let integrity = FileIntegrity {
+                    size: Some(file.size),
+                    sha1: &file.sha1,
+                };
+                let staged = stage_file(
+                    &mod_sources::download_client().unwrap(),
+                    file.url.as_str(),
+                    dir.path(),
+                    &integrity,
+                )
+                .unwrap();
+                mod_sources::archive::validate(staged.path(), kind).unwrap();
+            })
+            .await
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn content_search_preserves_requested_category_for_mixed_projects() {
+        for category in ["modpack", "resourcepack", "shader", "datapack"] {
+            let kind = ContentKind::parse(category).unwrap();
+            let url = search_url(
+                "",
+                &SearchFilters {
+                    kind,
+                    ..Default::default()
+                },
+            );
+            let pairs: std::collections::HashMap<_, _> = url.query_pairs().collect();
+            assert_eq!(
+                pairs["facets"],
+                serde_json::json!([[format!("project_type:{category}")]]).to_string()
+            );
+            let project: Project = serde_json::from_value(serde_json::json!({
+                "project_id":"abc","title":"Example","description":"","downloads":1,
+                "categories":["datapack","fabric","iris"],"versions":["1.21"], "project_type":"mod"
+            }))
+            .unwrap();
+            let item = project.into_item(kind);
+            assert_eq!(item.category, category);
+            assert_eq!(modrinth::project_parts(&item.id), Some((kind, "abc")));
+        }
+    }
 
     #[test]
     fn search_filters_mods_without_treating_vanilla_as_a_loader() {
@@ -222,6 +320,7 @@ mod tests {
         let url = search_url(
             "",
             &SearchFilters {
+                kind: ContentKind::Mod,
                 game_versions: vec!["1.21.1".into(), "1.20.1".into()],
                 loaders: vec!["bta-babric".into(), "Fabric".into()],
                 excluded_loaders: vec!["forge".into()],
