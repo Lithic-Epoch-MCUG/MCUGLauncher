@@ -543,6 +543,7 @@ pub fn run() {
                     return Ok(());
                 }
             };
+            core::file_download::init_cache(&config_dir);
             // 配置里选中的前端优先于官方前端，但低于 MCUGL_FRONTEND（开发期覆盖）。
             // 若上次第三方前端启动未完成或聚焦无响应（或带 --official-frontend 参数），
             // 自动清掉配置里的第三方前端并回退官方前端包。
@@ -571,6 +572,7 @@ pub fn run() {
                 }
             }
             app.manage(backend);
+            commands::download_recovery::start(handle.clone());
 
             // 开发包（MCUGL_FRONTEND 指向 .mcuglf）已在建 Builder 前解好；其余走目录解析。
             let frontend = if setup_provisional

@@ -8,14 +8,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use reqwest::blocking::Client;
 use serde::Deserialize;
 use sha1::{Digest, Sha1};
 
 use super::{
-    file_download::{FileIntegrity, download_file, verify_file},
+    file_download::{DownloadClient, FileIntegrity, download_file, verify_file},
     java_runtime::select_java,
-    vanilla_download::{download_vanilla, safe_component},
+    vanilla_download::{download_vanilla, publish_version, safe_component},
 };
 
 const INSTALLER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -60,13 +59,14 @@ struct ClientArtifact {
 pub(super) struct Installer<'a> {
     pub id: &'a str,
     pub target_name: &'a str,
+    pub owner: Option<&'a [u8]>,
     pub url: &'a str,
     pub flag: &'a str,
     pub identifies: fn(&str) -> bool,
 }
 
 pub(super) fn install(
-    client: &Client,
+    client: &DownloadClient,
     root: &Path,
     minecraft: &str,
     configured_java: &str,
@@ -163,8 +163,7 @@ pub(super) fn install(
         &mut report,
     )?;
     report("committing", None)?;
-    ensure_absent(&destination)?;
-    fs::rename(installed, destination)
+    publish_version(&installed, &destination, spec.owner)
 }
 
 fn read_installer_profile(installer: &Path) -> io::Result<VersionProfile> {
@@ -316,7 +315,7 @@ fn invalid(message: impl Into<String>) -> io::Error {
 }
 
 pub(super) fn ensure_base(
-    client: &Client,
+    client: &DownloadClient,
     root: &Path,
     minecraft: &str,
     report: &mut impl FnMut(&str, Option<(u64, u64)>) -> io::Result<()>,
@@ -348,7 +347,7 @@ pub(super) fn ensure_base(
 }
 
 pub(super) fn fetch_maven_file(
-    client: &Client,
+    client: &DownloadClient,
     url: &str,
     output: &Path,
     checksum: Option<&str>,

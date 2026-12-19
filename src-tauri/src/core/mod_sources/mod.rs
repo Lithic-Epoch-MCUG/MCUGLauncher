@@ -9,8 +9,9 @@ pub(crate) mod records;
 
 use std::{io, time::Duration};
 
-use reqwest::{Client, Url};
+use reqwest::{Client, Url, blocking::Client as BlockingClient};
 
+use crate::core::file_download::DownloadClient;
 const USER_AGENT: &str = concat!(
     "Sconance/MCUGLauncher/",
     env!("CARGO_PKG_VERSION"),
@@ -25,23 +26,30 @@ pub(crate) fn client() -> Result<Client, reqwest::Error> {
         .build()
 }
 
-pub(crate) fn download_client() -> Result<reqwest::blocking::Client, reqwest::Error> {
-    reqwest::blocking::Client::builder()
+pub(crate) fn download_client() -> Result<DownloadClient, reqwest::Error> {
+    let blocking = BlockingClient::builder()
         .timeout(Duration::from_secs(90))
         .user_agent(USER_AGENT)
         .redirect(reqwest::redirect::Policy::none())
-        .build()
+        .build()?;
+    let asynchronous = DownloadClient::builder()
+        .timeout(Duration::from_secs(90))
+        .user_agent(USER_AGENT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    Ok(DownloadClient::new(blocking, asynchronous))
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ModFile {
     pub filename: String,
+    #[serde(with = "public_url")]
     pub url: Url,
     pub size: u64,
     pub sha1: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ModVersion {
     pub kind: ContentKind,
     pub project_id: String,
@@ -95,7 +103,7 @@ fn valid_file(filename: &str, sha1: &str) -> bool {
 }
 
 /// 分类随版本令牌保存。下载时不接受前端传入的扩展名和实例子目录。
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum ContentKind {
     #[default]
     Mod,
@@ -156,7 +164,7 @@ impl ContentKind {
         }
     }
 
-    fn valid_file(self, filename: &str, sha1: &str) -> bool {
+    pub(crate) fn valid_file(self, filename: &str, sha1: &str) -> bool {
         let suffix = match self {
             Self::Mod => ".jar",
             Self::Modpack => ".mrpack",
@@ -167,5 +175,37 @@ impl ContentKind {
             && filename.to_ascii_lowercase().ends_with(suffix)
             && sha1.len() == 40
             && sha1.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }
+}
+
+// 恢复记录只接受公开 CDN，不保存临时签名、用户信息或自定义地址。
+mod public_url {
+    use reqwest::Url;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    fn valid(url: &Url) -> bool {
+        url.scheme() == "https"
+            && matches!(
+                url.host_str(),
+                Some("cdn.modrinth.com" | "edge.forgecdn.net" | "mediafilez.forgecdn.net")
+            )
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.port().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    }
+    pub(super) fn serialize<S: Serializer>(url: &Url, out: S) -> Result<S::Ok, S::Error> {
+        if !valid(url) {
+            return Err(serde::ser::Error::custom("下载地址不支持持久化"));
+        }
+        out.serialize_str(url.as_str())
+    }
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Url, D::Error> {
+        let url = Url::parse(&String::deserialize(input)?).map_err(serde::de::Error::custom)?;
+        if !valid(&url) {
+            return Err(serde::de::Error::custom("恢复地址无效"));
+        }
+        Ok(url)
     }
 }

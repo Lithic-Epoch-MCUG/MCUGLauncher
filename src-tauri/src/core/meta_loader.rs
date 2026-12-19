@@ -8,10 +8,10 @@ use serde_json::{Value, json};
 
 use super::{
     loader_install::{ensure_absent, ensure_base, fetch_maven_file, publish_libraries},
-    vanilla_download::safe_component,
+    vanilla_download::{VersionTarget, publish_version, safe_component},
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub(crate) enum MetaLoader {
     Fabric,
     Quilt,
@@ -78,11 +78,11 @@ impl MetaLoader {
 
     pub(crate) fn install(
         self,
-        client: &Client,
+        client: &super::file_download::DownloadClient,
         root: &Path,
         game: &str,
         version: &str,
-        instance_name: Option<&str>,
+        target: VersionTarget<'_>,
         mut report: impl FnMut(&str, Option<(u64, u64)>) -> io::Result<()>,
     ) -> io::Result<()> {
         if !safe_component(game) || !safe_component(version) {
@@ -90,7 +90,7 @@ impl MetaLoader {
         }
         let versions = root.join("versions");
         let official_id = self.profile_id(game, version);
-        let target_name = instance_name.unwrap_or(&official_id);
+        let target_name = target.name.unwrap_or(&official_id);
         if !safe_component(target_name) {
             return Err(invalid("实例名称无效。"));
         }
@@ -161,8 +161,7 @@ impl MetaLoader {
         serde_json::to_writer(file, &profile).map_err(io::Error::other)?;
         publish_libraries(&staged_libraries, &root.join("libraries"), &mut report)?;
         report("committing", None)?;
-        ensure_absent(&destination)?;
-        fs::rename(staged_profile, destination)
+        publish_version(&staged_profile, &destination, target.owner)
     }
 }
 

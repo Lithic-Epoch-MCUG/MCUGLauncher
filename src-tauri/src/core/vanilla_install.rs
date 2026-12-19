@@ -2,17 +2,16 @@
 
 use std::{fs, io, path::Path};
 
-use reqwest::blocking::Client;
 use serde_json::Value;
 
 use super::{
-    file_download::{FileIntegrity, download_file},
+    file_download::{DownloadClient, FileIntegrity, download_file},
     game_sources::GameVersion,
 };
 
 /// 下载并解析选中版本的 JSON。调用方提供本次安装的暂存文件路径。
 pub fn download_version_metadata(
-    client: &Client,
+    client: &DownloadClient,
     version: &GameVersion,
     destination: &Path,
 ) -> io::Result<Value> {

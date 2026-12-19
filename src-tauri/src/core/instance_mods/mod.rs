@@ -5,7 +5,8 @@ mod metadata;
 mod scan;
 
 pub(crate) use files::{
-    content_destination, delete, install_destination, publish, stage_install, toggle,
+    content_destination, delete, install_destination, publish, recovery_destination, stage_install,
+    toggle,
 };
 pub(crate) use scan::scan;
 

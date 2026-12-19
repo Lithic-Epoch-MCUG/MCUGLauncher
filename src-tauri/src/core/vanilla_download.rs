@@ -3,17 +3,18 @@
 use std::{
     collections::BTreeMap,
     env::consts::{ARCH, OS},
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     thread,
 };
 
-use reqwest::blocking::Client;
 use serde::{Deserialize, de::DeserializeOwned};
 
 use super::{
-    file_download::{FileIntegrity, download_file},
+    file_download::{DownloadClient, FileIntegrity, download_file},
     game_sources::{GameVersion, available_versions},
+    paths::{check_available, existing_child, rename_noclobber},
     vanilla_install::download_version_metadata,
 };
 
@@ -158,7 +159,7 @@ fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<T> {
         .map_err(|error| invalid(format!("无法解析 {}：{error}", path.display())))
 }
 
-fn fetch(client: &Client, artifact: &Artifact, path: &Path) -> io::Result<()> {
+fn fetch(client: &DownloadClient, artifact: &Artifact, path: &Path) -> io::Result<()> {
     let integrity = FileIntegrity {
         size: artifact.size,
         sha1: &artifact.sha1,
@@ -167,24 +168,94 @@ fn fetch(client: &Client, artifact: &Artifact, path: &Path) -> io::Result<()> {
         .map_err(|error| io::Error::new(error.kind(), format!("{}：{error}", path.display())))
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct VersionTarget<'a> {
+    pub name: Option<&'a str>,
+    pub owner: Option<&'a [u8]>,
+}
+
+const PUBLISHED_MARKER: &str = ".mcugl-version-owner";
+
+pub(crate) fn publish_version(
+    staged: &Path,
+    destination: &Path,
+    owner: Option<&[u8]>,
+) -> io::Result<()> {
+    let versions = destination
+        .parent()
+        .ok_or_else(|| invalid("版本目录缺少父路径。"))?;
+    let name = destination
+        .file_name()
+        .ok_or_else(|| invalid("版本目录缺少名称。"))?;
+    let versions = if owner.is_some() {
+        let root = versions.parent().ok_or_else(|| invalid("游戏目录无效。"))?;
+        existing_child(root, "versions".as_ref())?
+    } else {
+        versions.to_owned()
+    };
+    let target = check_available(&versions, name)?;
+    if let Some(owner) = owner {
+        let mut marker = fs::File::create_new(staged.join(PUBLISHED_MARKER))?;
+        marker.write_all(owner)?;
+        marker.sync_all()?;
+    }
+    // 拥有记录与整套版本目录使用同一次不覆盖重命名公开。
+    rename_noclobber(staged, &target)
+}
+
+pub(crate) fn owns_published_version(root: &Path, profile: &str, owner: &[u8]) -> io::Result<bool> {
+    let checked = || -> io::Result<bool> {
+        let versions = existing_child(root, "versions".as_ref())?;
+        let directory = existing_child(&versions, profile.as_ref())?;
+        let marker = existing_child(&directory, PUBLISHED_MARKER.as_ref())?;
+        let metadata = marker.metadata()?;
+        if !metadata.is_file()
+            || metadata.len() != owner.len() as u64
+            || fs::read(marker)?.as_slice() != owner
+        {
+            return Ok(false);
+        }
+        let json = existing_child(&directory, format!("{profile}.json").as_ref())?;
+        if !json.is_file() {
+            return Ok(false);
+        }
+        let value: serde_json::Value = read_json(&json)?;
+        Ok(value.get("id").and_then(serde_json::Value::as_str) == Some(profile))
+    };
+    match checked() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        result => result,
+    }
+}
+
 /// 仅在所有文件校验完成后公开实例目录。回调可以暂停任务或请求取消。
 pub fn download_vanilla(
-    client: &Client,
+    client: &DownloadClient,
     root: &Path,
     version_id: &str,
     report: impl FnMut(&str, Option<(u64, u64)>) -> io::Result<()>,
 ) -> io::Result<()> {
-    download_vanilla_as(client, root, version_id, version_id, report)
+    download_vanilla_as(
+        client,
+        root,
+        version_id,
+        VersionTarget {
+            name: None,
+            owner: None,
+        },
+        report,
+    )
 }
 
 /// 将指定原版游戏安装到自定义实例目录名下，并在版本 JSON 中保留真实 `clientVersion`。
-pub fn download_vanilla_as(
-    client: &Client,
+pub(crate) fn download_vanilla_as(
+    client: &DownloadClient,
     root: &Path,
     version_id: &str,
-    instance_name: &str,
+    target: VersionTarget<'_>,
     mut report: impl FnMut(&str, Option<(u64, u64)>) -> io::Result<()>,
 ) -> io::Result<()> {
+    let instance_name = target.name.unwrap_or(version_id);
     if !safe_component(version_id) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -203,14 +274,15 @@ pub fn download_vanilla_as(
         .into_iter()
         .find(|version| version.id == version_id)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "版本清单中没有该版本。"))?;
-    install_version(client, root, &version, instance_name, report)
+    install_version(client, root, &version, instance_name, target.owner, report)
 }
 
 fn install_version(
-    client: &Client,
+    client: &DownloadClient,
     root: &Path,
     version: &GameVersion,
     instance_name: &str,
+    owner: Option<&[u8]>,
     mut report: impl FnMut(&str, Option<(u64, u64)>) -> io::Result<()>,
 ) -> io::Result<()> {
     let version_id = &version.id;
@@ -297,41 +369,18 @@ fn install_version(
             });
     }
 
-    const CONCURRENT_FILES: usize = 8;
     let artifacts: Vec<_> = artifacts.into_iter().collect();
     let total = artifacts.len() as u64;
-    for (batch, artifacts) in artifacts.chunks(CONCURRENT_FILES).enumerate() {
-        report(
-            "downloading",
-            Some(((batch * CONCURRENT_FILES) as u64, total)),
-        )?;
-        thread::scope(|scope| {
-            let transfers: Vec<_> = artifacts
-                .iter()
-                .map(|(path, artifact)| scope.spawn(move || fetch(client, artifact, path)))
-                .collect();
-            let mut result = Ok(());
-            for transfer in transfers {
-                let finished = transfer
-                    .join()
-                    .unwrap_or_else(|_| Err(io::Error::other("下载线程异常退出。")));
-                result = result.and(finished);
-            }
-            result
-        })?;
-    }
+    transfer_files(
+        artifacts.len(),
+        |i| {
+            let (path, artifact) = &artifacts[i];
+            fetch(client, artifact, path)
+        },
+        |completed| report("downloading", Some((completed as u64, total))),
+    )?;
     report("committing", Some((total, total)))?;
-    match fs::symlink_metadata(&destination) {
-        Ok(_) => {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "目标版本目录已存在。",
-            ));
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
-    }
-    fs::rename(staging.path(), &destination)
+    publish_version(staging.path(), &destination, owner)
 }
 
 pub(super) fn library_path(artifact: &Artifact, root: &Path) -> io::Result<PathBuf> {
@@ -386,4 +435,104 @@ pub(super) fn maven_library_path(
     path.push(version);
     path.push(filename);
     Ok(path)
+}
+
+fn transfer_files(
+    count: usize,
+    transfer: impl Fn(usize) -> io::Result<()> + Sync,
+    mut progress: impl FnMut(usize) -> io::Result<()>,
+) -> io::Result<()> {
+    const CONCURRENT_FILES: usize = 8;
+    // 每完成一个文件就补入下一个；由调用线程检查暂停、取消并上报进度。
+    progress(0)?;
+    let (jobs, queue) = std::sync::mpsc::channel::<usize>();
+    let queue = std::sync::Mutex::new(queue);
+    let queue = &queue;
+    let transfer = &transfer;
+    thread::scope(|scope| -> io::Result<()> {
+        let jobs = jobs;
+        let (done, results) = std::sync::mpsc::channel();
+        let workers = count.min(CONCURRENT_FILES);
+        for i in 0..workers {
+            let done = done.clone();
+            thread::Builder::new().spawn_scoped(
+                scope,
+                super::file_download::task::inherit(move || {
+                    loop {
+                        let Ok(index) = queue.lock().unwrap().recv() else {
+                            break;
+                        };
+                        if done.send(transfer(index)).is_err() {
+                            break;
+                        }
+                    }
+                }),
+            )?;
+            jobs.send(i).map_err(io::Error::other)?;
+        }
+        drop(done);
+        for i in 0..count {
+            results.recv().map_err(io::Error::other)??;
+            progress(i + 1)?;
+            if i + workers < count {
+                jobs.send(i + workers).map_err(io::Error::other)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod scheduling_tests {
+    use super::*;
+    use std::sync::{Mutex, mpsc};
+    #[test]
+    fn fills_a_vacancy_before_the_slowest_file_finishes() {
+        let (send, receive) = mpsc::channel();
+        let receive = Mutex::new(receive);
+        let mut progress = Vec::new();
+        transfer_files(
+            10,
+            |i| {
+                if i == 0 {
+                    receive
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(std::time::Duration::from_secs(5))
+                        .unwrap();
+                }
+                if i == 8 {
+                    send.send(()).unwrap();
+                }
+                Ok(())
+            },
+            |n| {
+                progress.push(n);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(progress, (0..=10).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn cancellation_stops_refilling_workers() {
+        let started = Mutex::new(Vec::new());
+        let result = transfer_files(
+            25,
+            |index| {
+                started.lock().unwrap().push(index);
+                Ok(())
+            },
+            |n| {
+                if n == 1 {
+                    Err(io::ErrorKind::Interrupted.into())
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert!(started.lock().unwrap().iter().all(|i| *i < 8));
+    }
 }
