@@ -1,7 +1,7 @@
 //! 文件和分段共享全局预算，单个站点的拥塞只影响该站点。等待冷却不占请求名额。
 use reqwest::{Url, blocking::Response, header::RETRY_AFTER};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     io,
     sync::{Condvar, LazyLock, Mutex},
     time::{Duration, Instant},
@@ -10,6 +10,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc2822};
 
 const MAX_ACTIVE: usize = 11;
 const IDLE: Duration = Duration::from_secs(300);
+const QUEUE_CHECK_INTERVAL: Duration = Duration::from_millis(80);
 
 struct Window {
     active: usize,
@@ -57,7 +58,35 @@ impl Window {
 struct Budget {
     active: usize,
     hosts: HashMap<String, Window>,
+    waiting: VecDeque<Waiter>,
+    next_ticket: u64,
 }
+
+struct Waiter {
+    ticket: u64,
+    origin: String,
+}
+
+impl Budget {
+    fn next_eligible(&self, now: Instant) -> Option<u64> {
+        if self.active >= MAX_ACTIVE {
+            return None;
+        }
+        self.waiting
+            .iter()
+            .find(|waiter| {
+                self.hosts
+                    .get(&waiter.origin)
+                    .is_some_and(|window| window.active < window.limit && window.until <= now)
+            })
+            .map(|waiter| waiter.ticket)
+    }
+
+    fn remove_waiter(&mut self, ticket: u64) {
+        self.waiting.retain(|waiter| waiter.ticket != ticket);
+    }
+}
+
 static BUDGET: LazyLock<Mutex<Budget>> = LazyLock::new(Default::default);
 static WAKE: Condvar = Condvar::new();
 
@@ -118,6 +147,19 @@ impl Drop for Slot {
     }
 }
 
+struct QueueTicket(u64);
+impl Drop for QueueTicket {
+    fn drop(&mut self) {
+        let mut budget = BUDGET.lock().unwrap();
+        budget.remove_waiter(self.0);
+        WAKE.notify_all();
+    }
+}
+
+pub(super) fn wake_waiters() {
+    WAKE.notify_all();
+}
+
 pub(super) fn request<T>(url: &str, operation: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     let key = origin(url)?;
     let mut budget = BUDGET.lock().unwrap();
@@ -127,27 +169,51 @@ pub(super) fn request<T>(url: &str, operation: impl FnOnce() -> io::Result<T>) -
             .hosts
             .retain(|_, w| w.active > 0 || w.until > now || now.duration_since(w.touched) < IDLE);
     }
+    let now = Instant::now();
+    let window = budget
+        .hosts
+        .entry(key.clone())
+        .or_insert_with(|| Window::new(now));
+    if window.until > now {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "下载源暂时限流，请稍后重试。",
+        ));
+    }
+
+    let ticket = budget.next_ticket;
+    budget.next_ticket = budget
+        .next_ticket
+        .checked_add(1)
+        .ok_or_else(|| io::Error::other("下载请求队列编号已耗尽。"))?;
+    budget.waiting.push_back(Waiter {
+        ticket,
+        origin: key.clone(),
+    });
+    drop(budget);
+    let queue_ticket = QueueTicket(ticket);
+
     loop {
+        super::task::check()?;
+        let mut budget = BUDGET.lock().unwrap();
         let now = Instant::now();
-        let available = budget.active < MAX_ACTIVE;
-        let window = budget
-            .hosts
-            .entry(key.clone())
-            .or_insert_with(|| Window::new(now));
+        let window = budget.hosts.get(&key).expect("queued origin has a window");
         if window.until > now {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "下载源暂时限流，请稍后重试。",
             ));
         }
-        if available && window.active < window.limit {
-            window.active += 1;
+        if budget.next_eligible(now) == Some(ticket) {
+            budget.hosts.get_mut(&key).unwrap().active += 1;
             budget.active += 1;
             break;
         }
-        budget = WAKE.wait(budget).unwrap();
+        let (budget, _) = WAKE.wait_timeout(budget, QUEUE_CHECK_INTERVAL).unwrap();
+        drop(budget);
     }
-    drop(budget);
+    drop(queue_ticket);
+
     let slot = Slot(key);
     let start = Instant::now();
     let result = operation();
@@ -166,6 +232,39 @@ pub(super) fn request<T>(url: &str, operation: impl FnOnce() -> io::Result<T>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queue_is_fifo_among_eligible_origins_and_skips_saturated_hosts() {
+        let now = Instant::now();
+        let mut budget = Budget::default();
+        let mut saturated = Window::new(now);
+        saturated.active = saturated.limit;
+        budget.hosts.insert("https://a.example".into(), saturated);
+        budget
+            .hosts
+            .insert("https://b.example".into(), Window::new(now));
+        budget.waiting.extend([
+            Waiter {
+                ticket: 1,
+                origin: "https://a.example".into(),
+            },
+            Waiter {
+                ticket: 2,
+                origin: "https://b.example".into(),
+            },
+            Waiter {
+                ticket: 3,
+                origin: "https://b.example".into(),
+            },
+        ]);
+
+        assert_eq!(budget.next_eligible(now), Some(2));
+        budget.remove_waiter(2);
+        assert_eq!(budget.next_eligible(now), Some(3));
+        budget.hosts.get_mut("https://a.example").unwrap().active -= 1;
+        assert_eq!(budget.next_eligible(now), Some(1));
+    }
+
     #[test]
     fn backs_off_and_recovers_within_budget() {
         let now = Instant::now();

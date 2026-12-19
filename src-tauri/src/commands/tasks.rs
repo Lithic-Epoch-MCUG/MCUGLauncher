@@ -66,6 +66,7 @@ pub fn task_action(
         data.touch(StateResource::Tasks);
         data.tasks.clone()
     };
+    crate::core::file_download::wake_waiters();
     emit(&app, EVENT_TASKS, tasks);
     Ok(SavedInfo::changed(
         "任务操作已接受。",

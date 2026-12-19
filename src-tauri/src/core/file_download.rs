@@ -17,6 +17,10 @@ mod segments;
 pub(crate) mod task;
 pub(crate) use segments::init_cache;
 
+pub(crate) fn wake_waiters() {
+    control::wake_waiters();
+}
+
 /// 来自下载清单的文件大小和 SHA-1。
 pub struct FileIntegrity<'a> {
     pub size: Option<u64>,
