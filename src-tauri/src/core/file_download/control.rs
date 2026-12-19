@@ -68,6 +68,16 @@ struct Waiter {
 }
 
 impl Budget {
+    fn prune_idle(&mut self, now: Instant) {
+        // 排队期间可能还没有活动连接，必须保留对应的并发窗口。
+        self.hosts.retain(|origin, w| {
+            w.active > 0
+                || w.until > now
+                || now.duration_since(w.touched) < IDLE
+                || self.waiting.iter().any(|waiter| &waiter.origin == origin)
+        });
+    }
+
     fn next_eligible(&self, now: Instant) -> Option<u64> {
         if self.active >= MAX_ACTIVE {
             return None;
@@ -164,10 +174,7 @@ pub(super) fn request<T>(url: &str, operation: impl FnOnce() -> io::Result<T>) -
     let key = origin(url)?;
     let mut budget = BUDGET.lock().unwrap();
     if budget.hosts.len() > 32 {
-        let now = Instant::now();
-        budget
-            .hosts
-            .retain(|_, w| w.active > 0 || w.until > now || now.duration_since(w.touched) < IDLE);
+        budget.prune_idle(Instant::now());
     }
     let now = Instant::now();
     let window = budget
@@ -232,6 +239,26 @@ pub(super) fn request<T>(url: &str, operation: impl FnOnce() -> io::Result<T>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_cleanup_preserves_queued_origins_until_the_last_waiter_leaves() {
+        let now = Instant::now();
+        let mut budget = Budget::default();
+        for i in 0..33 {
+            budget.hosts.insert(format!("host-{i}"), Window::new(now));
+        }
+        budget.waiting.push_back(Waiter {
+            ticket: 1,
+            origin: "host-0".into(),
+        });
+        let later = now + IDLE;
+        budget.prune_idle(later);
+        assert_eq!(budget.hosts.len(), 1);
+        assert_eq!(budget.next_eligible(later), Some(1));
+        budget.remove_waiter(1);
+        budget.prune_idle(later);
+        assert!(budget.hosts.is_empty());
+    }
 
     #[test]
     fn queue_is_fifo_among_eligible_origins_and_skips_saturated_hosts() {

@@ -24,6 +24,27 @@ pub struct DownloadClient {
 }
 
 impl DownloadClient {
+    /// 限制连接和连续无数据的等待时间，保留各调用方原有的总超时和重定向策略。
+    pub(crate) fn builder() -> reqwest::ClientBuilder {
+        Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .read_timeout(Duration::from_secs(20))
+    }
+
+    pub(crate) fn minecraft() -> Result<Self, reqwest::Error> {
+        const USER_AGENT: &str = concat!("MCUGLauncher/", env!("CARGO_PKG_VERSION"));
+        let timeout = Duration::from_secs(90);
+        let blocking = BlockingClient::builder()
+            .timeout(timeout)
+            .user_agent(USER_AGENT)
+            .build()?;
+        let asynchronous = Self::builder()
+            .timeout(timeout)
+            .user_agent(USER_AGENT)
+            .build()?;
+        Ok(Self::new(blocking, asynchronous))
+    }
+
     pub fn new(blocking: BlockingClient, asynchronous: Client) -> Self {
         Self {
             blocking,
@@ -51,7 +72,7 @@ pub(crate) fn test_client(timeout: Duration) -> DownloadClient {
         .timeout(timeout)
         .build()
         .unwrap();
-    let asynchronous = Client::builder()
+    let asynchronous = DownloadClient::builder()
         .no_proxy()
         .timeout(timeout)
         .build()
@@ -174,6 +195,17 @@ fn retry<T>(url: &str, mut operation: impl FnMut() -> io::Result<T>) -> io::Resu
         {
             return Err(error);
         }
+        // 已经等到超时且有可用镜像时，立即交给外层切源。
+        let timed_out = error.kind() == io::ErrorKind::TimedOut
+            || error
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<reqwest::Error>())
+                .is_some_and(reqwest::Error::is_timeout);
+        if timed_out
+            && mirrors::alternate(url).is_some_and(|other| control::remaining(&other).is_none())
+        {
+            return Err(error);
+        }
         let Some(delay) = delays.next() else {
             return Err(error);
         };
@@ -269,6 +301,28 @@ fn store_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timeout_switches_to_available_mirror_without_repeating_primary() {
+        let primary = "https://resources.download.minecraft.net/42/sample";
+        let mut attempts = Vec::new();
+        mirrors::with_fallback(primary, |url| {
+            retry(url, || {
+                attempts.push(url.to_owned());
+                if url == primary {
+                    Err(io::ErrorKind::TimedOut.into())
+                } else {
+                    Ok(())
+                }
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            attempts,
+            [primary, "https://bmclapi2.bangbang93.com/assets/42/sample"]
+        );
+    }
+
     use std::{
         io::{Read, Write},
         net::TcpListener,

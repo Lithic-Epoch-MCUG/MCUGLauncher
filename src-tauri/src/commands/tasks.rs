@@ -39,7 +39,7 @@ pub fn task_action(
     id: String,
     action: String,
 ) -> Result<SavedInfo, ApiError> {
-    let mut retry_path = None;
+    let retry_path;
     let tasks = {
         let mut data = backend.data.lock().unwrap();
         let task = data
@@ -52,30 +52,11 @@ pub fn task_action(
                 retryable: false,
                 field_errors: HashMap::new(),
             })?;
-        let previous = task.clone();
-        let retrying = previous.phase == super::download_recovery::RETRY_PHASE;
-        if retrying && matches!(action.as_str(), "retry" | "cancel") {
-            retry_path = Some(
-                super::download_recovery::retry_path(backend.config_dir(), &id)
-                    .map_err(super::vanilla::install_error)?,
-            );
-        }
-        task.apply_action(&action)?;
-        if let Err(error) = super::download_recovery::action(backend.config_dir(), &id, &action) {
-            *task = previous;
-            return Err(super::vanilla::install_error(error));
-        }
-        if retry_path.is_some() {
-            // Keep the row while acquiring the journal; no concurrent retry can start.
-            task.status = "failed".into();
-            task.phase = "restoring".into();
-            task.allowed_actions.clear();
-        }
+        retry_path = apply_download_action(backend.config_dir(), task, &action)?;
         task.updated_at = OffsetDateTime::now_utc()
             .format(&Rfc3339)
             .unwrap_or_default();
         if action == "delete" {
-            // Only hide the row once the recovery journal was retired successfully.
             data.tasks.retain(|task| task.id != id);
         }
         data.touch(StateResource::Tasks);
@@ -94,6 +75,63 @@ pub fn task_action(
         }],
         vec![id],
     ))
+}
+
+fn apply_download_action(
+    config: &std::path::Path,
+    task: &mut TaskInfo,
+    action: &str,
+) -> Result<Option<std::path::PathBuf>, ApiError> {
+    let mut retry_path = None;
+    let previous = task.clone();
+    let retrying = previous.phase == super::download_recovery::RETRY_PHASE;
+    if retrying && matches!(action, "retry" | "cancel") {
+        match super::download_recovery::retry_path(config, &task.id) {
+            Ok(path) => retry_path = Some(path),
+            Err(e) if action == "cancel" && e.kind() == std::io::ErrorKind::NotFound => {
+                // 记录已不存在，没有可重新调度的任务，直接结束这一行。
+                task.apply_action(action)?;
+                task.status = "cancelled".into();
+                task.phase = "cancelled".into();
+                task.error = None;
+                task.allowed_actions = task.actions();
+                return Ok(None);
+            }
+            Err(e) => return Err(super::vanilla::install_error(e)),
+        }
+    }
+    task.apply_action(action)?;
+    if let Err(error) = super::download_recovery::action(config, &task.id, action) {
+        *task = previous;
+        return Err(super::vanilla::install_error(error));
+    }
+    if retry_path.is_some() {
+        // Keep the row while acquiring the journal; no concurrent retry can start.
+        task.status = "failed".into();
+        task.phase = "restoring".into();
+        task.allowed_actions.clear();
+    }
+    Ok(retry_path)
+}
+
+#[test]
+fn missing_recovery_record_still_allows_cancel() {
+    let config = tempfile::tempdir().unwrap();
+    let mut task = TaskInfo {
+        id: "downloadMod-42".into(),
+        status: "failed".into(),
+        phase: super::download_recovery::RETRY_PHASE.into(),
+        ..Default::default()
+    };
+    assert!(apply_download_action(config.path(), &mut task, "retry").is_err());
+    assert_eq!(task.status, "failed");
+    assert!(
+        apply_download_action(config.path(), &mut task, "cancel")
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(task.status, "cancelled");
+    assert_eq!(task.actions(), ["delete"]);
 }
 
 /// 列出由本次启动器启动、仍在运行的游戏。

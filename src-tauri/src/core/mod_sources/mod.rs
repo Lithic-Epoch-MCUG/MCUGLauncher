@@ -32,7 +32,7 @@ pub(crate) fn download_client() -> Result<DownloadClient, reqwest::Error> {
         .user_agent(USER_AGENT)
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
-    let asynchronous = Client::builder()
+    let asynchronous = DownloadClient::builder()
         .timeout(Duration::from_secs(90))
         .user_agent(USER_AGENT)
         .redirect(reqwest::redirect::Policy::none())

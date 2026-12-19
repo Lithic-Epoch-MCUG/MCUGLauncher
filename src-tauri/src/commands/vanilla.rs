@@ -434,17 +434,7 @@ pub(super) fn submit_install(
 }
 
 pub(super) fn minecraft_client() -> Result<DownloadClient, ApiError> {
-    let blocking = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(90))
-        .user_agent(concat!("MCUGLauncher/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|error| download_error("NETWORK_ERROR", error))?;
-    let asynchronous = reqwest::Client::builder()
-        .timeout(Duration::from_secs(90))
-        .user_agent(concat!("MCUGLauncher/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|error| download_error("NETWORK_ERROR", error))?;
-    Ok(DownloadClient::new(blocking, asynchronous))
+    DownloadClient::minecraft().map_err(|error| download_error("NETWORK_ERROR", error))
 }
 
 pub(super) fn download_error(code: &str, message: impl std::fmt::Display) -> ApiError {

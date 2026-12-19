@@ -225,7 +225,7 @@ fn live_adaptive_downloads() {
     use std::time::Instant;
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().canonicalize().unwrap();
-    let client = super::super::test_client(Duration::from_secs(90));
+    let client = super::super::DownloadClient::minecraft().unwrap();
     for (name, url, size, sha1) in [
         (
             "client",

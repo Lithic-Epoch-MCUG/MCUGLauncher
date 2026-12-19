@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use reqwest::{Client, Url, blocking::Client as BlockingClient, redirect};
+use reqwest::{Url, blocking::Client as BlockingClient, redirect};
 use serde::Deserialize;
 use sha2::{Digest, Sha256, Sha512};
 use zip::ZipArchive;
@@ -189,7 +189,7 @@ impl Archive {
             }))
             .build()
             .map_err(io::Error::other)?;
-        let asynchronous = Client::builder()
+        let asynchronous = DownloadClient::builder()
             .timeout(Duration::from_secs(90))
             .user_agent(concat!("MCUGLauncher/", env!("CARGO_PKG_VERSION")))
             .redirect(redirect::Policy::custom(|attempt| {
