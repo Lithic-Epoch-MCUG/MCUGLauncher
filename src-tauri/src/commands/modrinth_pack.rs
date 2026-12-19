@@ -278,7 +278,7 @@ pub(super) fn submit_pack(
     if let Err(error) = thread::Builder::new()
         .name("modrinth-pack-install".into())
         .spawn(move || {
-            let _ticket = ticket;
+            let _ticket = ticket.bind(&app);
             let backend = app.state::<Backend>();
             let result = run_pack(&backend, worker_plan, &worker_destination, &task_id);
             let (result, changed) = match result {

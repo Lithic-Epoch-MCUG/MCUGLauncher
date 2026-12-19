@@ -45,7 +45,7 @@ fn server(count: usize, mode: u16) -> (String, thread::JoinHandle<Vec<usize>>) {
                 .unwrap();
             } else {
                 if mode == TRUNCATED && start == 0 {
-                    write!(stream,"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-{end}/11\r\nConnection: close\r\n\r\nabcde").unwrap();
+                    write!(stream,"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-{end}/11\r\nContent-Length: 11\r\nConnection: close\r\n\r\nabcde").unwrap();
                     continue;
                 }
                 let total = if mode == 400 { 12 } else { 11 };
@@ -157,6 +157,11 @@ fn resumes_complete_cache_at_threshold_without_network() {
     };
     let cache = cache_dir(&root, "download-parts").unwrap();
     let parts = cache_dir(&cache, &format!("{hash}-{size}")).unwrap();
+    let _orphan = NamedTempFile::new_in(&parts)
+        .unwrap()
+        .into_temp_path()
+        .keep()
+        .unwrap();
     for (i, bytes) in data.chunks(BLOCK as usize).enumerate() {
         fs::write(parts.join(format!("{i}.part")), bytes).unwrap();
     }
@@ -303,4 +308,17 @@ fn live_adaptive_downloads() {
             );
         }
     }
+}
+
+mod weak_network;
+
+#[test]
+fn cleanup_leaves_unrelated_files_and_completed_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let parts = dir.path().canonicalize().unwrap();
+    for name in ["0.part", ".tmpnotes.txt", "other"] {
+        fs::write(parts.join(name), DATA).unwrap();
+    }
+    clear_interrupted_writes(&parts);
+    assert_eq!(fs::read_dir(parts).unwrap().count(), 3);
 }

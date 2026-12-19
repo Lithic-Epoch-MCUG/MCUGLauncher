@@ -370,7 +370,7 @@ pub(super) fn submit_install(
             let started = thread::Builder::new()
                 .name("version-install".into())
                 .spawn(move || {
-                    let _ticket = ticket;
+                    let _ticket = ticket.bind(&app);
                     run_install(&app, root, request, instance_id, worker_id);
                 });
             if let Err(error) = started {

@@ -393,16 +393,19 @@ fn transfer_files(
         let workers = count.min(CONCURRENT_FILES);
         for i in 0..workers {
             let done = done.clone();
-            thread::Builder::new().spawn_scoped(scope, move || {
-                loop {
-                    let Ok(index) = queue.lock().unwrap().recv() else {
-                        break;
-                    };
-                    if done.send(transfer(index)).is_err() {
-                        break;
+            thread::Builder::new().spawn_scoped(
+                scope,
+                super::file_download::task::inherit(move || {
+                    loop {
+                        let Ok(index) = queue.lock().unwrap().recv() else {
+                            break;
+                        };
+                        if done.send(transfer(index)).is_err() {
+                            break;
+                        }
                     }
-                }
-            })?;
+                }),
+            )?;
             jobs.send(i).map_err(io::Error::other)?;
         }
         drop(done);

@@ -4,7 +4,6 @@ use std::{
     fs::{self, File},
     io::{self, Read},
     path::Path,
-    thread,
     time::Duration,
 };
 
@@ -15,6 +14,7 @@ use tempfile::NamedTempFile;
 mod control;
 mod mirrors;
 mod segments;
+pub(crate) mod task;
 pub(crate) use segments::init_cache;
 
 /// 来自下载清单的文件大小和 SHA-1。
@@ -113,7 +113,12 @@ pub fn stage_file(
 fn retry<T>(url: &str, mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut delays = [250, 1000].into_iter();
     loop {
-        let error = match control::request(url, &mut operation) {
+        task::wait()?;
+        let error = match control::request(url, || {
+            task::check()?;
+            operation()
+        }) {
+            Err(e) if task::paused(&e) => continue,
             Ok(value) => return Ok(value),
             Err(e) => e,
         };
@@ -131,9 +136,9 @@ fn retry<T>(url: &str, mut operation: impl FnMut() -> io::Result<T>) -> io::Resu
             if mirrors::alternate(url).is_some() || wait > Duration::from_secs(10) {
                 return Err(error);
             }
-            thread::sleep(wait);
+            task::backoff(wait)?;
         } else {
-            thread::sleep(Duration::from_millis(delay));
+            task::backoff(Duration::from_millis(delay))?;
         }
     }
 }
@@ -185,12 +190,12 @@ fn store_response(
     }
     let mut temporary = NamedTempFile::new_in(directory)?;
     if let Some(size) = integrity.size {
-        io::copy(
+        task::copy(
             &mut response.take(size.saturating_add(1)),
             temporary.as_file_mut(),
         )?;
     } else {
-        io::copy(&mut response, temporary.as_file_mut())?;
+        task::copy(&mut response, temporary.as_file_mut())?;
     }
     verify_file(temporary.path(), integrity)?;
     Ok(temporary)

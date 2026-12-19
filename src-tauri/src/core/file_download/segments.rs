@@ -106,6 +106,7 @@ fn stage_at(
     ) else {
         return Ok(None);
     };
+    clear_interrupted_writes(&parts);
     let result = Transfer {
         client,
         url,
@@ -116,6 +117,27 @@ fn stage_at(
     .transfer(directory, integrity, Plan::FAST);
     let _ = fs::remove_dir(&parts);
     result
+}
+
+// 只在持有该缓存的进程锁时清理未提交的 NamedTempFile，不触碰已完成的分段。
+fn clear_interrupted_writes(parts: &Path) {
+    let Ok(entries) = fs::read_dir(parts) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name
+            .to_str()
+            .and_then(|s| s.strip_prefix(".tmp"))
+            .is_some_and(|suffix| {
+                suffix.len() == 6 && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+            })
+            && entry.file_type().is_ok_and(|ty| ty.is_file())
+            && let Ok(path) = existing_child(parts, &name)
+        {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 struct Transfer<'a> {
@@ -230,7 +252,8 @@ impl Transfer<'_> {
             let len = self.end(*cursor) + 1 - *cursor * self.block;
             let mut tmp = NamedTempFile::new_in(self.parts)?;
             let limit = len + u64::from(*cursor == last);
-            let received = io::copy(&mut response.by_ref().take(limit), tmp.as_file_mut())?;
+            let received =
+                super::task::copy(&mut response.by_ref().take(limit), tmp.as_file_mut())?;
             if received < len {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
@@ -272,14 +295,17 @@ impl Transfer<'_> {
                 let Some(permit) = Permit::acquire() else {
                     break;
                 };
-                if let Ok(job) = thread::Builder::new().spawn_scoped(scope, move || {
-                    let _permit = permit;
-                    let mut cursor = first;
-                    retry(self.url, || {
-                        self.fetch(&mut cursor, last, false)
-                            .map(|p| matches!(p, Part::Ready))
-                    })
-                }) {
+                if let Ok(job) = thread::Builder::new().spawn_scoped(
+                    scope,
+                    super::task::inherit(move || {
+                        let _permit = permit;
+                        let mut cursor = first;
+                        retry(self.url, || {
+                            self.fetch(&mut cursor, last, false)
+                                .map(|p| matches!(p, Part::Ready))
+                        })
+                    }),
+                ) {
                     jobs.push((last, job));
                 } else {
                     break;

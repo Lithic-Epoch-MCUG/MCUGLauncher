@@ -205,7 +205,7 @@ pub(super) fn submit_content(
     if let Err(failure) = thread::Builder::new()
         .name("mod-download".into())
         .spawn(move || {
-            let _ticket = ticket;
+            let _ticket = ticket.bind(&app);
             run(
                 &app,
                 &worker_id,
