@@ -1,5 +1,51 @@
 //! 只为可校验的公开文件替换已知源，避免转发自定义地址和签名参数。
-use std::io;
+use std::{
+    collections::HashMap,
+    io,
+    sync::{LazyLock, Mutex},
+    time::{Duration, Instant},
+};
+
+// 按资源路径前缀分别统计，只保留公开候选源的近期吞吐量，不记录具体文件或 URL。
+#[derive(Clone, Copy)]
+struct Sample {
+    rate: f64,
+    at: Instant,
+}
+static SPEED: LazyLock<Mutex<HashMap<&'static str, Sample>>> = LazyLock::new(Default::default);
+const TTL: Duration = Duration::from_secs(300);
+
+fn source(url: &str) -> Option<&'static str> {
+    PAIRS
+        .iter()
+        .flat_map(|&(a, b)| [a, b])
+        .find(|prefix| url.starts_with(prefix))
+}
+pub(super) fn record(url: &str, size: u64, elapsed: Duration) {
+    if size < 8 * 1024 * 1024 || elapsed.is_zero() || url.contains(['?', '#']) {
+        return;
+    }
+    let Some(key) = source(url) else { return };
+    let now = Instant::now();
+    let mut speed = SPEED.lock().unwrap();
+    let mut rate = size as f64 / elapsed.as_secs_f64();
+    if let Some(old) = speed.get(key).filter(|s| now.duration_since(s.at) < TTL) {
+        rate = old.rate * 0.6 + rate * 0.4;
+    }
+    speed.insert(key, Sample { rate, at: now });
+}
+
+fn prefer(primary: Option<Sample>, other: Option<Sample>, now: Instant) -> bool {
+    let (Some(a), Some(b)) = (primary, other) else {
+        return false;
+    };
+    now.duration_since(a.at) < TTL && now.duration_since(b.at) < TTL && b.rate > a.rate * 1.25
+}
+fn faster(url: &str, other: &str) -> bool {
+    let speed = SPEED.lock().unwrap();
+    let lookup = |s: &str| source(s).and_then(|key| speed.get(key).copied());
+    prefer(lookup(url), lookup(other), Instant::now())
+}
 
 const PAIRS: &[(&str, &str)] = &[
     (
@@ -51,18 +97,29 @@ pub(super) fn with_fallback<T>(
     url: &str,
     mut download: impl FnMut(&str) -> io::Result<T>,
 ) -> io::Result<T> {
-    download(url).or_else(|error| {
+    let alternate = alternate(url);
+    let Some(other) = alternate.as_deref() else {
+        return download(url);
+    };
+    let (first, second) = if super::control::remaining(other).is_none()
+        && (super::control::remaining(url).is_some() || faster(url, other))
+    {
+        (other, url)
+    } else {
+        (url, other)
+    };
+    download(first).or_else(|error| {
         let remote = super::download_can_retry(&error)
             || (error.kind() == io::ErrorKind::WouldBlock
-                && super::control::remaining(url).is_some())
+                && super::control::remaining(first).is_some())
             || error.kind() == io::ErrorKind::InvalidData
             || error
                 .get_ref()
                 .and_then(|e| e.downcast_ref::<reqwest::Error>())
                 .and_then(|e| e.status())
                 .is_some_and(|status| matches!(status.as_u16(), 403 | 404 | 410));
-        if remote && let Some(other) = alternate(url) {
-            return download(&other);
+        if remote {
+            return download(second);
         }
         Err(error)
     })
@@ -107,4 +164,14 @@ fn switches_once_only_for_public_files_and_remote_failures() {
             assert_eq!(calls, [url, other]);
         }
     }
+}
+
+#[test]
+fn switches_only_with_fresh_and_meaningfully_faster_samples() {
+    let now = Instant::now();
+    let sample = |rate| Some(Sample { rate, at: now });
+    assert!(!prefer(None, sample(20.0), now));
+    assert!(!prefer(sample(10.0), sample(12.0), now));
+    assert!(prefer(sample(10.0), sample(15.0), now));
+    assert!(!prefer(sample(10.0), sample(15.0), now + TTL));
 }

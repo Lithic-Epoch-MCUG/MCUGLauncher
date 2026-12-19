@@ -101,7 +101,12 @@ pub fn stage_file(
             return Ok(file);
         }
 
-        retry(url, || download_once(client, url, directory, integrity))
+        let start = std::time::Instant::now();
+        let file = retry(url, || download_once(client, url, directory, integrity))?;
+        if let Some(size) = integrity.size {
+            mirrors::record(url, size, start.elapsed());
+        }
+        Ok(file)
     })
 }
 
