@@ -12,6 +12,9 @@ use reqwest::blocking::Client;
 use sha1::{Digest, Sha1};
 use tempfile::NamedTempFile;
 
+mod segments;
+pub(crate) use segments::init_cache;
+
 /// 来自下载清单的文件大小和 SHA-1。
 pub struct FileIntegrity<'a> {
     pub size: Option<u64>,
@@ -91,10 +94,17 @@ pub fn stage_file(
 ) -> io::Result<NamedTempFile> {
     validate_integrity(integrity)?;
     fs::create_dir_all(directory)?;
+    if let Some(file) = segments::stage(client, url, directory, integrity)? {
+        return Ok(file);
+    }
 
+    retry(|| download_once(client, url, directory, integrity))
+}
+
+fn retry<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut delays = [250, 1000].into_iter();
     loop {
-        match download_once(client, url, directory, integrity) {
+        match operation() {
             Err(error) if download_can_retry(&error) => {
                 let Some(delay) = delays.next() else {
                     return Err(error);
@@ -107,6 +117,12 @@ pub fn stage_file(
 }
 
 fn download_can_retry(error: &io::Error) -> bool {
+    if matches!(
+        error.kind(),
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::TimedOut | io::ErrorKind::ConnectionReset
+    ) {
+        return true;
+    }
     let mut cause = error.get_ref().map(|cause| cause as &dyn std::error::Error);
     while let Some(inner) = cause {
         if let Some(request) = inner.downcast_ref::<reqwest::Error>() {
@@ -129,11 +145,25 @@ fn download_once(
     directory: &Path,
     integrity: &FileIntegrity<'_>,
 ) -> io::Result<NamedTempFile> {
-    let mut response = client
+    let response = client
         .get(url)
         .send()
         .and_then(reqwest::blocking::Response::error_for_status)
         .map_err(io::Error::other)?;
+    store_response(response, directory, integrity)
+}
+
+fn store_response(
+    mut response: reqwest::blocking::Response,
+    directory: &Path,
+    integrity: &FileIntegrity<'_>,
+) -> io::Result<NamedTempFile> {
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "服务器未返回完整文件。",
+        ));
+    }
     let mut temporary = NamedTempFile::new_in(directory)?;
     if let Some(size) = integrity.size {
         io::copy(
