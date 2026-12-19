@@ -297,29 +297,16 @@ fn install_version(
             });
     }
 
-    const CONCURRENT_FILES: usize = 8;
     let artifacts: Vec<_> = artifacts.into_iter().collect();
     let total = artifacts.len() as u64;
-    for (batch, artifacts) in artifacts.chunks(CONCURRENT_FILES).enumerate() {
-        report(
-            "downloading",
-            Some(((batch * CONCURRENT_FILES) as u64, total)),
-        )?;
-        thread::scope(|scope| {
-            let transfers: Vec<_> = artifacts
-                .iter()
-                .map(|(path, artifact)| scope.spawn(move || fetch(client, artifact, path)))
-                .collect();
-            let mut result = Ok(());
-            for transfer in transfers {
-                let finished = transfer
-                    .join()
-                    .unwrap_or_else(|_| Err(io::Error::other("下载线程异常退出。")));
-                result = result.and(finished);
-            }
-            result
-        })?;
-    }
+    transfer_files(
+        artifacts.len(),
+        |i| {
+            let (path, artifact) = &artifacts[i];
+            fetch(client, artifact, path)
+        },
+        |completed| report("downloading", Some((completed as u64, total))),
+    )?;
     report("committing", Some((total, total)))?;
     match fs::symlink_metadata(&destination) {
         Ok(_) => {
@@ -386,4 +373,101 @@ pub(super) fn maven_library_path(
     path.push(version);
     path.push(filename);
     Ok(path)
+}
+
+fn transfer_files(
+    count: usize,
+    transfer: impl Fn(usize) -> io::Result<()> + Sync,
+    mut progress: impl FnMut(usize) -> io::Result<()>,
+) -> io::Result<()> {
+    const CONCURRENT_FILES: usize = 8;
+    // 每完成一个文件就补入下一个；由调用线程检查暂停、取消并上报进度。
+    progress(0)?;
+    let (jobs, queue) = std::sync::mpsc::channel::<usize>();
+    let queue = std::sync::Mutex::new(queue);
+    let queue = &queue;
+    let transfer = &transfer;
+    thread::scope(|scope| -> io::Result<()> {
+        let jobs = jobs;
+        let (done, results) = std::sync::mpsc::channel();
+        let workers = count.min(CONCURRENT_FILES);
+        for i in 0..workers {
+            let done = done.clone();
+            thread::Builder::new().spawn_scoped(scope, move || {
+                loop {
+                    let Ok(index) = queue.lock().unwrap().recv() else {
+                        break;
+                    };
+                    if done.send(transfer(index)).is_err() {
+                        break;
+                    }
+                }
+            })?;
+            jobs.send(i).map_err(io::Error::other)?;
+        }
+        drop(done);
+        for i in 0..count {
+            results.recv().map_err(io::Error::other)??;
+            progress(i + 1)?;
+            if i + workers < count {
+                jobs.send(i + workers).map_err(io::Error::other)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod scheduling_tests {
+    use super::*;
+    use std::sync::{Mutex, mpsc};
+    #[test]
+    fn fills_a_vacancy_before_the_slowest_file_finishes() {
+        let (send, receive) = mpsc::channel();
+        let receive = Mutex::new(receive);
+        let mut progress = Vec::new();
+        transfer_files(
+            10,
+            |i| {
+                if i == 0 {
+                    receive
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(std::time::Duration::from_secs(5))
+                        .unwrap();
+                }
+                if i == 8 {
+                    send.send(()).unwrap();
+                }
+                Ok(())
+            },
+            |n| {
+                progress.push(n);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(progress, (0..=10).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn cancellation_stops_refilling_workers() {
+        let started = Mutex::new(Vec::new());
+        let result = transfer_files(
+            25,
+            |index| {
+                started.lock().unwrap().push(index);
+                Ok(())
+            },
+            |n| {
+                if n == 1 {
+                    Err(io::ErrorKind::Interrupted.into())
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert!(started.lock().unwrap().iter().all(|i| *i < 8));
+    }
 }

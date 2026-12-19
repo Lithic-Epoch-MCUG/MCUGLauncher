@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager, State};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::{
+    download_recovery::{Job, Ticket},
     generated_id,
     vanilla::{
         VersionInstall, download_error, download_resource, download_timestamp, finish_install,
@@ -170,6 +171,17 @@ pub fn confirm_pack(
     name: String,
     directory: String,
 ) -> Result<SavedInfo, ApiError> {
+    submit_pack(app, backend, plan_id, name, directory, None)
+}
+
+pub(super) fn submit_pack(
+    app: AppHandle,
+    backend: State<'_, Backend>,
+    plan_id: String,
+    name: String,
+    directory: String,
+    recovery: Option<(Ticket, [u8; 32])>,
+) -> Result<SavedInfo, ApiError> {
     let _change = backend.begin_file_change()?;
     if !safe_component(&name) {
         return Err(ApiError::validation(
@@ -228,7 +240,23 @@ pub fn confirm_pack(
         return Err(download_error("BUSY", "目标整合包正在安装。"));
     }
 
-    let id = generated_id("install-pack");
+    if recovery
+        .as_ref()
+        .is_some_and(|(ticket, hash)| ticket.target != destination || plan.fingerprint != *hash)
+    {
+        return Err(download_error("CONFLICT", "整合包内容或目标位置已改变。"));
+    }
+    let ticket = Ticket::start(
+        &backend,
+        "install-pack",
+        recovery.map(|(ticket, _)| ticket),
+        Job::Pack {
+            path: plan.path.clone(),
+            fingerprint: plan.fingerprint,
+            destination: destination.clone(),
+        },
+    );
+    let id = ticket.id.clone();
     let timestamp = download_timestamp();
     data.tasks.insert(
         0,
@@ -237,7 +265,7 @@ pub fn confirm_pack(
             kind: "installPack".into(),
             name: format!("安装整合包 {name}"),
             instance_id: Some(instance_id.clone()),
-            status: "queued".into(),
+            status: ticket.status(),
             phase: "waiting".into(),
             created_at: timestamp.clone(),
             updated_at: timestamp,
@@ -250,6 +278,7 @@ pub fn confirm_pack(
     if let Err(error) = thread::Builder::new()
         .name("modrinth-pack-install".into())
         .spawn(move || {
+            let _ticket = ticket;
             let backend = app.state::<Backend>();
             let result = run_pack(&backend, worker_plan, &worker_destination, &task_id);
             let (result, changed) = match result {

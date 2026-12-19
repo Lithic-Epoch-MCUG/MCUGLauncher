@@ -11,7 +11,10 @@ use std::{
 
 use tauri::{AppHandle, Manager, State};
 
-use super::{generated_id, instance_mods};
+use super::{
+    download_recovery::{Job, Ticket},
+    generated_id, instance_mods,
+};
 use crate::{
     core::{
         file_download::{FileIntegrity, stage_file, verify_file},
@@ -69,7 +72,6 @@ pub fn queue_content_version(
     path: Option<String>,
     instance_id: Option<String>,
 ) -> Result<SavedInfo, ApiError> {
-    let _change = backend.begin_file_change()?;
     if !token.starts_with("mod-versions-") {
         return Err(ApiError::unsupported("queue_content_version"));
     }
@@ -83,6 +85,29 @@ pub fn queue_content_version(
             ));
         }
     };
+    let version = backend
+        .mod_downloads
+        .lock()
+        .unwrap()
+        .version(&token, &version_id)?;
+    submit_content(app, backend, version, local_folder, instance_id, None)
+}
+
+pub(super) fn submit_content(
+    app: AppHandle,
+    backend: State<'_, Backend>,
+    version: ModVersion,
+    local_folder: Option<PathBuf>,
+    instance_id: Option<String>,
+    recovery: Option<Ticket>,
+) -> Result<SavedInfo, ApiError> {
+    let _change = backend.begin_file_change()?;
+    if !version
+        .kind
+        .valid_file(&version.file.filename, &version.file.sha1)
+    {
+        return Err(error("INVALID_FILE", "资源文件名或校验值无效。"));
+    }
     let raw_id = if local_folder.is_none() {
         Some(
             instance_id
@@ -98,7 +123,6 @@ pub fn queue_content_version(
     };
 
     let mut store = backend.mod_downloads.lock().unwrap();
-    let version = store.version(&token, &version_id)?;
     let (task_kind, label) = version.kind.task();
     let mut data = backend.data.lock().unwrap();
     let (destination, instance, target_label) = if let Some(folder) = local_folder {
@@ -132,7 +156,20 @@ pub fn queue_content_version(
     }) {
         return Err(error("BUSY", format!("此文件已有下载任务（{task_id}）。")));
     }
-    let id = generated_id(task_kind);
+    if recovery.as_ref().is_some_and(|t| t.target != destination) {
+        return Err(error("CONFLICT", "资源目标路径已变更。"));
+    }
+    let ticket = Ticket::start(
+        &backend,
+        task_kind,
+        recovery,
+        Job::Content {
+            version: Box::new(version.clone()),
+            destination: destination.clone(),
+            instance_id: raw_id.map(str::to_owned),
+        },
+    );
+    let id = ticket.id.clone();
     let now = timestamp();
     let task_name = match &target_label {
         Some(target) => format!("安装{label} {} → {target}", version.name),
@@ -155,7 +192,7 @@ pub fn queue_content_version(
             name: task_name,
             kind: task_kind.into(),
             instance_id: target_instance_id,
-            status: "queued".into(),
+            status: ticket.status(),
             phase: "waiting".into(),
             created_at: now.clone(),
             updated_at: now,
@@ -168,6 +205,7 @@ pub fn queue_content_version(
     if let Err(failure) = thread::Builder::new()
         .name("mod-download".into())
         .spawn(move || {
+            let _ticket = ticket;
             run(
                 &app,
                 &worker_id,
@@ -247,7 +285,7 @@ fn resolve_instance(data: &Data, raw_id: &str) -> Result<(PathBuf, String), ApiE
     Ok((instance_dir, label))
 }
 
-fn local_folder(path: Option<&str>) -> Result<PathBuf, ApiError> {
+pub(super) fn local_folder(path: Option<&str>) -> Result<PathBuf, ApiError> {
     let folder = path
         .map(Path::new)
         .filter(|path| path.is_absolute())
@@ -514,6 +552,28 @@ mod tests {
         assert_eq!(record["instanceId"], "instance");
         assert_eq!(record["provider"], "modrinth");
         assert!(!text.contains("secret"));
+    }
+
+    #[test]
+    fn recovery_rejects_private_or_modified_download_addresses() {
+        let mut version = sample_version();
+        version.file.url = "https://cdn.modrinth.com/test.jar?token=secret"
+            .parse()
+            .unwrap();
+        assert!(serde_json::to_string(&version).is_err());
+        version.file.url = "https://cdn.modrinth.com/test.jar".parse().unwrap();
+        let stored = serde_json::to_string(&version).unwrap();
+        assert_eq!(
+            serde_json::from_str::<ModVersion>(&stored)
+                .unwrap()
+                .file
+                .url,
+            version.file.url
+        );
+        assert!(
+            serde_json::from_str::<ModVersion>(&stored.replace("cdn.modrinth.com", "example.org"))
+                .is_err()
+        );
     }
 
     fn sample_version() -> ModVersion {

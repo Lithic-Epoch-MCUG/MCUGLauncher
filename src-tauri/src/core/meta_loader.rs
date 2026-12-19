@@ -11,7 +11,7 @@ use super::{
     vanilla_download::safe_component,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub(crate) enum MetaLoader {
     Fabric,
     Quilt,

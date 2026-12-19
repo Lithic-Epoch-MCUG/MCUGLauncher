@@ -12,6 +12,8 @@ use reqwest::blocking::Client;
 use sha1::{Digest, Sha1};
 use tempfile::NamedTempFile;
 
+mod control;
+mod mirrors;
 mod segments;
 pub(crate) use segments::init_cache;
 
@@ -94,17 +96,19 @@ pub fn stage_file(
 ) -> io::Result<NamedTempFile> {
     validate_integrity(integrity)?;
     fs::create_dir_all(directory)?;
-    if let Some(file) = segments::stage(client, url, directory, integrity)? {
-        return Ok(file);
-    }
+    mirrors::with_fallback(url, |url| {
+        if let Some(file) = segments::stage(client, url, directory, integrity)? {
+            return Ok(file);
+        }
 
-    retry(|| download_once(client, url, directory, integrity))
+        retry(|| download_once(client, url, directory, integrity))
+    })
 }
 
 fn retry<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut delays = [250, 1000].into_iter();
     loop {
-        match operation() {
+        match control::request(&mut operation) {
             Err(error) if download_can_retry(&error) => {
                 let Some(delay) = delays.next() else {
                     return Err(error);

@@ -125,9 +125,9 @@ struct Transfer<'a> {
     block: u64,
 }
 
-enum Part {
+enum Part<T = Response> {
     Ready,
-    Whole(Response),
+    Whole(T),
     Unsupported,
 }
 
@@ -204,13 +204,15 @@ impl Transfer<'_> {
         let missing: Vec<_> = (0..count).filter(|&i| !self.ready(i)).collect();
         // 以首个缺失分段探测 Range。服务器直接返回 200 时复用整个响应。
         if let Some((&first, remaining)) = missing.split_first() {
-            match retry(|| self.fetch(first))? {
+            let probe = retry(|| match self.fetch(first)? {
                 Part::Whole(response) => {
-                    let mut whole = Some(response);
-                    let result = retry(|| match whole.take() {
-                        Some(body) => store_response(body, directory, integrity),
-                        None => super::download_once(self.client, self.url, directory, integrity),
-                    })?;
+                    store_response(response, directory, integrity).map(Part::Whole)
+                }
+                Part::Ready => Ok(Part::Ready),
+                Part::Unsupported => Ok(Part::Unsupported),
+            })?;
+            match probe {
+                Part::Whole(result) => {
                     self.clear(count);
                     return Ok(Some(result));
                 }

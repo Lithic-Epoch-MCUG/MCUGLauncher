@@ -11,7 +11,7 @@ use std::{
 use tauri::{AppHandle, Manager, State};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use super::generated_id;
+use super::download_recovery::{Job, Ticket};
 use crate::{
     core::{
         forge,
@@ -95,6 +95,7 @@ pub fn install_vanilla(
             version: minecraft_version,
             instance_name,
         },
+        None,
     )
 }
 
@@ -175,6 +176,7 @@ pub fn install_loader(
             loader_version,
             instance_name,
         },
+        None,
     )
 }
 
@@ -199,7 +201,7 @@ fn normalize_instance_name(
     Ok(Some(name.to_owned()))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub(super) enum Loader {
     NeoForge,
     Forge,
@@ -242,6 +244,7 @@ impl Loader {
     }
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) enum VersionInstall {
     Vanilla {
         version: String,
@@ -255,13 +258,33 @@ pub(super) enum VersionInstall {
     },
 }
 
-fn submit_install(
+pub(super) fn submit_install(
     app: AppHandle,
     backend: State<'_, Backend>,
     request: VersionInstall,
+    recovery: Option<Ticket>,
 ) -> Result<SavedInfo, ApiError> {
     let _change = backend.begin_file_change()?;
     let version_id = request.profile();
+    if recovery.is_some() {
+        let valid = match &request {
+            VersionInstall::Vanilla { version, .. } => safe_component(version),
+            VersionInstall::Modded {
+                kind,
+                minecraft_version,
+                loader_version,
+                ..
+            } => {
+                safe_component(minecraft_version)
+                    && safe_component(loader_version)
+                    && kind.compatible(minecraft_version, loader_version)
+                    && !version_id.eq_ignore_ascii_case(minecraft_version)
+            }
+        };
+        if !valid || !safe_component(&version_id) {
+            return Err(download_error("CONFLICT", "安装参数或游戏目录已变更。"));
+        }
+    }
     let (kind, title) = match &request {
         VersionInstall::Vanilla {
             version,
@@ -298,6 +321,9 @@ fn submit_install(
     let root = root
         .canonicalize()
         .map_err(|error| download_error("IO_ERROR", error))?;
+    if recovery.as_ref().is_some_and(|t| t.target != root) {
+        return Err(download_error("CONFLICT", "游戏目录已变更。"));
+    }
     let destination = root.join("versions").join(&version_id);
     match fs::symlink_metadata(&destination) {
         Ok(_) => return Err(download_error("CONFLICT", "目标版本目录已存在。")),
@@ -314,7 +340,16 @@ fn submit_install(
     }) {
         Some(task) => task.id.clone(),
         None => {
-            let id = generated_id("install-version");
+            let ticket = Ticket::start(
+                &backend,
+                "install-version",
+                recovery,
+                Job::Version {
+                    root: root.clone(),
+                    request: request.clone(),
+                },
+            );
+            let id = ticket.id.clone();
             let now = download_timestamp();
             data.tasks.insert(
                 0,
@@ -323,7 +358,7 @@ fn submit_install(
                     name: title,
                     kind: kind.into(),
                     instance_id: Some(instance_id.clone()),
-                    status: "queued".into(),
+                    status: ticket.status(),
                     phase: "waiting".into(),
                     created_at: now.clone(),
                     updated_at: now,
@@ -335,6 +370,7 @@ fn submit_install(
             let started = thread::Builder::new()
                 .name("version-install".into())
                 .spawn(move || {
+                    let _ticket = ticket;
                     run_install(&app, root, request, instance_id, worker_id);
                 });
             if let Err(error) = started {

@@ -51,7 +51,12 @@ pub fn task_action(
                 retryable: false,
                 field_errors: HashMap::new(),
             })?;
+        let previous = task.clone();
         task.apply_action(&action)?;
+        if let Err(error) = super::download_recovery::action(backend.config_dir(), &id, &action) {
+            *task = previous;
+            return Err(super::vanilla::install_error(error));
+        }
         task.updated_at = OffsetDateTime::now_utc()
             .format(&Rfc3339)
             .unwrap_or_default();

@@ -572,6 +572,7 @@ pub fn run() {
                 }
             }
             app.manage(backend);
+            commands::download_recovery::start(handle.clone());
 
             // 开发包（MCUGL_FRONTEND 指向 .mcuglf）已在建 Builder 前解好；其余走目录解析。
             let frontend = if setup_provisional
