@@ -18,7 +18,7 @@ use super::{
     },
 };
 use crate::{
-    core::{modrinth_pack::Archive, vanilla_download::safe_component},
+    core::{modrinth_pack::Archive, paths::existing_child, vanilla_download::safe_component},
     local_instances,
     model::{ApiError, PackPreviewInfo, SavedInfo, TaskInfo},
     runtime::StateResource,
@@ -183,6 +183,7 @@ pub(super) fn submit_pack(
     recovery: Option<(Ticket, [u8; 32])>,
 ) -> Result<SavedInfo, ApiError> {
     let _change = backend.begin_file_change()?;
+    let recovering = recovery.is_some();
     if !safe_component(&name) {
         return Err(ApiError::validation(
             "无法导入整合包。",
@@ -257,6 +258,9 @@ pub(super) fn submit_pack(
         },
     );
     let id = ticket.id.clone();
+    if recovering {
+        data.tasks.retain(|task| task.id != id);
+    }
     let timestamp = download_timestamp();
     data.tasks.insert(
         0,
@@ -278,9 +282,20 @@ pub(super) fn submit_pack(
     if let Err(error) = thread::Builder::new()
         .name("modrinth-pack-install".into())
         .spawn(move || {
-            let _ticket = ticket.bind(&app);
+            let ticket = ticket.bind(&app);
             let backend = app.state::<Backend>();
             let result = run_pack(&backend, worker_plan, &worker_destination, &task_id);
+            let cancelled = backend
+                .data
+                .lock()
+                .unwrap()
+                .tasks
+                .iter()
+                .find(|task| task.id == task_id)
+                .is_none_or(|task| matches!(task.status.as_str(), "cancelling" | "cancelled"));
+            if cancelled || result.as_ref().is_err_and(|error| !error.retryable) {
+                cleanup_pack_staging(&worker_destination, &task_id);
+            }
             let (result, changed) = match result {
                 Ok(changed) => (Ok(()), changed),
                 Err(error) => (Err(error), Vec::new()),
@@ -292,6 +307,7 @@ pub(super) fn submit_pack(
                 result,
                 changed,
             );
+            ticket.finish(&app);
         })
     {
         data.tasks.retain(|task| task.id != id);
@@ -326,33 +342,73 @@ fn run_pack(
         return Err(download_error("CONFLICT", "整合包自预览后已发生变化。"));
     }
     let request = VersionInstall::from_pack(&pack.manifest.dependencies)?;
-    let staged = tempfile::Builder::new()
-        .prefix(".mcugl-pack-")
-        .tempdir_in(
-            destination
-                .parent()
-                .expect("install destination has parent"),
-        )
-        .map_err(install_error)?;
-    pack.install_files(staged.path(), &report)
-        .map_err(install_error)?;
-    request
-        .run(
-            &minecraft_client()?,
-            staged.path(),
-            backend,
-            &|phase, progress| {
-                let phase = if phase == "committing" {
-                    "preparingPackGame"
-                } else {
-                    phase
-                };
-                report(phase, progress)
-            },
-        )
-        .map_err(install_error)?;
-    report("committing", None).map_err(install_error)?;
-    publish_pack(backend, staged.path(), destination)
+    let staged = pack_staging_directory(destination, task_id, true).map_err(install_error)?;
+    (|| {
+        pack.install_files(&staged, &report)
+            .map_err(install_error)?;
+        request
+            .run(
+                &minecraft_client()?,
+                &staged,
+                backend,
+                &|phase, progress| {
+                    let phase = if phase == "committing" {
+                        "preparingPackGame"
+                    } else {
+                        phase
+                    };
+                    report(phase, progress)
+                },
+            )
+            .map_err(install_error)?;
+        report("committing", None).map_err(install_error)?;
+        publish_pack(backend, &staged, destination)
+    })()
+}
+
+fn pack_staging_directory(destination: &Path, task_id: &str, create: bool) -> io::Result<PathBuf> {
+    if !task_id
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "整合包任务编号无效。",
+        ));
+    }
+    let parent = destination
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "整合包目标没有父目录。"))?
+        .canonicalize()?;
+    let name = format!(".mcugl-pack-{task_id}");
+    let path = parent.join(&name);
+    if create {
+        match fs::create_dir(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let path = existing_child(&parent, std::ffi::OsStr::new(&name))?;
+    if !fs::metadata(&path)?.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "整合包暂存路径不是目录。",
+        ));
+    }
+    Ok(path)
+}
+
+fn cleanup_pack_staging(destination: &Path, task_id: &str) {
+    match pack_staging_directory(destination, task_id, false) {
+        Ok(path) => {
+            if let Err(error) = fs::remove_dir_all(&path) {
+                eprintln!("[mcugl] 无法清理整合包暂存目录 {}：{error}", path.display());
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => eprintln!("[mcugl] 无法定位整合包暂存目录：{error}"),
+    }
 }
 
 fn publish_pack(
@@ -474,6 +530,24 @@ mod tests {
         assert_eq!(
             backend.data.lock().unwrap().state.config.game_roots.len(),
             1
+        );
+    }
+
+    #[test]
+    fn task_staging_directory_is_reused_after_restart() {
+        let temp = tempfile::tempdir().unwrap();
+        let destination = temp.path().join("Pack");
+        let first = pack_staging_directory(&destination, "install-pack-123", true).unwrap();
+        let saved_file = first.join("versions/example/client.jar");
+        fs::create_dir_all(saved_file.parent().unwrap()).unwrap();
+        fs::write(&saved_file, b"completed client").unwrap();
+
+        let resumed = pack_staging_directory(&destination, "install-pack-123", true).unwrap();
+
+        assert_eq!(first, resumed);
+        assert_eq!(
+            fs::read(resumed.join("versions/example/client.jar")).unwrap(),
+            b"completed client"
         );
     }
 }

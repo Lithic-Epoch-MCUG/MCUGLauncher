@@ -7,11 +7,10 @@ use std::{
     thread,
 };
 
-use reqwest::blocking::Client;
 use serde::Deserialize;
 
 use super::{
-    file_download::{FileIntegrity, download_file},
+    file_download::{DownloadClient, FileIntegrity, download_file},
     java_runtime::{JavaRuntime, detect_java, java_major, managed_java_executable},
     vanilla_download::safe_component,
 };
@@ -38,7 +37,7 @@ struct Download {
 }
 
 impl Download {
-    fn save(&self, client: &Client, path: &Path) -> io::Result<()> {
+    fn save(&self, client: &DownloadClient, path: &Path) -> io::Result<()> {
         download_file(
             client,
             &self.url,
@@ -75,7 +74,11 @@ struct RuntimeDownloads {
 }
 
 /// 下载指定主版本的 Java，校验完成后安装到 `managed_dir/java-<major>`。
-pub fn install_java(client: &Client, managed_dir: &Path, major: u32) -> io::Result<JavaRuntime> {
+pub fn install_java(
+    client: &DownloadClient,
+    managed_dir: &Path,
+    major: u32,
+) -> io::Result<JavaRuntime> {
     let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => "linux",
         ("linux", "x86") => "linux-i386",
@@ -144,7 +147,7 @@ pub fn install_java(client: &Client, managed_dir: &Path, major: u32) -> io::Resu
 }
 
 fn install_files(
-    client: &Client,
+    client: &DownloadClient,
     payload: &Path,
     files: BTreeMap<String, RuntimeEntry>,
 ) -> io::Result<()> {

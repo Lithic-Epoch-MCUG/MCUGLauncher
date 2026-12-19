@@ -7,7 +7,7 @@ use std::{
 use tempfile::NamedTempFile;
 
 use crate::core::{
-    file_download::{FileIntegrity, stage_file},
+    file_download::{DownloadClient, FileIntegrity, stage_file},
     mod_sources::ContentKind,
     paths::{check_available, existing_child, rename_noclobber, validate_filename},
 };
@@ -46,7 +46,7 @@ pub(crate) fn content_destination(
 pub(crate) fn stage_install(
     root: &Path,
     kind: ContentKind,
-    client: &reqwest::blocking::Client,
+    client: &DownloadClient,
     url: &str,
     integrity: &FileIntegrity<'_>,
 ) -> io::Result<NamedTempFile> {

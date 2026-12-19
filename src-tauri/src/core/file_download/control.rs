@@ -1,5 +1,5 @@
 //! 文件和分段共享全局预算，单个站点的拥塞只影响该站点。等待冷却不占请求名额。
-use reqwest::{Url, blocking::Response, header::RETRY_AFTER};
+use reqwest::{Response, Url, header::RETRY_AFTER};
 use std::{
     collections::{HashMap, VecDeque},
     io,
@@ -311,7 +311,7 @@ mod tests {
             assert!(stream.read(&mut buf).unwrap() > 0);
             stream.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
         });
-        let client = reqwest::blocking::Client::builder()
+        let client = reqwest::Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(5))
             .build()
@@ -323,7 +323,10 @@ mod tests {
                 super::super::retry(url, || {
                     if url == primary {
                         requests += 1;
-                        let response = client.get(format!("http://{address}/")).send().unwrap();
+                        let response = super::super::task::block_on(super::super::task::send(
+                            client.get(format!("http://{address}/")),
+                        ))
+                        .unwrap();
                         check(url, response)?;
                     }
                     Ok(url.to_owned())

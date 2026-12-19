@@ -78,7 +78,7 @@ impl MetaLoader {
 
     pub(crate) fn install(
         self,
-        client: &Client,
+        client: &super::file_download::DownloadClient,
         root: &Path,
         game: &str,
         version: &str,

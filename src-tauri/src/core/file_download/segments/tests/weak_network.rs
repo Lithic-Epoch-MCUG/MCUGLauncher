@@ -76,11 +76,7 @@ fn throttled_downloads() {
         size: Some(data.len() as u64),
         sha1: &sha1,
     };
-    let client = Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(45))
-        .build()
-        .unwrap();
+    let client = crate::core::file_download::test_client(Duration::from_secs(45));
     for mode in ["single", "adaptive", "faults", "shared"] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();

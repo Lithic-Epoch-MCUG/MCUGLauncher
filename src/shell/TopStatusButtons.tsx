@@ -19,6 +19,7 @@ const TERMINAL_TASKS = new Set(["succeeded", "failed", "cancelled"]);
 const TASK_ACTIONS: { key: string; label: string }[] = [
   { key: "pause", label: "暂停" },
   { key: "resume", label: "继续" },
+  { key: "retry", label: "重试" },
   { key: "cancel", label: "取消" },
   { key: "delete", label: "删除" },
 ];
@@ -54,7 +55,9 @@ export default function TopStatus() {
   const rootRef = useRef<HTMLDivElement>(null);
 
   const runningGames = games.filter((game) => game.status === "running");
-  const activeTasks = tasks.filter((task) => !TERMINAL_TASKS.has(task.status));
+  const activeTasks = tasks.filter(
+    (task) => !TERMINAL_TASKS.has(task.status) || task.allowedActions.includes("retry"),
+  );
   const showGames = forceGames || runningGames.length > 0;
   const showTasks = forceTasks || activeTasks.length > 0;
 

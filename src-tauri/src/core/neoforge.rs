@@ -91,7 +91,7 @@ pub(crate) fn is_loader_library(name: &str) -> bool {
 }
 
 pub(crate) fn install(
-    client: &Client,
+    client: &super::file_download::DownloadClient,
     root: &Path,
     minecraft: &str,
     loader_version: &str,

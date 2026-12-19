@@ -99,6 +99,12 @@ impl TaskInfo {
     /// 可执行动作由后端统一计算；提交阶段禁止中断。
     pub fn actions(&self) -> Vec<String> {
         let actions: &[&str] = match self.status.as_str() {
+            "failed"
+                if self.phase == "recoveryPending"
+                    && self.error.as_ref().is_some_and(|error| error.retryable) =>
+            {
+                &["retry", "delete"]
+            }
             "succeeded" | "failed" | "cancelled" => &["delete"],
             _ if self.phase == "committing" => &[],
             "running" if self.phase == "runningInstaller" => &["cancel"],
@@ -125,6 +131,7 @@ impl TaskInfo {
             "pause" => "paused",
             "resume" => "running",
             "cancel" => "cancelling",
+            "retry" => "queued",
             _ => self.status.as_str(),
         }
         .into();
@@ -159,6 +166,24 @@ mod tests {
         assert!(task.apply_action("cancel").is_err());
         task.status = "failed".into();
         assert_eq!(task.actions(), vec!["delete"]);
+    }
+
+    #[test]
+    fn only_retryable_recovery_failures_can_be_retried() {
+        let mut task = TaskInfo {
+            status: "failed".into(),
+            phase: "recoveryPending".into(),
+            error: Some(crate::schema_dto::generated::tasks::TaskInfoError {
+                code: "IO_ERROR".into(),
+                message: "temporary".into(),
+                retryable: true,
+                field_errors: HashMap::new(),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(task.actions(), vec!["retry", "delete"]);
+        task.apply_action("retry").unwrap();
+        assert_eq!(task.status, "queued");
     }
 
     #[test]

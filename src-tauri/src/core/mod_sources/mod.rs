@@ -9,8 +9,9 @@ pub(crate) mod records;
 
 use std::{io, time::Duration};
 
-use reqwest::{Client, Url};
+use reqwest::{Client, Url, blocking::Client as BlockingClient};
 
+use crate::core::file_download::DownloadClient;
 const USER_AGENT: &str = concat!(
     "Sconance/MCUGLauncher/",
     env!("CARGO_PKG_VERSION"),
@@ -25,12 +26,18 @@ pub(crate) fn client() -> Result<Client, reqwest::Error> {
         .build()
 }
 
-pub(crate) fn download_client() -> Result<reqwest::blocking::Client, reqwest::Error> {
-    reqwest::blocking::Client::builder()
+pub(crate) fn download_client() -> Result<DownloadClient, reqwest::Error> {
+    let blocking = BlockingClient::builder()
         .timeout(Duration::from_secs(90))
         .user_agent(USER_AGENT)
         .redirect(reqwest::redirect::Policy::none())
-        .build()
+        .build()?;
+    let asynchronous = Client::builder()
+        .timeout(Duration::from_secs(90))
+        .user_agent(USER_AGENT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    Ok(DownloadClient::new(blocking, asynchronous))
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]

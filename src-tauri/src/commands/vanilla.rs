@@ -14,6 +14,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use super::download_recovery::{Job, Ticket};
 use crate::{
     core::{
+        file_download::DownloadClient,
         forge,
         game_sources::available_versions,
         meta_loader::MetaLoader,
@@ -265,6 +266,7 @@ pub(super) fn submit_install(
     recovery: Option<Ticket>,
 ) -> Result<SavedInfo, ApiError> {
     let _change = backend.begin_file_change()?;
+    let recovering = recovery.is_some();
     let version_id = request.profile();
     if recovery.is_some() {
         let valid = match &request {
@@ -350,6 +352,9 @@ pub(super) fn submit_install(
                 },
             );
             let id = ticket.id.clone();
+            if recovering {
+                data.tasks.retain(|task| task.id != id);
+            }
             let now = download_timestamp();
             data.tasks.insert(
                 0,
@@ -370,8 +375,9 @@ pub(super) fn submit_install(
             let started = thread::Builder::new()
                 .name("version-install".into())
                 .spawn(move || {
-                    let _ticket = ticket.bind(&app);
+                    let ticket = ticket.bind(&app);
                     run_install(&app, root, request, instance_id, worker_id);
+                    ticket.finish(&app);
                 });
             if let Err(error) = started {
                 data.tasks.retain(|task| task.id != id);
@@ -387,12 +393,18 @@ pub(super) fn submit_install(
     ))
 }
 
-pub(super) fn minecraft_client() -> Result<reqwest::blocking::Client, ApiError> {
-    reqwest::blocking::Client::builder()
+pub(super) fn minecraft_client() -> Result<DownloadClient, ApiError> {
+    let blocking = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(90))
         .user_agent(concat!("MCUGLauncher/", env!("CARGO_PKG_VERSION")))
         .build()
-        .map_err(|error| download_error("NETWORK_ERROR", error))
+        .map_err(|error| download_error("NETWORK_ERROR", error))?;
+    let asynchronous = reqwest::Client::builder()
+        .timeout(Duration::from_secs(90))
+        .user_agent(concat!("MCUGLauncher/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|error| download_error("NETWORK_ERROR", error))?;
+    Ok(DownloadClient::new(blocking, asynchronous))
 }
 
 pub(super) fn download_error(code: &str, message: impl std::fmt::Display) -> ApiError {
@@ -537,7 +549,7 @@ impl VersionInstall {
 
     pub(super) fn run(
         &self,
-        client: &reqwest::blocking::Client,
+        client: &DownloadClient,
         root: &Path,
         backend: &Backend,
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,

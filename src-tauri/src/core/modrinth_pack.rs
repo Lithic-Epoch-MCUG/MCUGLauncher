@@ -8,13 +8,13 @@ use std::{
     time::Duration,
 };
 
-use reqwest::{Url, blocking::Client, redirect};
+use reqwest::{Client, Url, blocking::Client as BlockingClient, redirect};
 use serde::Deserialize;
 use sha2::{Digest, Sha256, Sha512};
 use zip::ZipArchive;
 
 use super::{
-    file_download::{FileIntegrity, stage_file},
+    file_download::{DownloadClient, FileIntegrity, stage_file, verify_file},
     vanilla_download::safe_component,
 };
 
@@ -165,7 +165,7 @@ impl Archive {
         root: &Path,
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
     ) -> io::Result<()> {
-        let client = Client::builder()
+        let blocking = BlockingClient::builder()
             .timeout(Duration::from_secs(90))
             .user_agent(concat!("MCUGLauncher/", env!("CARGO_PKG_VERSION")))
             .redirect(redirect::Policy::custom(|attempt| {
@@ -177,6 +177,19 @@ impl Archive {
             }))
             .build()
             .map_err(io::Error::other)?;
+        let asynchronous = Client::builder()
+            .timeout(Duration::from_secs(90))
+            .user_agent(concat!("MCUGLauncher/", env!("CARGO_PKG_VERSION")))
+            .redirect(redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() <= 5 && allowed_url(attempt.url(), true) {
+                    attempt.follow()
+                } else {
+                    attempt.error("整合包文件重定向不在允许范围内")
+                }
+            }))
+            .build()
+            .map_err(io::Error::other)?;
+        let client = DownloadClient::new(blocking, asynchronous);
         let total = self.manifest.files.len() as u64;
         for (index, file) in self.manifest.files.iter().enumerate() {
             report("downloadingPack", Some((index as u64, total)))?;
@@ -207,8 +220,11 @@ impl Archive {
 }
 
 impl PackFile {
-    fn download(&self, client: &Client, root: &Path) -> io::Result<()> {
+    fn download(&self, client: &DownloadClient, root: &Path) -> io::Result<()> {
         let destination = root.join(pack_path(&self.path)?);
+        if self.reuse_existing(&destination)? {
+            return Ok(());
+        }
         let integrity = FileIntegrity {
             size: Some(self.file_size),
             sha1: &self.hashes.sha1,
@@ -247,6 +263,41 @@ impl PackFile {
             }
         }
         Err(last_error)
+    }
+
+    fn reuse_existing(&self, destination: &Path) -> io::Result<bool> {
+        let parent = destination
+            .parent()
+            .expect("validated pack file has a parent");
+        let name = destination
+            .file_name()
+            .expect("validated pack file has a name");
+        let path = match super::paths::existing_child(parent, name) {
+            Ok(path) => path,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        let integrity = FileIntegrity {
+            size: Some(self.file_size),
+            sha1: &self.hashes.sha1,
+        };
+        match verify_file(&path, &integrity) {
+            Ok(()) => {
+                let mut hash = Sha512::new();
+                io::copy(&mut File::open(&path)?, &mut hash)?;
+                if self
+                    .hashes
+                    .sha512
+                    .eq_ignore_ascii_case(&format!("{:x}", hash.finalize()))
+                {
+                    return Ok(true);
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {}
+            Err(error) => return Err(error),
+        }
+        fs::remove_file(path)?;
+        Ok(false)
     }
 }
 
@@ -318,6 +369,30 @@ mod tests {
             assert!(allowed_download(url).is_none(), "{url}");
         }
         assert!(allowed_download("https://cdn.modrinth.com/a").is_some());
+    }
+
+    #[test]
+    fn reuses_verified_downloaded_files_and_removes_corrupt_staging_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        fs::create_dir(root.join("mods")).unwrap();
+        let destination = root.join("mods/client.jar");
+        let file = PackFile {
+            path: "mods/client.jar".into(),
+            downloads: Vec::new(),
+            file_size: 3,
+            hashes: Hashes {
+                sha1: "a9993e364706816aba3e25717850c26c9cd0d89d".into(),
+                sha512: format!("{:x}", Sha512::digest(b"abc")),
+            },
+            env: None,
+        };
+        fs::write(&destination, b"abc").unwrap();
+
+        assert!(file.reuse_existing(&destination).unwrap());
+        fs::write(&destination, b"bad").unwrap();
+        assert!(!file.reuse_existing(&destination).unwrap());
+        assert!(!destination.exists());
     }
 
     #[test]

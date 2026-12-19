@@ -58,7 +58,7 @@ pub(crate) fn list_versions(client: &Client, game: &str) -> io::Result<Vec<Strin
 }
 
 pub(crate) fn install(
-    client: &Client,
+    client: &super::file_download::DownloadClient,
     root: &Path,
     game: &str,
     version: &str,

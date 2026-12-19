@@ -8,11 +8,10 @@ use std::{
     thread,
 };
 
-use reqwest::blocking::Client;
 use serde::{Deserialize, de::DeserializeOwned};
 
 use super::{
-    file_download::{FileIntegrity, download_file},
+    file_download::{DownloadClient, FileIntegrity, download_file},
     game_sources::{GameVersion, available_versions},
     vanilla_install::download_version_metadata,
 };
@@ -158,7 +157,7 @@ fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<T> {
         .map_err(|error| invalid(format!("无法解析 {}：{error}", path.display())))
 }
 
-fn fetch(client: &Client, artifact: &Artifact, path: &Path) -> io::Result<()> {
+fn fetch(client: &DownloadClient, artifact: &Artifact, path: &Path) -> io::Result<()> {
     let integrity = FileIntegrity {
         size: artifact.size,
         sha1: &artifact.sha1,
@@ -169,7 +168,7 @@ fn fetch(client: &Client, artifact: &Artifact, path: &Path) -> io::Result<()> {
 
 /// 仅在所有文件校验完成后公开实例目录。回调可以暂停任务或请求取消。
 pub fn download_vanilla(
-    client: &Client,
+    client: &DownloadClient,
     root: &Path,
     version_id: &str,
     report: impl FnMut(&str, Option<(u64, u64)>) -> io::Result<()>,
@@ -179,7 +178,7 @@ pub fn download_vanilla(
 
 /// 将指定原版游戏安装到自定义实例目录名下，并在版本 JSON 中保留真实 `clientVersion`。
 pub fn download_vanilla_as(
-    client: &Client,
+    client: &DownloadClient,
     root: &Path,
     version_id: &str,
     instance_name: &str,
@@ -207,7 +206,7 @@ pub fn download_vanilla_as(
 }
 
 fn install_version(
-    client: &Client,
+    client: &DownloadClient,
     root: &Path,
     version: &GameVersion,
     instance_name: &str,

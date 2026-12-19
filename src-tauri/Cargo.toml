@@ -52,7 +52,7 @@ dom_query = "0.28"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
-tokio = { version = "1", features = ["net", "sync", "time", "macros"] }
+tokio = { version = "1", features = ["net", "sync", "time", "macros", "rt"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 semver = "1"
@@ -60,7 +60,7 @@ tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 toml = "0.8"
 flate2 = "1"
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "rustls", "stream"] }
 sha1 = "0.10"
 sha2 = "0.10"
 md5 = "0.8"

@@ -165,9 +165,15 @@ fn resumes_complete_cache_at_threshold_without_network() {
     for (i, bytes) in data.chunks(BLOCK as usize).enumerate() {
         fs::write(parts.join(format!("{i}.part")), bytes).unwrap();
     }
-    let file = stage_at(&Client::new(), "invalid", &root, &integrity, Some(&root))
-        .unwrap()
-        .unwrap();
+    let file = stage_at(
+        &super::super::test_client(Duration::from_secs(5)),
+        "invalid",
+        &root,
+        &integrity,
+        Some(&root),
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(fs::read(file.path()).unwrap(), data);
     assert!(!parts.exists());
 }
@@ -219,11 +225,7 @@ fn live_adaptive_downloads() {
     use std::time::Instant;
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().canonicalize().unwrap();
-    let client = Client::builder()
-        .timeout(Duration::from_secs(90))
-        .user_agent(concat!("MCUGLauncher/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .unwrap();
+    let client = super::super::test_client(Duration::from_secs(90));
     for (name, url, size, sha1) in [
         (
             "client",
@@ -257,7 +259,7 @@ fn live_adaptive_downloads() {
                 let cache = cache_dir(&dir, "download-parts").unwrap();
                 let parts = cache_dir(&cache, &format!("{sha1}-{size}")).unwrap();
                 let t = Transfer {
-                    client: &client,
+                    client: client.asynchronous(),
                     url,
                     parts: &parts,
                     size,

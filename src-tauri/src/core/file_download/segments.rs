@@ -1,9 +1,9 @@
 //! 大文件按校验值复用已完成的分段。只缓存完整分段，不持久化 URL。
+use super::DownloadClient;
 use super::{FileIntegrity, retry, store_response, verify_file};
 use crate::core::paths::existing_child;
 use reqwest::{
-    StatusCode,
-    blocking::{Client, Response},
+    Client, Response, StatusCode,
     header::{ACCEPT_ENCODING, CONTENT_RANGE, RANGE},
 };
 use std::{
@@ -57,7 +57,7 @@ impl Drop for Permit {
 }
 
 pub(super) fn stage(
-    client: &Client,
+    client: &DownloadClient,
     url: &str,
     directory: &Path,
     integrity: &FileIntegrity<'_>,
@@ -72,7 +72,7 @@ pub(super) fn stage(
 }
 
 fn stage_at(
-    client: &Client,
+    client: &DownloadClient,
     url: &str,
     directory: &Path,
     integrity: &FileIntegrity<'_>,
@@ -108,7 +108,7 @@ fn stage_at(
     };
     clear_interrupted_writes(&parts);
     let result = Transfer {
-        client,
+        client: client.asynchronous(),
         url,
         parts: &parts,
         size,
@@ -219,62 +219,63 @@ impl Transfer<'_> {
 
     // 网络区间可以合并，缓存块的编号和大小始终不变。重试从首个未落盘块继续。
     fn fetch(&self, cursor: &mut u64, last: u64, adaptive: bool) -> io::Result<Part> {
-        let start = *cursor * self.block;
-        let end = self.end(last);
-        let response = self
-            .client
-            .get(self.url)
-            .header(ACCEPT_ENCODING, "identity")
-            .header(RANGE, format!("bytes={start}-{end}"))
-            .send()
-            .map_err(io::Error::other)?;
-        match response.status() {
-            StatusCode::OK => return Ok(Part::Whole(response)),
-            StatusCode::RANGE_NOT_SATISFIABLE | StatusCode::NOT_IMPLEMENTED => {
-                return Ok(Part::Unsupported);
+        super::task::block_on(async {
+            let start = *cursor * self.block;
+            let end = self.end(last);
+            let response = super::task::send(
+                self.client
+                    .get(self.url)
+                    .header(ACCEPT_ENCODING, "identity")
+                    .header(RANGE, format!("bytes={start}-{end}")),
+            )
+            .await?;
+            match response.status() {
+                StatusCode::OK => return Ok(Part::Whole(response)),
+                StatusCode::RANGE_NOT_SATISFIABLE | StatusCode::NOT_IMPLEMENTED => {
+                    return Ok(Part::Unsupported);
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        let response = super::control::check(self.url, response)?;
-        let expected = format!("bytes {start}-{end}/{}", self.size);
-        if response.status() != StatusCode::PARTIAL_CONTENT
-            || response
-                .headers()
-                .get(CONTENT_RANGE)
-                .and_then(|v| v.to_str().ok())
-                != Some(expected.as_str())
-        {
-            return Ok(Part::Unsupported);
-        }
-        let mut response = response;
-        let started = Instant::now();
-        while *cursor <= last {
-            let len = self.end(*cursor) + 1 - *cursor * self.block;
-            let mut tmp = NamedTempFile::new_in(self.parts)?;
-            let limit = len + u64::from(*cursor == last);
-            let received =
-                super::task::copy(&mut response.by_ref().take(limit), tmp.as_file_mut())?;
-            if received < len {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "分段传输中断。",
-                ));
-            }
-            if received > len {
-                return Ok(Part::Unsupported);
-            }
-            tmp.persist(self.path(*cursor)).map_err(|e| e.error)?;
-            *cursor += 1;
-            // 只测正文，避免将 DNS、握手或服务端首字节等待误判为低带宽。
-            if adaptive
-                && *cursor * self.block - start >= BLOCK
-                && last.saturating_sub(*cursor) >= 2
-                && slow(*cursor * self.block - start, started.elapsed())
+            let mut response = super::control::check(self.url, response)?;
+            let expected = format!("bytes {start}-{end}/{}", self.size);
+            if response.status() != StatusCode::PARTIAL_CONTENT
+                || response
+                    .headers()
+                    .get(CONTENT_RANGE)
+                    .and_then(|v| v.to_str().ok())
+                    != Some(expected.as_str())
             {
-                break;
+                return Ok(Part::Unsupported);
             }
-        }
-        Ok(Part::Ready)
+            let started = Instant::now();
+            let mut reader = super::task::ResponseReader::new(&mut response);
+            while *cursor <= last {
+                let len = self.end(*cursor) + 1 - *cursor * self.block;
+                let mut tmp = NamedTempFile::new_in(self.parts)?;
+                let limit = len + u64::from(*cursor == last);
+                let received = reader.copy_to(tmp.as_file_mut(), limit).await?;
+                if received < len {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "分段传输中断。",
+                    ));
+                }
+                if received > len {
+                    return Ok(Part::Unsupported);
+                }
+                tmp.persist(self.path(*cursor)).map_err(|e| e.error)?;
+                *cursor += 1;
+                // 只测正文，避免将 DNS、握手或服务端首字节等待误判为低带宽。
+                if adaptive
+                    && *cursor * self.block - start >= BLOCK
+                    && last.saturating_sub(*cursor) >= 2
+                    && slow(*cursor * self.block - start, started.elapsed())
+                {
+                    break;
+                }
+            }
+            Ok(Part::Ready)
+        })
     }
 
     fn clear(&self, count: u64) {

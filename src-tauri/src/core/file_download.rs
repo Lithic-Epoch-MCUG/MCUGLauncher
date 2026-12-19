@@ -2,12 +2,13 @@
 
 use std::{
     fs::{self, File},
-    io::{self, Read},
+    io,
+    ops::Deref,
     path::Path,
     time::Duration,
 };
 
-use reqwest::blocking::Client;
+use reqwest::{Client, blocking::Client as BlockingClient};
 use sha1::{Digest, Sha1};
 use tempfile::NamedTempFile;
 
@@ -16,6 +17,47 @@ mod mirrors;
 mod segments;
 pub(crate) mod task;
 pub(crate) use segments::init_cache;
+
+pub struct DownloadClient {
+    blocking: BlockingClient,
+    asynchronous: Client,
+}
+
+impl DownloadClient {
+    pub fn new(blocking: BlockingClient, asynchronous: Client) -> Self {
+        Self {
+            blocking,
+            asynchronous,
+        }
+    }
+
+    pub(crate) fn asynchronous(&self) -> &Client {
+        &self.asynchronous
+    }
+}
+
+impl Deref for DownloadClient {
+    type Target = BlockingClient;
+
+    fn deref(&self) -> &Self::Target {
+        &self.blocking
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_client(timeout: Duration) -> DownloadClient {
+    let blocking = BlockingClient::builder()
+        .no_proxy()
+        .timeout(timeout)
+        .build()
+        .unwrap();
+    let asynchronous = Client::builder()
+        .no_proxy()
+        .timeout(timeout)
+        .build()
+        .unwrap();
+    DownloadClient::new(blocking, asynchronous)
+}
 
 pub(crate) fn wake_waiters() {
     control::wake_waiters();
@@ -55,7 +97,7 @@ pub fn verify_file(path: &Path, integrity: &FileIntegrity<'_>) -> io::Result<()>
 
 /// 复用通过校验的目标文件，否则下载到同目录临时文件，校验通过后再替换。
 pub fn download_file(
-    client: &Client,
+    client: &DownloadClient,
     url: &str,
     destination: &Path,
     integrity: &FileIntegrity<'_>,
@@ -93,7 +135,7 @@ fn validate_integrity(integrity: &FileIntegrity<'_>) -> io::Result<()> {
 
 /// 下载并校验临时文件，由调用方决定何时发布。
 pub fn stage_file(
-    client: &Client,
+    client: &DownloadClient,
     url: &str,
     directory: &Path,
     integrity: &FileIntegrity<'_>,
@@ -171,18 +213,18 @@ fn download_can_retry(error: &io::Error) -> bool {
 }
 
 fn download_once(
-    client: &Client,
+    client: &DownloadClient,
     url: &str,
     directory: &Path,
     integrity: &FileIntegrity<'_>,
 ) -> io::Result<NamedTempFile> {
-    let response = client.get(url).send().map_err(io::Error::other)?;
+    let response = task::block_on(task::send(client.asynchronous().get(url)))?;
     let response = control::check(url, response)?;
     store_response(response, directory, integrity)
 }
 
 fn store_response(
-    mut response: reqwest::blocking::Response,
+    mut response: reqwest::Response,
     directory: &Path,
     integrity: &FileIntegrity<'_>,
 ) -> io::Result<NamedTempFile> {
@@ -194,12 +236,17 @@ fn store_response(
     }
     let mut temporary = NamedTempFile::new_in(directory)?;
     if let Some(size) = integrity.size {
-        task::copy(
-            &mut response.take(size.saturating_add(1)),
+        task::block_on(task::copy_response(
+            &mut response,
             temporary.as_file_mut(),
-        )?;
+            size.saturating_add(1),
+        ))?;
     } else {
-        task::copy(&mut response, temporary.as_file_mut())?;
+        task::block_on(task::copy_response(
+            &mut response,
+            temporary.as_file_mut(),
+            u64::MAX,
+        ))?;
     }
     verify_file(temporary.path(), integrity)?;
     Ok(temporary)
@@ -208,7 +255,17 @@ fn store_response(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{io::Write, net::TcpListener, thread, time::Duration};
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+            mpsc,
+        },
+        thread,
+        time::Duration,
+    };
 
     #[test]
     fn replaces_existing_file_only_after_verification() {
@@ -245,11 +302,7 @@ mod tests {
                 stream.write_all(body).unwrap();
             }
         });
-        let client = Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_secs(5))
-            .build()
-            .unwrap();
+        let client = test_client(Duration::from_secs(5));
 
         let error = download_file(&client, &url, &destination, &integrity).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
@@ -260,5 +313,63 @@ mod tests {
         assert_eq!(fs::read(&destination).unwrap(), b"abc");
         server.join().unwrap();
         download_file(&client, "unused", &destination, &integrity).unwrap();
+    }
+
+    #[test]
+    fn cancellation_interrupts_a_stalled_http_read_before_total_timeout() {
+        let directory = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (received, request_received) = mpsc::channel();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                request.extend(byte);
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            received.send(()).unwrap();
+            thread::sleep(Duration::from_secs(3));
+            let _ = stream.write_all(b"abc");
+        });
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker_cancelled = cancelled.clone();
+        let url = format!("http://{address}/");
+        let destination = directory.path().to_owned();
+        let worker = thread::spawn(move || {
+            task::bind(move || {
+                if worker_cancelled.load(Ordering::SeqCst) {
+                    task::State::Cancelled
+                } else {
+                    task::State::Running
+                }
+            });
+            let client = test_client(Duration::from_secs(10));
+            let integrity = FileIntegrity {
+                size: Some(3),
+                sha1: "a9993e364706816aba3e25717850c26c9cd0d89d",
+            };
+            let started = std::time::Instant::now();
+            let result = retry(&url, || {
+                download_once(&client, &url, &destination, &integrity)
+            });
+            (result.unwrap_err().kind(), started.elapsed())
+        });
+
+        request_received
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+        cancelled.store(true, Ordering::SeqCst);
+        let (kind, elapsed) = worker.join().unwrap();
+        assert_eq!(kind, io::ErrorKind::Interrupted);
+        assert!(elapsed < Duration::from_secs(3));
+        server.join().unwrap();
     }
 }

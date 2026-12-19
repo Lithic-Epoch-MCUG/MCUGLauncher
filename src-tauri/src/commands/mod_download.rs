@@ -102,6 +102,7 @@ pub(super) fn submit_content(
     recovery: Option<Ticket>,
 ) -> Result<SavedInfo, ApiError> {
     let _change = backend.begin_file_change()?;
+    let recovering = recovery.is_some();
     if !version
         .kind
         .valid_file(&version.file.filename, &version.file.sha1)
@@ -170,6 +171,9 @@ pub(super) fn submit_content(
         },
     );
     let id = ticket.id.clone();
+    if recovering {
+        data.tasks.retain(|task| task.id != id);
+    }
     let now = timestamp();
     let task_name = match &target_label {
         Some(target) => format!("安装{label} {} → {target}", version.name),
@@ -205,7 +209,7 @@ pub(super) fn submit_content(
     if let Err(failure) = thread::Builder::new()
         .name("mod-download".into())
         .spawn(move || {
-            let _ticket = ticket.bind(&app);
+            let ticket = ticket.bind(&app);
             run(
                 &app,
                 &worker_id,
@@ -213,6 +217,7 @@ pub(super) fn submit_content(
                 &version,
                 instance.as_ref(),
             );
+            ticket.finish(&app);
         })
     {
         data.tasks.retain(|task| task.id != id);

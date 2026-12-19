@@ -33,12 +33,15 @@ pub fn list_tasks(backend: State<'_, Backend>) -> ResourceSnapshot {
 
 /// 对任务执行暂停/继续/取消/删除。
 #[tauri::command]
-pub fn task_action(
+pub async fn task_action(
     app: AppHandle,
     backend: State<'_, Backend>,
     id: String,
     action: String,
 ) -> Result<SavedInfo, ApiError> {
+    if action == "retry" {
+        return super::download_recovery::retry(app, id).await;
+    }
     let tasks = {
         let mut data = backend.data.lock().unwrap();
         let task = data
