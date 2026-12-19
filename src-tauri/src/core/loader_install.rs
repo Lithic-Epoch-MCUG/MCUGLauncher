@@ -14,7 +14,7 @@ use sha1::{Digest, Sha1};
 use super::{
     file_download::{DownloadClient, FileIntegrity, download_file, verify_file},
     java_runtime::select_java,
-    vanilla_download::{download_vanilla, safe_component},
+    vanilla_download::{download_vanilla, publish_version, safe_component},
 };
 
 const INSTALLER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -59,6 +59,7 @@ struct ClientArtifact {
 pub(super) struct Installer<'a> {
     pub id: &'a str,
     pub target_name: &'a str,
+    pub owner: Option<&'a [u8]>,
     pub url: &'a str,
     pub flag: &'a str,
     pub identifies: fn(&str) -> bool,
@@ -162,8 +163,7 @@ pub(super) fn install(
         &mut report,
     )?;
     report("committing", None)?;
-    ensure_absent(&destination)?;
-    fs::rename(installed, destination)
+    publish_version(&installed, &destination, spec.owner)
 }
 
 fn read_installer_profile(installer: &Path) -> io::Result<VersionProfile> {

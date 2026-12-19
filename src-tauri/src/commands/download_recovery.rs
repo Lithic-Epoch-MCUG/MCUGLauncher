@@ -188,6 +188,7 @@ pub(super) struct Ticket {
     record: Option<(PathBuf, File)>,
     paused: bool,
     cancelled: bool,
+    finished: bool,
     pack_cleanup: Option<[u8; 32]>,
 }
 
@@ -244,6 +245,7 @@ impl Ticket {
             record,
             paused: false,
             cancelled: false,
+            finished: false,
             pack_cleanup: job.pack_cleanup(),
         })
     }
@@ -270,8 +272,9 @@ impl Ticket {
         {
             return Err(invalid());
         }
-        let paused = path.with_extension("paused").try_exists()?;
-        let cancelled = path.with_extension("cancelled").try_exists()?;
+        let paused = marker_exists(&path.with_extension("paused"))?;
+        let cancelled = marker_exists(&path.with_extension("cancelled"))?;
+        let finished = marker_exists(&path.with_extension("finished"))?;
         let pack_cleanup = job.pack_cleanup();
         Ok((
             Self {
@@ -280,6 +283,7 @@ impl Ticket {
                 record: Some((path, file)),
                 paused,
                 cancelled,
+                finished,
                 pack_cleanup,
             },
             job,
@@ -308,12 +312,16 @@ impl Ticket {
             if let Some(fingerprint) = self.pack_cleanup {
                 modrinth_pack::cleanup_staging(&self.target, &self.id, &fingerprint)?;
             }
-        } else if !success {
+        } else if success {
+            // If removing the journal fails, startup cleans it but must not run the job again.
+            set_marker(&path.with_extension("finished"))?;
+        } else {
             return Ok(());
         }
-        remove_if_exists(path)?;
         remove_if_exists(&path.with_extension("paused"))?;
-        remove_if_exists(&path.with_extension("cancelled"))
+        remove_if_exists(path)?;
+        remove_if_exists(&path.with_extension("cancelled"))?;
+        remove_if_exists(&path.with_extension("finished"))
     }
 }
 
@@ -321,7 +329,26 @@ impl Ticket {
 fn set_marker(path: &Path) -> io::Result<()> {
     match File::create_new(path) {
         Ok(file) => file.sync_all(),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            if marker_exists(path)? {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn marker_exists(path: &Path) -> io::Result<bool> {
+    let parent = path.parent().unwrap().canonicalize()?;
+    match existing_child(&parent, path.file_name().unwrap()) {
+        Ok(path) if path.is_file() => Ok(true),
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "下载标记不是普通文件。",
+        )),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),
     }
 }
@@ -355,6 +382,16 @@ pub(super) fn action(config: &Path, id: &str, action: &str) -> io::Result<()> {
         }
         other => other?,
     };
+    // Terminal-row deletion must retire the underlying journal first. Claim the same
+    // lock as startup and workers; a stale terminal row cannot delete a running job.
+    if action == "delete" {
+        let path = match existing_child(path.parent().unwrap(), path.file_name().unwrap()) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            other => other?,
+        };
+        let (ticket, _) = Ticket::load(path)?;
+        return ticket.finish_record(ticket.finished, !ticket.finished || ticket.cancelled);
+    }
     if !path.try_exists()? {
         return Ok(());
     }
@@ -399,10 +436,10 @@ async fn restore(app: &AppHandle, path: PathBuf) {
     let id = ticket.id.clone();
     let name = job.task_name();
     let kind = job.task_kind().to_owned();
-    let was_cancelled = ticket.cancelled;
-    let result = if was_cancelled {
+    let cleanup_only = ticket.cancelled || ticket.finished;
+    let result = if cleanup_only {
         ticket
-            .finish_record(false, true)
+            .finish_record(ticket.finished, ticket.cancelled)
             .map_err(super::vanilla::install_error)
     } else {
         job.resume(app, ticket).await
@@ -426,13 +463,13 @@ async fn restore(app: &AppHandle, path: PathBuf) {
                 kind,
                 name,
                 status: "failed".into(),
-                phase: if was_cancelled { "failed" } else { RETRY_PHASE }.into(),
+                phase: if cleanup_only { "failed" } else { RETRY_PHASE }.into(),
                 created_at: ts.clone(),
                 updated_at: ts,
                 error: Some(TaskInfoError {
                     code: error.code,
                     message: error.message,
-                    retryable: !was_cancelled,
+                    retryable: !cleanup_only,
                     field_errors: error.field_errors,
                 }),
                 ..Default::default()
@@ -553,6 +590,62 @@ mod tests {
         assert!(job.target().is_dir());
         ticket.finish(true, false);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn terminal_delete_claims_and_retires_the_journal() {
+        let config = tempfile::tempdir().unwrap();
+        let dir = directory(config.path(), true).unwrap();
+        let id = "install-version-791";
+        let path = dir.join(format!("{id}.json"));
+        let installed = config.path().join("installed-game-file");
+        fs::write(&installed, b"keep").unwrap();
+        let owner = save(&path, &example(config.path())).unwrap();
+        assert!(action(config.path(), id, "delete").is_err());
+        assert!(!path.with_extension("cancelled").exists());
+        assert!(path.is_file());
+        drop(owner);
+
+        action(config.path(), id, "delete").unwrap();
+        assert!(Ticket::load(path.clone()).is_err());
+        assert!(!path.with_extension("cancelled").exists());
+        assert_eq!(fs::read(installed).unwrap(), b"keep");
+        action(config.path(), id, "delete").unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unlink_failure_retains_a_no_restart_marker() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let config = tempfile::tempdir().unwrap();
+        let dir = directory(config.path(), true).unwrap();
+        for (id, complete) in [
+            ("install-version-792", true),
+            ("install-version-793", false),
+        ] {
+            let path = dir.join(format!("{id}.json"));
+            drop(save(&path, &example(config.path())).unwrap());
+            let blocker = File::options()
+                .read(true)
+                .share_mode(3)
+                .open(&path)
+                .unwrap();
+            if complete {
+                let (ticket, _) = Ticket::load(path.clone()).unwrap();
+                assert!(ticket.finish_record(true, false).is_err());
+            } else {
+                assert!(action(config.path(), id, "delete").is_err());
+            }
+            assert!(path.is_file());
+            drop(blocker);
+            let (ticket, _) = Ticket::load(path.clone()).unwrap();
+            assert_eq!(ticket.finished, complete);
+            assert_eq!(ticket.cancelled, !complete);
+            ticket
+                .finish_record(ticket.finished, ticket.cancelled)
+                .unwrap();
+            assert!(!path.exists());
+        }
     }
 
     #[test]

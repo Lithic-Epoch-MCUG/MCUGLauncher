@@ -75,6 +75,7 @@ pub fn task_action(
             .format(&Rfc3339)
             .unwrap_or_default();
         if action == "delete" {
+            // Only hide the row once the recovery journal was retired successfully.
             data.tasks.retain(|task| task.id != id);
         }
         data.touch(StateResource::Tasks);

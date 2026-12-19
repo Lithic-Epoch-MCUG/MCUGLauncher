@@ -3,7 +3,8 @@
 use std::{
     collections::BTreeMap,
     env::consts::{ARCH, OS},
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     thread,
 };
@@ -13,6 +14,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use super::{
     file_download::{DownloadClient, FileIntegrity, download_file},
     game_sources::{GameVersion, available_versions},
+    paths::{check_available, existing_child, rename_noclobber},
     vanilla_install::download_version_metadata,
 };
 
@@ -166,6 +168,66 @@ fn fetch(client: &DownloadClient, artifact: &Artifact, path: &Path) -> io::Resul
         .map_err(|error| io::Error::new(error.kind(), format!("{}：{error}", path.display())))
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct VersionTarget<'a> {
+    pub name: Option<&'a str>,
+    pub owner: Option<&'a [u8]>,
+}
+
+const PUBLISHED_MARKER: &str = ".mcugl-version-owner";
+
+pub(crate) fn publish_version(
+    staged: &Path,
+    destination: &Path,
+    owner: Option<&[u8]>,
+) -> io::Result<()> {
+    let versions = destination
+        .parent()
+        .ok_or_else(|| invalid("版本目录缺少父路径。"))?;
+    let name = destination
+        .file_name()
+        .ok_or_else(|| invalid("版本目录缺少名称。"))?;
+    let versions = if owner.is_some() {
+        let root = versions.parent().ok_or_else(|| invalid("游戏目录无效。"))?;
+        existing_child(root, "versions".as_ref())?
+    } else {
+        versions.to_owned()
+    };
+    let target = check_available(&versions, name)?;
+    if let Some(owner) = owner {
+        let mut marker = fs::File::create_new(staged.join(PUBLISHED_MARKER))?;
+        marker.write_all(owner)?;
+        marker.sync_all()?;
+    }
+    // 拥有记录与整套版本目录使用同一次不覆盖重命名公开。
+    rename_noclobber(staged, &target)
+}
+
+pub(crate) fn owns_published_version(root: &Path, profile: &str, owner: &[u8]) -> io::Result<bool> {
+    let checked = || -> io::Result<bool> {
+        let versions = existing_child(root, "versions".as_ref())?;
+        let directory = existing_child(&versions, profile.as_ref())?;
+        let marker = existing_child(&directory, PUBLISHED_MARKER.as_ref())?;
+        let metadata = marker.metadata()?;
+        if !metadata.is_file()
+            || metadata.len() != owner.len() as u64
+            || fs::read(marker)?.as_slice() != owner
+        {
+            return Ok(false);
+        }
+        let json = existing_child(&directory, format!("{profile}.json").as_ref())?;
+        if !json.is_file() {
+            return Ok(false);
+        }
+        let value: serde_json::Value = read_json(&json)?;
+        Ok(value.get("id").and_then(serde_json::Value::as_str) == Some(profile))
+    };
+    match checked() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        result => result,
+    }
+}
+
 /// 仅在所有文件校验完成后公开实例目录。回调可以暂停任务或请求取消。
 pub fn download_vanilla(
     client: &DownloadClient,
@@ -173,17 +235,27 @@ pub fn download_vanilla(
     version_id: &str,
     report: impl FnMut(&str, Option<(u64, u64)>) -> io::Result<()>,
 ) -> io::Result<()> {
-    download_vanilla_as(client, root, version_id, version_id, report)
+    download_vanilla_as(
+        client,
+        root,
+        version_id,
+        VersionTarget {
+            name: None,
+            owner: None,
+        },
+        report,
+    )
 }
 
 /// 将指定原版游戏安装到自定义实例目录名下，并在版本 JSON 中保留真实 `clientVersion`。
-pub fn download_vanilla_as(
+pub(crate) fn download_vanilla_as(
     client: &DownloadClient,
     root: &Path,
     version_id: &str,
-    instance_name: &str,
+    target: VersionTarget<'_>,
     mut report: impl FnMut(&str, Option<(u64, u64)>) -> io::Result<()>,
 ) -> io::Result<()> {
+    let instance_name = target.name.unwrap_or(version_id);
     if !safe_component(version_id) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -202,7 +274,7 @@ pub fn download_vanilla_as(
         .into_iter()
         .find(|version| version.id == version_id)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "版本清单中没有该版本。"))?;
-    install_version(client, root, &version, instance_name, report)
+    install_version(client, root, &version, instance_name, target.owner, report)
 }
 
 fn install_version(
@@ -210,6 +282,7 @@ fn install_version(
     root: &Path,
     version: &GameVersion,
     instance_name: &str,
+    owner: Option<&[u8]>,
     mut report: impl FnMut(&str, Option<(u64, u64)>) -> io::Result<()>,
 ) -> io::Result<()> {
     let version_id = &version.id;
@@ -307,17 +380,7 @@ fn install_version(
         |completed| report("downloading", Some((completed as u64, total))),
     )?;
     report("committing", Some((total, total)))?;
-    match fs::symlink_metadata(&destination) {
-        Ok(_) => {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "目标版本目录已存在。",
-            ));
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
-    }
-    fs::rename(staging.path(), &destination)
+    publish_version(staging.path(), &destination, owner)
 }
 
 pub(super) fn library_path(artifact: &Artifact, root: &Path) -> io::Result<PathBuf> {

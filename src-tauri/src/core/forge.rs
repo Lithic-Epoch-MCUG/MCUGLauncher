@@ -4,7 +4,10 @@ use std::{collections::HashMap, io, path::Path, time::Duration};
 
 use reqwest::blocking::Client;
 
-use super::loader_install::{self, Installer};
+use super::{
+    loader_install::{self, Installer},
+    vanilla_download::VersionTarget,
+};
 
 const MAVEN: &str = "https://maven.minecraftforge.net/net/minecraftforge/forge";
 
@@ -62,7 +65,7 @@ pub(crate) fn install(
     root: &Path,
     game: &str,
     version: &str,
-    instance_name: Option<&str>,
+    target: VersionTarget<'_>,
     java_paths: (&str, &Path),
     report: impl FnMut(&str, Option<(u64, u64)>) -> io::Result<()>,
 ) -> io::Result<()> {
@@ -73,7 +76,7 @@ pub(crate) fn install(
         ));
     }
     let id = profile_id(game, version);
-    let target_name = instance_name.unwrap_or(&id);
+    let target_name = target.name.unwrap_or(&id);
     let coordinate = format!("{game}-{version}");
     let url = format!("{MAVEN}/{coordinate}/forge-{coordinate}-installer.jar");
     let (configured_java, managed_java) = java_paths;
@@ -86,6 +89,7 @@ pub(crate) fn install(
         Installer {
             id: &id,
             target_name,
+            owner: target.owner,
             url: &url,
             flag: "--installClient",
             identifies: is_loader_library,

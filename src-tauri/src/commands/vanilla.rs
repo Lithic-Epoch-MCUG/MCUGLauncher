@@ -19,7 +19,9 @@ use crate::{
         game_sources::available_versions,
         meta_loader::MetaLoader,
         neoforge,
-        vanilla_download::{download_vanilla_as, safe_component},
+        vanilla_download::{
+            VersionTarget, download_vanilla_as, owns_published_version, safe_component,
+        },
         wiki_themes::load_or_refresh_themes,
     },
     local_instances,
@@ -328,7 +330,46 @@ pub(super) fn submit_install(
     }
     let destination = root.join("versions").join(&version_id);
     match fs::symlink_metadata(&destination) {
-        Ok(_) => return Err(download_error("CONFLICT", "目标版本目录已存在。")),
+        Ok(_) => {
+            if let Some(ticket) = recovery {
+                let owner = request
+                    .owner_identity(&ticket.id, &destination)
+                    .map_err(install_error)?;
+                if owns_published_version(&root, &version_id, &owner).map_err(install_error)? {
+                    let task_id = ticket.id.clone();
+                    let instance_id = format!("local:{}", destination.display());
+                    let mut data = backend.data.lock().unwrap();
+                    let changed = refresh_installed_versions(&backend, &mut data, &root)?;
+                    let mut response = vec![download_resource("tasks")];
+                    response.extend(changed.iter().map(|item| download_resource(&item.kind)));
+                    data.tasks.retain(|task| task.id != task_id);
+                    let now = download_timestamp();
+                    data.tasks.insert(
+                        0,
+                        TaskInfo {
+                            id: task_id.clone(),
+                            name: title,
+                            kind: kind.into(),
+                            instance_id: Some(instance_id.clone()),
+                            created_at: now.clone(),
+                            updated_at: now,
+                            ..Default::default()
+                        },
+                    );
+                    finish_install(&mut data, &task_id, instance_id, Ok(()), changed);
+                    ticket.finish(true, false);
+                    let tasks = data.tasks.clone();
+                    drop(data);
+                    super::emit(&app, super::EVENT_TASKS, tasks);
+                    return Ok(SavedInfo::changed(
+                        "已恢复安装完成的游戏版本。",
+                        response,
+                        vec![task_id],
+                    ));
+                }
+            }
+            return Err(download_error("CONFLICT", "目标版本目录已存在。"));
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(download_error("IO_ERROR", error)),
     }
@@ -553,12 +594,35 @@ impl VersionInstall {
         backend: &Backend,
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
     ) -> io::Result<()> {
+        self.run_with_owner(client, root, backend, None, report)
+    }
+
+    fn owner_identity(&self, task_id: &str, destination: &Path) -> io::Result<Vec<u8>> {
+        let profile = destination
+            .file_name()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        // The journal already binds the original game root. Do not put an
+        // absolute path (which may expose the account name) in exported instances.
+        serde_json::to_vec(&(task_id, profile, self)).map_err(io::Error::from)
+    }
+
+    fn run_with_owner(
+        &self,
+        client: &DownloadClient,
+        root: &Path,
+        backend: &Backend,
+        owner: Option<&[u8]>,
+        report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
+    ) -> io::Result<()> {
         match self {
             Self::Vanilla {
                 version,
                 instance_name,
             } => {
-                let target = instance_name.as_deref().unwrap_or(version);
+                let target = VersionTarget {
+                    name: instance_name.as_deref(),
+                    owner,
+                };
                 download_vanilla_as(client, root, version, target, report)
             }
             Self::Modded {
@@ -572,7 +636,10 @@ impl VersionInstall {
                     root,
                     minecraft_version,
                     loader_version,
-                    instance_name.as_deref(),
+                    VersionTarget {
+                        name: instance_name.as_deref(),
+                        owner,
+                    },
                     report,
                 ),
                 Loader::NeoForge | Loader::Forge => {
@@ -587,7 +654,10 @@ impl VersionInstall {
                         root,
                         minecraft_version,
                         loader_version,
-                        instance_name.as_deref(),
+                        VersionTarget {
+                            name: instance_name.as_deref(),
+                            owner,
+                        },
                         (&java, &managed),
                         report,
                     )
@@ -595,6 +665,41 @@ impl VersionInstall {
             },
         }
     }
+}
+
+fn refresh_installed_versions(
+    backend: &Backend,
+    data: &mut crate::runtime::Data,
+    root: &Path,
+) -> Result<Vec<TaskResourceKey>, ApiError> {
+    let mut changed = Vec::new();
+    if Path::new(data.state.config.root())
+        .canonicalize()
+        .ok()
+        .as_deref()
+        != Some(root)
+    {
+        return Ok(changed);
+    }
+    let catalog = local_instances::scan(root).map_err(install_error)?;
+    let mut config = data.state.config.clone();
+    config.retain_instance_selection(&catalog);
+    if config.selected_instance_id != data.state.config.selected_instance_id {
+        backend.write_config(data, config)?;
+    }
+    let previous_selection = data.state.selected_instance_id.clone();
+    data.replace_instance_catalog(catalog);
+    if previous_selection != data.state.selected_instance_id {
+        changed.push(TaskResourceKey {
+            kind: "overview".into(),
+            instance_id: None,
+        });
+    }
+    changed.push(TaskResourceKey {
+        kind: "instances".into(),
+        instance_id: None,
+    });
+    Ok(changed)
 }
 
 fn run_install(
@@ -606,48 +711,29 @@ fn run_install(
     ticket: Ticket,
 ) {
     let backend = app.state::<Backend>();
-    let result = minecraft_client().and_then(|client| {
-        request
-            .run(&client, &root, &backend, &|phase, progress| {
-                report_install(&backend, &task_id, phase, progress)
-            })
-            .map_err(install_error)
-    });
+    let destination = root.join("versions").join(request.profile());
+    let result = request
+        .owner_identity(&task_id, &destination)
+        .map_err(install_error)
+        .and_then(|owner| {
+            let client = minecraft_client()?;
+            request
+                .run_with_owner(
+                    &client,
+                    &root,
+                    &backend,
+                    Some(&owner),
+                    &|phase, progress| report_install(&backend, &task_id, phase, progress),
+                )
+                .map_err(install_error)
+        });
 
     let mut data = backend.data.lock().unwrap();
-    let mut changed = Vec::new();
-    if result.is_ok()
-        && Path::new(data.state.config.root())
-            .canonicalize()
-            .ok()
-            .as_ref()
-            == Some(&root)
-    {
-        match local_instances::scan(&root) {
-            Ok(catalog) => {
-                let mut config = data.state.config.clone();
-                config.retain_instance_selection(&catalog);
-                if config.selected_instance_id != data.state.config.selected_instance_id
-                    && let Err(error) = backend.write_config(&mut data, config)
-                {
-                    eprintln!("[mcugl] 无法清除已失效的实例选择：{}", error.message);
-                }
-                let previous_selection = data.state.selected_instance_id.clone();
-                data.replace_instance_catalog(catalog);
-                if previous_selection != data.state.selected_instance_id {
-                    changed.push(TaskResourceKey {
-                        kind: "overview".into(),
-                        instance_id: None,
-                    });
-                }
-                changed.push(TaskResourceKey {
-                    kind: "instances".into(),
-                    instance_id: None,
-                });
-            }
-            Err(error) => eprintln!("[mcugl] 安装后扫描实例失败：{error}"),
-        }
-    }
+    let (result, changed) =
+        match result.and_then(|()| refresh_installed_versions(&backend, &mut data, &root)) {
+            Ok(changed) => (Ok(()), changed),
+            Err(error) => (Err(error), Vec::new()),
+        };
     let success = result.is_ok();
     let cancelled = data
         .tasks
@@ -703,6 +789,51 @@ pub(super) fn finish_install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn published_version_needs_matching_request_and_task() {
+        use crate::core::vanilla_download::publish_version;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let versions = root.join("versions");
+        fs::create_dir(&versions).unwrap();
+        let profile = "MyVersion";
+        let destination = versions.join(profile);
+        let stage = versions.join(".staged");
+        fs::create_dir(&stage).unwrap();
+        fs::write(stage.join("MyVersion.json"), br#"{"id":"MyVersion"}"#).unwrap();
+        let request = VersionInstall::Vanilla {
+            version: "1.21.1".into(),
+            instance_name: Some(profile.into()),
+        };
+        let another = VersionInstall::Vanilla {
+            version: "1.21.2".into(),
+            instance_name: Some(profile.into()),
+        };
+        let owner = request
+            .owner_identity("install-version-42", &destination)
+            .unwrap();
+
+        fs::create_dir(&destination).unwrap();
+        assert!(!owns_published_version(&root, profile, &owner).unwrap());
+        assert!(publish_version(&stage, &destination, Some(&owner)).is_err());
+        fs::remove_dir(&destination).unwrap();
+        publish_version(&stage, &destination, Some(&owner)).unwrap();
+        assert!(!stage.exists());
+        assert!(owns_published_version(&root, profile, &owner).unwrap());
+        assert!(owns_published_version(&root, profile, &owner).unwrap());
+
+        let different_id = request
+            .owner_identity("install-version-43", &destination)
+            .unwrap();
+        assert!(!owns_published_version(&root, profile, &different_id).unwrap());
+        let different_request = another
+            .owner_identity("install-version-42", &destination)
+            .unwrap();
+        assert!(!owns_published_version(&root, profile, &different_request).unwrap());
+        fs::remove_file(destination.join("MyVersion.json")).unwrap();
+        assert!(!owns_published_version(&root, profile, &owner).unwrap());
+    }
 
     #[test]
     fn unknown_loader_does_not_return_sample_versions() {

@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::{
     loader_install::{self, Installer},
-    vanilla_download::safe_component,
+    vanilla_download::{VersionTarget, safe_component},
 };
 
 const ORIGIN: &str = "https://maven.neoforged.net";
@@ -95,7 +95,7 @@ pub(crate) fn install(
     root: &Path,
     minecraft: &str,
     loader_version: &str,
-    instance_name: Option<&str>,
+    target: VersionTarget<'_>,
     java_paths: (&str, &Path),
     report: impl FnMut(&str, Option<(u64, u64)>) -> io::Result<()>,
 ) -> io::Result<()> {
@@ -107,7 +107,7 @@ pub(crate) fn install(
     }
 
     let id = profile_id(loader_version);
-    let target_name = instance_name.unwrap_or(&id);
+    let target_name = target.name.unwrap_or(&id);
     let url =
         format!("{ORIGIN}/releases/net/neoforged/neoforge/{loader_version}/{id}-installer.jar");
     let (configured_java, managed_java) = java_paths;
@@ -120,6 +120,7 @@ pub(crate) fn install(
         Installer {
             id: &id,
             target_name,
+            owner: target.owner,
             url: &url,
             flag: "--install-client",
             identifies: is_loader_library,
