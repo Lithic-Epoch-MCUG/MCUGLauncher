@@ -162,7 +162,7 @@ impl Transfer<'_> {
             }
             _ => {}
         }
-        let response = response.error_for_status().map_err(io::Error::other)?;
+        let response = super::control::check(self.url, response)?;
         let expected = format!("bytes {start}-{end}/{}", self.size);
         if response.status() != StatusCode::PARTIAL_CONTENT
             || response
@@ -204,7 +204,7 @@ impl Transfer<'_> {
         let missing: Vec<_> = (0..count).filter(|&i| !self.ready(i)).collect();
         // 以首个缺失分段探测 Range。服务器直接返回 200 时复用整个响应。
         if let Some((&first, remaining)) = missing.split_first() {
-            let probe = retry(|| match self.fetch(first)? {
+            let probe = retry(self.url, || match self.fetch(first)? {
                 Part::Whole(response) => {
                     store_response(response, directory, integrity).map(Part::Whole)
                 }
@@ -225,7 +225,7 @@ impl Transfer<'_> {
             let next = AtomicUsize::new(0);
             let worker = || -> io::Result<bool> {
                 while let Some(&i) = remaining.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let result = retry(|| self.fetch(i));
+                    let result = retry(self.url, || self.fetch(i));
                     if !matches!(result, Ok(Part::Ready)) {
                         next.store(remaining.len(), Ordering::Relaxed);
                         return result.map(|_| false);

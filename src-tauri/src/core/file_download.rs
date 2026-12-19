@@ -101,21 +101,34 @@ pub fn stage_file(
             return Ok(file);
         }
 
-        retry(|| download_once(client, url, directory, integrity))
+        retry(url, || download_once(client, url, directory, integrity))
     })
 }
 
-fn retry<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+fn retry<T>(url: &str, mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut delays = [250, 1000].into_iter();
     loop {
-        match control::request(&mut operation) {
-            Err(error) if download_can_retry(&error) => {
-                let Some(delay) = delays.next() else {
-                    return Err(error);
-                };
-                thread::sleep(Duration::from_millis(delay));
+        let error = match control::request(url, &mut operation) {
+            Ok(value) => return Ok(value),
+            Err(e) => e,
+        };
+        let cooldown = control::remaining(url);
+        if !(download_can_retry(&error)
+            || (error.kind() == io::ErrorKind::WouldBlock && cooldown.is_some()))
+        {
+            return Err(error);
+        }
+        let Some(delay) = delays.next() else {
+            return Err(error);
+        };
+        // 有镜像时交给外层切源。单源仅等待短冷却，避免任务线程长期不可取消。
+        if let Some(wait) = cooldown {
+            if mirrors::alternate(url).is_some() || wait > Duration::from_secs(10) {
+                return Err(error);
             }
-            result => return result,
+            thread::sleep(wait);
+        } else {
+            thread::sleep(Duration::from_millis(delay));
         }
     }
 }
@@ -149,11 +162,8 @@ fn download_once(
     directory: &Path,
     integrity: &FileIntegrity<'_>,
 ) -> io::Result<NamedTempFile> {
-    let response = client
-        .get(url)
-        .send()
-        .and_then(reqwest::blocking::Response::error_for_status)
-        .map_err(io::Error::other)?;
+    let response = client.get(url).send().map_err(io::Error::other)?;
+    let response = control::check(url, response)?;
     store_response(response, directory, integrity)
 }
 
