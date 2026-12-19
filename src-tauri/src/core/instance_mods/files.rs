@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 use crate::core::{
     file_download::{DownloadClient, FileIntegrity, stage_file},
     mod_sources::ContentKind,
-    paths::{check_available, existing_child, rename_noclobber, validate_filename},
+    paths::{check_available, existing_child, rename_noclobber, same_filename, validate_filename},
 };
 
 use super::{
@@ -26,6 +26,64 @@ pub(crate) fn content_destination(
     name: &OsStr,
     kind: ContentKind,
 ) -> io::Result<PathBuf> {
+    validate_install_name(name, kind)?;
+    check_available(&content_dir(root, kind, true)?, name)
+}
+
+/// Allow adoption only for a saved target in the current canonical content directory.
+/// Enumerating the actual spelling avoids treating a case-only alias as the saved file.
+pub(crate) fn recovery_destination(
+    root: &Path,
+    name: &OsStr,
+    kind: ContentKind,
+    saved: &Path,
+) -> io::Result<(PathBuf, bool)> {
+    validate_install_name(name, kind)?;
+    let changed = || io::Error::new(io::ErrorKind::AlreadyExists, "资源目标路径已变更。");
+    let directory = match content_dir(root, kind, false) {
+        Ok(directory) => directory,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let folder = kind.folder().expect("validated install kind");
+            if saved.as_os_str() != root.join(folder).join(name).as_os_str() {
+                return Err(changed());
+            }
+            content_dir(root, kind, true)?
+        }
+        Err(error) => return Err(error),
+    };
+    let target = directory.join(name);
+    if target.as_os_str() != saved.as_os_str() {
+        return Err(changed());
+    }
+
+    match check_available(&directory, name) {
+        Ok(_) => return Ok((target, false)),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+
+    let mut exact = false;
+    for entry in fs::read_dir(&directory)? {
+        let entry = entry?;
+        let actual = entry.file_name();
+        if same_filename(&actual, name) {
+            if actual.as_os_str() != name || !entry.file_type()?.is_file() {
+                return Err(changed());
+            }
+            exact = true;
+        }
+    }
+    if !exact {
+        return Err(changed());
+    }
+    let existing = existing_child(&directory, name)?;
+    if existing.as_os_str() != target.as_os_str() || !fs::metadata(&existing)?.is_file() {
+        return Err(changed());
+    }
+    Ok((existing, true))
+}
+
+fn validate_install_name(name: &OsStr, kind: ContentKind) -> io::Result<()> {
     validate_filename(name)?;
     let valid = match kind {
         ContentKind::Mod => enabled(name) == Some(true),
@@ -40,7 +98,7 @@ pub(crate) fn content_destination(
             "文件类型或目标分类不支持实例安装。",
         ));
     }
-    check_available(&content_dir(root, kind, true)?, name)
+    Ok(())
 }
 
 pub(crate) fn stage_install(

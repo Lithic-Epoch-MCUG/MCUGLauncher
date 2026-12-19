@@ -125,26 +125,38 @@ pub(super) fn submit_content(
     let mut store = backend.mod_downloads.lock().unwrap();
     let (task_kind, label) = version.kind.task();
     let mut data = backend.data.lock().unwrap();
-    let (destination, instance, target_label) = if let Some(folder) = local_folder {
-        (folder.join(&version.file.filename), None, None)
-    } else {
-        let raw_id = raw_id.expect("instance mode has a validated ID");
-        if version.kind.folder().is_none() {
-            return Err(ApiError::validation(
-                format!("{label}仅支持本地下载。"),
-                "mode",
-                "请选择下载目录。",
-            ));
-        }
-        check_instance(&data, raw_id, &version)?;
-        let (instance_dir, label) = resolve_instance(&data, raw_id)?;
-        let root = mod_files::game_dir(&instance_dir)
-            .map_err(|failure| instance_mods::file_error("instanceId", failure))?;
-        let destination =
-            mod_files::content_destination(&root, OsStr::new(&version.file.filename), version.kind)
-                .map_err(|failure| instance_mods::file_error("filename", failure))?;
-        (destination, Some((raw_id.to_string(), root)), Some(label))
-    };
+    let (destination, instance, target_label, recover_existing) =
+        if let Some(folder) = local_folder {
+            (folder.join(&version.file.filename), None, None, false)
+        } else {
+            let raw_id = raw_id.expect("instance mode has a validated ID");
+            if version.kind.folder().is_none() {
+                return Err(ApiError::validation(
+                    format!("{label}仅支持本地下载。"),
+                    "mode",
+                    "请选择下载目录。",
+                ));
+            }
+            check_instance(&data, raw_id, &version)?;
+            let (instance_dir, label) = resolve_instance(&data, raw_id)?;
+            let root = mod_files::game_dir(&instance_dir)
+                .map_err(|failure| instance_mods::file_error("instanceId", failure))?;
+            let name = OsStr::new(&version.file.filename);
+            let (destination, recover_existing) = match &recovery {
+                Some(ticket) => {
+                    mod_files::recovery_destination(&root, name, version.kind, &ticket.target)
+                }
+                None => mod_files::content_destination(&root, name, version.kind)
+                    .map(|path| (path, false)),
+            }
+            .map_err(|failure| instance_mods::file_error("filename", failure))?;
+            (
+                destination,
+                Some((raw_id.to_string(), root)),
+                Some(label),
+                recover_existing,
+            )
+        };
     if let Some((_, task_id)) = store.active.iter().find(|(active, _)| {
         *active == &destination
             || (instance.is_some()
@@ -213,6 +225,7 @@ pub(super) fn submit_content(
                 &worker_destination,
                 &version,
                 instance.as_ref(),
+                recover_existing,
                 ticket,
             );
         })
@@ -309,6 +322,7 @@ fn run(
     destination: &Path,
     version: &ModVersion,
     instance: Option<&(String, PathBuf)>,
+    recover_existing: bool,
     ticket: Ticket,
 ) {
     let backend = app.state::<Backend>();
@@ -318,16 +332,14 @@ fn run(
         destination,
         version,
         instance.map(|(_, root)| root.as_path()),
-    );
-    if result.is_ok()
-        && let Some((id, _)) = instance
-        && let Err(e) = records::save(backend.config_dir(), id, destination, version)
-    {
-        backend.data.lock().unwrap().log(&format!(
-            "{}已安装，但写入安装记录失败：{e}",
-            version.kind.task().1
-        ));
-    }
+        recover_existing,
+    )
+    .and_then(|()| {
+        if let Some((id, _)) = instance {
+            save_install_record(backend.config_dir(), id, destination, version)?;
+        }
+        Ok(())
+    });
     let mut store = backend.mod_downloads.lock().unwrap();
     let mut data = backend.data.lock().unwrap();
     store.active.remove(destination);
@@ -385,12 +397,27 @@ fn run(
     super::emit(app, super::EVENT_TASKS, tasks);
 }
 
+fn save_install_record(
+    config: &Path,
+    id: &str,
+    destination: &Path,
+    version: &ModVersion,
+) -> Result<(), ApiError> {
+    records::save(config, id, destination, version).map_err(|failure| {
+        error(
+            "IO_ERROR",
+            format!("资源文件已就位，但写入安装记录失败：{failure}"),
+        )
+    })
+}
+
 fn stage_and_publish(
     backend: &Backend,
     task_id: &str,
     destination: &Path,
     version: &ModVersion,
     instance_root: Option<&Path>,
+    recover_existing: bool,
 ) -> Result<(), ApiError> {
     phase(backend, task_id, "downloading")?;
     let file = &version.file;
@@ -402,6 +429,35 @@ fn stage_and_publish(
         archive::validate(path, version.kind)
             .map_err(|failure| error("INVALID_ARCHIVE", format!("压缩包结构校验失败：{failure}")))
     };
+    if recover_existing && let Some(root) = instance_root {
+        phase(backend, task_id, "verifying")?;
+        let (existing, present) = mod_files::recovery_destination(
+            root,
+            OsStr::new(&file.filename),
+            version.kind,
+            destination,
+        )
+        .map_err(|failure| instance_mods::file_error("filename", failure))?;
+        if present {
+            verify_file(&existing, &integrity).map_err(|failure| {
+                if failure.kind() == io::ErrorKind::InvalidData {
+                    error("CONFLICT", "已存在的实例资源与待恢复文件不一致。")
+                } else {
+                    io_error(failure)
+                }
+            })?;
+            validate(&existing)?;
+            phase(backend, task_id, "committing")?;
+            if version.kind == ContentKind::Mod {
+                backend
+                    .data
+                    .lock()
+                    .unwrap()
+                    .touch(StateResource::InstanceMods);
+            }
+            return Ok(());
+        }
+    }
     if instance_root.is_none() {
         match fs::symlink_metadata(destination) {
             Ok(metadata) if metadata.is_file() && verify_file(destination, &integrity).is_ok() => {
@@ -516,6 +572,103 @@ mod tests {
     }
 
     #[test]
+    fn recovery_validates_existing_instance_file_and_retries_only_recording() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path().join("game");
+        let instance_dir = game.join("versions/test");
+        fs::create_dir_all(&instance_dir).unwrap();
+        let backend = Backend::open(temp.path().join("config"), || Ok(game.clone())).unwrap();
+        backend.data.lock().unwrap().tasks.push(TaskInfo {
+            id: "task".into(),
+            status: "queued".into(),
+            ..Default::default()
+        });
+        let root = mod_files::game_dir(&instance_dir).unwrap();
+        let name = OsStr::new("mod.jar");
+        let destination = mod_files::content_destination(&root, name, ContentKind::Mod).unwrap();
+        let jar = sample_jar();
+        let mut version = sample_version();
+        version.file.filename = "mod.jar".into();
+        version.file.url = "http://127.0.0.1:0/no-network".parse().unwrap();
+        version.file.size = jar.len() as u64;
+        version.file.sha1 = format!("{:x}", Sha1::digest(&jar));
+
+        fs::write(&destination, &jar).unwrap();
+        assert_eq!(
+            mod_files::content_destination(&root, name, ContentKind::Mod)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(
+            mod_files::recovery_destination(&root, name, ContentKind::Mod, &destination).unwrap(),
+            (destination.clone(), true)
+        );
+        let recover =
+            || stage_and_publish(&backend, "task", &destination, &version, Some(&root), true);
+        let record_dir = backend.config_dir().join("content-installs");
+        fs::write(&record_dir, b"blocked").unwrap();
+        recover().unwrap();
+        let record_error =
+            save_install_record(backend.config_dir(), "instance", &destination, &version)
+                .unwrap_err();
+        assert_eq!(record_error.code, "IO_ERROR");
+        assert!(record_error.retryable);
+        fs::remove_file(&record_dir).unwrap();
+        recover().unwrap();
+        save_install_record(backend.config_dir(), "instance", &destination, &version).unwrap();
+        assert_eq!(fs::read_dir(&record_dir).unwrap().count(), 1);
+        assert_eq!(fs::read(&destination).unwrap(), jar);
+        let mut different = jar.clone();
+        different[0] ^= 1;
+        fs::write(&destination, &different).unwrap();
+        assert_eq!(recover().unwrap_err().code, "CONFLICT");
+        assert_eq!(fs::read(&destination).unwrap(), different);
+
+        // Correct size/digest alone cannot authorize an invalid archive.
+        let mut malformed = version.clone();
+        let invalid_archive = b"not an archive";
+        fs::write(&destination, invalid_archive).unwrap();
+        malformed.file.size = invalid_archive.len() as u64;
+        malformed.file.sha1 = format!("{:x}", Sha1::digest(invalid_archive));
+        let failure = stage_and_publish(
+            &backend,
+            "task",
+            &destination,
+            &malformed,
+            Some(&root),
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(failure.code, "INVALID_ARCHIVE");
+    }
+
+    #[test]
+    fn recovery_rejects_foreign_target_and_case_alias() {
+        let temp = tempfile::tempdir().unwrap();
+        let instance_dir = temp.path().join("versions/test");
+        fs::create_dir_all(&instance_dir).unwrap();
+        let root = mod_files::game_dir(&instance_dir).unwrap();
+        let name = OsStr::new("mod.jar");
+        let target = mod_files::content_destination(&root, name, ContentKind::Mod).unwrap();
+        let foreign = temp.path().join("mod.jar");
+        assert_eq!(
+            mod_files::recovery_destination(&root, name, ContentKind::Mod, &foreign)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::AlreadyExists,
+        );
+        let alias = target.with_file_name("MOD.jar");
+        fs::write(&alias, sample_jar()).unwrap();
+        let resolved = mod_files::recovery_destination(&root, name, ContentKind::Mod, &target);
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        assert_eq!(resolved.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        assert_eq!(resolved.unwrap(), (target, false));
+        assert!(alias.is_file());
+    }
+
+    #[test]
     fn matching_digest_does_not_bypass_structure_checks() {
         let dir = tempfile::tempdir().unwrap();
         let backend =
@@ -530,7 +683,8 @@ mod tests {
         version.file.sha1 = format!("{:x}", Sha1::digest(b"abc"));
         let path = dir.path().join("pack.zip");
         fs::write(&path, b"abc").unwrap();
-        let failure = stage_and_publish(&backend, "task", &path, &version, None).unwrap_err();
+        let failure =
+            stage_and_publish(&backend, "task", &path, &version, None, false).unwrap_err();
         assert_eq!(failure.code, "INVALID_ARCHIVE");
         assert_eq!(fs::read(path).unwrap(), b"abc");
         assert!(!backend.config_dir().join("content-installs").exists());
@@ -704,12 +858,12 @@ mod tests {
         let destination = directory.path().join("mod.jar");
         fs::write(&destination, b"old").unwrap();
         let failure =
-            stage_and_publish(&backend, "task", &destination, &version, None).unwrap_err();
+            stage_and_publish(&backend, "task", &destination, &version, None, false).unwrap_err();
         assert_eq!(failure.code, "CONFLICT");
         assert_eq!(fs::read(&destination).unwrap(), b"old");
 
         fs::remove_file(&destination).unwrap();
-        stage_and_publish(&backend, "task", &destination, &version, None).unwrap();
+        stage_and_publish(&backend, "task", &destination, &version, None, false).unwrap();
         assert_eq!(fs::read(&destination).unwrap(), jar);
         server.join().unwrap();
     }
@@ -772,7 +926,8 @@ mod tests {
             loaders: vec!["fabric".into()],
             version_type: "release".into(),
         };
-        let install = || stage_and_publish(&backend, "task", &destination, &version, Some(&root));
+        let install =
+            || stage_and_publish(&backend, "task", &destination, &version, Some(&root), false);
         assert_eq!(install().unwrap_err().code, "INTEGRITY_ERROR");
         assert_eq!(
             fs::read_dir(destination.parent().unwrap()).unwrap().count(),
