@@ -2,7 +2,7 @@
 use super::*;
 use crate::core::{
     game_launch::{LaunchLog, LaunchOptions, offline_profile, prepare_launch},
-    java_runtime::detect_java,
+    java_runtime::JavaCache,
 };
 use std::{
     env,
@@ -79,12 +79,10 @@ fn launch(
 }
 
 #[test]
-#[ignore = "需要 MCUGL_TEST_GAME_ROOT、MCUGL_TEST_JAVA、图形环境及网络，会启动游戏"]
+#[ignore = "需要 MCUGL_TEST_GAME_ROOT、图形环境及网络，会启动游戏"]
 fn live_launch_repair() -> io::Result<()> {
     let source = PathBuf::from(env::var_os("MCUGL_TEST_GAME_ROOT").expect("指定游戏根目录"));
-    let java = detect_java(&PathBuf::from(
-        env::var_os("MCUGL_TEST_JAVA").expect("指定 Java 21"),
-    ))?;
+    let configured = env::var("MCUGL_TEST_JAVA").unwrap_or_else(|_| "auto".into());
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
     let copy = |relative: &Path| -> io::Result<()> {
@@ -102,6 +100,14 @@ fn live_launch_repair() -> io::Result<()> {
         copy(Path::new(path))?;
     }
     let version = VersionProfile::resolve(&root.join("versions"), "1.21.8")?;
+    let java = JavaCache::default().select(
+        root,
+        &configured,
+        version.required_java(),
+        &root.join("java-runtimes"),
+        &[],
+    )?;
+    eprintln!("使用 Java {} ({})", java.major, java.arch);
     visit_libraries(&version, root, &java, |path, _, _| {
         copy(path.strip_prefix(root).unwrap())
     })?;

@@ -164,7 +164,7 @@ pub(super) async fn copy_response(
     ResponseReader::new(response).copy_to(output, limit).await
 }
 
-pub(super) fn wait() -> io::Result<()> {
+pub(crate) fn wait() -> io::Result<()> {
     loop {
         match check() {
             Err(e) if paused(&e) => thread::sleep(Duration::from_millis(80)),
