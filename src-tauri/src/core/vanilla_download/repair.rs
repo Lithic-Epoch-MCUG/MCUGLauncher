@@ -1,17 +1,24 @@
 //! 启动前按本地版本清单校验游戏文件。完整时不需要访问网络。
+mod cache;
 use super::{Artifact, Assets, add_assets, invalid, read_json, safe_component, transfer_files};
 use crate::core::{
-    file_download::{DownloadClient, FileIntegrity, stage_file, task, verify_file},
+    file_download::{DownloadClient, FileIntegrity, stage_file, task},
     game_launch::visit_libraries,
     java_runtime::JavaRuntime,
     launch_profile::VersionProfile,
     paths::{is_link, validate_filename},
 };
+use cache::VerifiedFiles;
 use std::{collections::BTreeMap, fs, io, path::Path};
 
-pub(crate) fn prepare(root: &Path, version: &VersionProfile, java: &JavaRuntime) -> io::Result<()> {
+pub(crate) fn prepare(
+    root: &Path,
+    version: &VersionProfile,
+    java: &JavaRuntime,
+    config: &Path,
+) -> io::Result<()> {
     let client = std::sync::OnceLock::new();
-    repair(root, version, java, &|url, dir, integrity| {
+    repair(root, version, java, config, &|url, dir, integrity| {
         let client = client
             .get_or_init(DownloadClient::minecraft)
             .as_ref()
@@ -27,8 +34,10 @@ fn repair(
     root: &Path,
     version: &VersionProfile,
     java: &JavaRuntime,
+    config: &Path,
     stage: &Stage<'_>,
 ) -> io::Result<()> {
+    let verified = VerifiedFiles::load(config);
     let mut files = BTreeMap::new();
     {
         let id = version.asset_id();
@@ -37,7 +46,7 @@ fn repair(
         }
         let path = root.join("assets/indexes").join(format!("{id}.json"));
         if let Some(index) = &version.asset_index {
-            ensure(root, &path, &index.artifact, stage)?;
+            ensure(root, &path, &index.artifact, &verified, stage)?;
         }
         let assets: Assets = read_json(&path).map_err(|e| {
             io::Error::new(
@@ -60,18 +69,28 @@ fn repair(
         }
         Ok(())
     })?;
-    let files: Vec<_> = files.into_iter().collect();
+    let mut files: Vec<_> = files.into_iter().collect();
+    // 先处理大文件，减少末尾只剩单个大文件的等待。
+    files.sort_unstable_by_key(|(_, item)| std::cmp::Reverse(item.size));
     transfer_files(
         files.len(),
         |i| {
             let (path, artifact) = &files[i];
-            ensure(root, path, artifact, stage)
+            ensure(root, path, artifact, &verified, stage)
         },
         |_| task::check(),
-    )
+    )?;
+    verified.save(config);
+    Ok(())
 }
 
-fn ensure(root: &Path, path: &Path, artifact: &Artifact, stage: &Stage<'_>) -> io::Result<()> {
+fn ensure(
+    root: &Path,
+    path: &Path,
+    artifact: &Artifact,
+    verified: &VerifiedFiles,
+    stage: &Stage<'_>,
+) -> io::Result<()> {
     task::check()?;
     // 旧版和第三方加载器可能没有摘要，保留启动流程原有的存在性检查。
     if artifact.sha1.is_empty() {
@@ -81,7 +100,7 @@ fn ensure(root: &Path, path: &Path, artifact: &Artifact, stage: &Stage<'_>) -> i
         sha1: &artifact.sha1,
         size: artifact.size,
     };
-    match verify_file(path, &integrity) {
+    match verified.verify(path, &integrity) {
         Ok(()) => return Ok(()),
         Err(e)
             if matches!(
@@ -156,6 +175,7 @@ fn check_destination(root: &Path, path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::file_download::verify_file;
     use serde_json::json;
     use sha1::{Digest, Sha1};
     use std::{
@@ -203,7 +223,7 @@ mod tests {
         let jar = root.join("versions/base/base.jar");
         fs::write(&jar, b"bad").unwrap();
         let calls = AtomicUsize::new(0);
-        repair(root, &version, &java(), &|url, dir, integrity| {
+        repair(root, &version, &java(), root, &|url, dir, integrity| {
             calls.fetch_add(1, Ordering::Relaxed);
             fs::create_dir_all(dir)?;
             let mut file = tempfile::NamedTempFile::new_in(dir)?;
@@ -226,7 +246,7 @@ mod tests {
             fs::read(root.join(format!("assets/objects/a9/{HASH}"))).unwrap(),
             b"abc"
         );
-        repair(root, &version, &java(), &|_, _, _| {
+        repair(root, &version, &java(), root, &|_, _, _| {
             panic!("完整实例不应联网")
         })
         .unwrap();
@@ -240,13 +260,26 @@ mod tests {
         let jar = root.join("versions/base/base.jar");
         fs::write(&jar, b"bad").unwrap();
         let mut artifact = version.client.unwrap();
-        let error = ensure(root, &jar, &artifact, &|_, _, _| {
-            Err(io::ErrorKind::TimedOut.into())
-        })
+        let error = ensure(
+            root,
+            &jar,
+            &artifact,
+            &VerifiedFiles::default(),
+            &|_, _, _| Err(io::ErrorKind::TimedOut.into()),
+        )
         .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         artifact.url = "https://libraries.minecraft.net.example.org/test.jar".into();
-        assert!(ensure(root, &jar, &artifact, &|_, _, _| panic!()).is_err());
+        assert!(
+            ensure(
+                root,
+                &jar,
+                &artifact,
+                &VerifiedFiles::default(),
+                &|_, _, _| panic!()
+            )
+            .is_err()
+        );
         assert_eq!(fs::read(jar).unwrap(), b"bad");
     }
 
@@ -271,7 +304,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let (version, _) = profile(dir.path());
             task::bind(|| task::State::Cancelled);
-            let error = prepare(dir.path(), &version, &java()).unwrap_err();
+            let error = prepare(dir.path(), &version, &java(), dir.path()).unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::Interrupted);
         })
         .join()
@@ -301,7 +334,7 @@ mod tests {
             sha1: hash,
             size: Some(size),
         };
-        prepare(root, &version, &java()).unwrap();
+        prepare(root, &version, &java(), root).unwrap();
         verify_file(&jar, &integrity).unwrap();
         fs::OpenOptions::new()
             .write(true)
@@ -310,9 +343,9 @@ mod tests {
             .write_all(b"bad")
             .unwrap();
         assert!(verify_file(&jar, &integrity).is_err());
-        prepare(root, &version, &java()).unwrap();
+        prepare(root, &version, &java(), root).unwrap();
         verify_file(&jar, &integrity).unwrap();
-        repair(root, &version, &java(), &|_, _, _| panic!("重复下载")).unwrap();
+        repair(root, &version, &java(), root, &|_, _, _| panic!("重复下载")).unwrap();
     }
 }
 

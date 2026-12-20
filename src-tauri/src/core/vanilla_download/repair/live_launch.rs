@@ -19,7 +19,7 @@ fn launch(
     phase: &str,
 ) -> io::Result<()> {
     let start = Instant::now();
-    prepare(root, version, java)?;
+    prepare(root, version, java, root)?;
     eprintln!("{phase}: 文件准备 {:?}", start.elapsed());
     let player = offline_profile("RepairTest")?;
     let prepared = prepare_launch(
@@ -116,17 +116,26 @@ fn live_launch_repair() -> io::Result<()> {
     for path in objects.keys() {
         copy(path.strip_prefix(root).unwrap())?;
     }
+    for i in 1..=3 {
+        let start = Instant::now();
+        repair(root, &version, &java, root, &|_, _, _| {
+            panic!("完整实例不应下载")
+        })?;
+        eprintln!("校验 {i}: {:?}", start.elapsed());
+    }
     launch(root, &version, &java, "baseline")?;
     fs::remove_file(root.join("assets/indexes/26.json"))?;
     fs::remove_file(&object)?;
     fs::remove_file(root.join("libraries/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar"))?;
     let jar = root.join("versions/1.21.8/1.21.8.jar");
-    fs::OpenOptions::new()
-        .write(true)
-        .open(&jar)?
-        .write_all(b"bad")?;
+    // 大小和修改时间都不变时，仍需识别已改写的客户端。
+    let original = fs::metadata(&jar)?.modified()?;
+    let mut file = fs::OpenOptions::new().write(true).open(&jar)?;
+    file.write_all(b"bad")?;
+    file.set_modified(original)?;
+    drop(file);
     launch(root, &version, &java, "repaired")?;
-    repair(root, &version, &java, &|_, _, _| {
+    repair(root, &version, &java, root, &|_, _, _| {
         panic!("文件完整后不应再次下载")
     })?;
     Ok(())
