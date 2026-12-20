@@ -203,7 +203,12 @@ fn run_installer(
     let mut command = Command::new(java);
     command
         .current_dir(launcher)
-        .args(["-Djava.awt.headless=true", "-jar"])
+        // 与启动器下载器一致，让官方安装器遵循系统代理设置。
+        .args([
+            "-Djava.awt.headless=true",
+            "-Djava.net.useSystemProxies=true",
+            "-jar",
+        ])
         .arg(installer)
         .arg(flag)
         .arg(launcher)
@@ -224,7 +229,8 @@ fn run_installer(
                 if status.success() {
                     return Ok(());
                 }
-                let log = fs::read_to_string(&log_path).unwrap_or_default();
+                let bytes = fs::read(&log_path).unwrap_or_default();
+                let log = String::from_utf8_lossy(&bytes);
                 let tail = log.lines().rev().take(6).collect::<Vec<_>>();
                 let tail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
                 return Err(io::Error::other(format!(
