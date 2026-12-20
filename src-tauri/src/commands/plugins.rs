@@ -11,7 +11,7 @@ use tauri::State;
 use crate::{
     frontends::{self, PackageError},
     model::{ApiError, ResourceKeyInfo, SavedInfo},
-    plugins::{self, InstalledPlugin, PluginContributions},
+    plugins::{self, ActivePluginContributions, InstalledPlugin, PluginContributions},
     state::Backend,
 };
 
@@ -262,4 +262,17 @@ pub fn remove_plugin(
         ));
     }
     Ok(SavedInfo::changed("插件已移除。", Vec::new(), Vec::new()))
+}
+
+#[tauri::command]
+pub fn get_active_plugin_contributions(
+    backend: State<'_, Backend>,
+) -> Result<ActivePluginContributions, ApiError> {
+    let enabled = backend
+        .data
+        .lock()
+        .map(|data| data.state.config.enabled_plugins.clone())
+        .unwrap_or_default();
+    plugins::load_active_contributions(backend.config_dir(), &enabled)
+        .map_err(|message| api_error("IO_ERROR", message, true))
 }

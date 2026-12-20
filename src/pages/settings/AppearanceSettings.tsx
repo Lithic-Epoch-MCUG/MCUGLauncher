@@ -100,14 +100,14 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
               >
                 {packs.map((pack) => (
                   <option key={pack.code} value={pack.code}>
-                    {labelOf(pack)}
+                    {labelOf(pack)}{pack.source === "plugin" ? `（插件：${pack.pluginName ?? ""}）` : ""}
                   </option>
                 ))}
               </AppSelect>
               <button type="button" className="btn ghost" onClick={() => languageInput.current?.click()}>
                 {t("settings.languageImport")}
               </button>
-              {builtinCodes.includes(locale) ? null : (
+              {builtinCodes.includes(locale) || packs.find((pack) => pack.code === locale)?.source === "plugin" ? null : (
                 <button
                   type="button"
                   className="btn ghost"

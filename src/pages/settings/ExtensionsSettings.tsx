@@ -18,6 +18,7 @@ import SettingRow from "./SettingRow";
 import SettingsCard from "./SettingsCard";
 import { useSettingsData } from "./SettingsData";
 import { useSettingsStatus } from "./useSettingsStatus";
+import { usePluginContributions } from "../../state/pluginContributions";
 
 interface ExtensionsSettingsProps {
   active: boolean;
@@ -83,6 +84,7 @@ function contributionLabels(item: PluginSummary): string[] {
 export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) {
   const { say } = useSettingsStatus();
   const { resourceVersions, refreshSettingsResources } = useSettingsData();
+  const { refreshPluginContributions } = usePluginContributions();
   const [official, setOfficial] = useState<OfficialFrontendManifest>(DEFAULT_OFFICIAL_MANIFEST);
   const [plugins, setPlugins] = useState<PluginSummary[] | null>(null);
   const [icons, setIcons] = useState<Record<string, string | null>>({});
@@ -184,6 +186,7 @@ export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) 
       const result = await setPluginEnabled(item.identifier, !item.enabled, revision);
       await refreshSettingsResources(result.changed);
       await refreshPlugins();
+      await refreshPluginContributions();
       say("extensions:frontends", result.message);
     } catch (error) {
       say("extensions:frontends", error instanceof Error ? error.message : "更新插件状态失败。");
@@ -212,6 +215,7 @@ export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) 
       const result = await removePlugin(item.identifier, item.version, revision);
       await refreshSettingsResources(result.changed);
       await refreshPlugins();
+      await refreshPluginContributions();
       say("extensions:frontends", result.message);
     } catch (error) {
       say("extensions:frontends", error instanceof Error ? error.message : "卸载插件失败。");

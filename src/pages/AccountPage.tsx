@@ -23,6 +23,7 @@ import SvgIcon from "../components/SvgIcon";
 import type { NavItem } from "../components/SectionNav";
 import { useToast } from "../shell/toast";
 import { useLauncher } from "../state/launcher";
+import { usePluginContributions } from "../state/pluginContributions";
 import type { AccountInfo, AvatarInfo, LoginSessionInfo } from "../types/launcher";
 import { resolveAccountUuid } from "../utils/playerUuid";
 import {
@@ -87,6 +88,7 @@ interface AccountPageProps {
 /** 账户页：左侧按来源筛选，右侧以网格/列表管理本机保存的账号。 */
 export default function AccountPage({ pendingExternalSource, onExternalSourceConsumed }: AccountPageProps) {
   const { overview, accounts: accountList, avatar, refreshState, refreshAvatar } = useLauncher();
+  const { loginSources: pluginLoginSources } = usePluginContributions();
   const { notify } = useToast();
   const [source, setSource] = useState<AccountSource>("all");
   const [view, setView] = useState<AccountView>("grid");
@@ -103,25 +105,41 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   const [sourceLibrary, setSourceLibrary] = useState<LoginSourceLibrary>({ status: "loading" });
   const [sourceLoadVersion, setSourceLoadVersion] = useState(0);
   const [manageSourcesOpen, setManageSourcesOpen] = useState(false);
-  const loginSources: (LoginSource & { isPreset: boolean })[] = sourceLibrary.status === "ready"
-    ? [
-      ...sourceLibrary.sources.map((item) => ({ ...item, isPreset: false })),
-      ...LOGIN_SOURCES
+  const loginSources: (LoginSource & { sourceKind: "saved" | "preset" | "plugin" })[] = sourceLibrary.status === "ready"
+    ? (() => {
+      const saved = sourceLibrary.sources.map((item) => ({ ...item, sourceKind: "saved" as const }));
+      const seen = new Set(saved.map((item) => `${item.authType}:${yggdrasilApiUrlKey(item.apiUrl) ?? item.apiUrl}`));
+      const fromPlugins = pluginLoginSources
+        .map((item) => ({
+          id: item.id,
+          name: item.name,
+          apiUrl: item.apiUrl,
+          authType: (item.authType === "oauth" ? "oauth" : "yggdrasil") as "yggdrasil" | "oauth",
+          sourceKind: "plugin" as const,
+        }))
+        .filter((item) => {
+          const key = `${item.authType}:${yggdrasilApiUrlKey(item.apiUrl) ?? item.apiUrl}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+      const presets = LOGIN_SOURCES
         .filter((preset) => {
-          const presetKey = yggdrasilApiUrlKey(preset.apiUrl);
-          return !sourceLibrary.sources.some(
-            (saved) => saved.authType === preset.authType && yggdrasilApiUrlKey(saved.apiUrl) === presetKey,
-          );
+          const key = `${preset.authType}:${yggdrasilApiUrlKey(preset.apiUrl) ?? preset.apiUrl}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
         })
-        .map((item) => ({ ...item, isPreset: true })),
-    ]
+        .map((item) => ({ ...item, sourceKind: "preset" as const }));
+      return [...saved, ...fromPlugins, ...presets];
+    })()
     : [];
   const droppedSource = droppedApiUrl ? loginSources.find(
     (item) => item.authType === "yggdrasil" && yggdrasilApiUrlKey(item.apiUrl) === yggdrasilApiUrlKey(droppedApiUrl),
   ) : undefined;
-  const temporarySource: (LoginSource & { isPreset: boolean }) | undefined =
+  const temporarySource: (LoginSource & { sourceKind: "saved" | "preset" | "plugin" }) | undefined =
     droppedApiUrl && !droppedSource
-      ? { id: `drop:${droppedApiUrl}`, apiUrl: droppedApiUrl, name: new URL(droppedApiUrl).hostname, authType: "yggdrasil", isPreset: false }
+      ? { id: `drop:${droppedApiUrl}`, apiUrl: droppedApiUrl, name: new URL(droppedApiUrl).hostname, authType: "yggdrasil", sourceKind: "saved" }
       : undefined;
   const loginSource = temporarySource ?? droppedSource ?? loginSources.find((item) => item.id === loginSourceId) ?? loginSources[0];
   const [profiles, setProfiles] = useState<LoginProfile[]>([]);
@@ -341,7 +359,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
     try {
       let request: Promise<LoginSessionInfo>;
       if (externalSource) {
-        const { id: _id, isPreset: _isPreset, ...sourceInput } = externalSource;
+        const { id: _id, sourceKind: _sourceKind, ...sourceInput } = externalSource;
         request = accounts.startThirdPartyLogin(sourceInput, usesPassword ? externalAccount.trim() : undefined, usesPassword ? externalPassword : undefined);
       } else {
         request = accounts.startLogin("microsoft");
@@ -929,7 +947,14 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                           >
                             {[...(temporarySource ? [temporarySource] : []), ...loginSources].map((item) => (
                               <option key={item.id} value={item.id} data-sublabel={item.apiUrl}>
-                                {item.name}{item.id === temporarySource?.id ? "（本次登录）" : item.isPreset ? "（预置）" : ""}
+                                {item.name}
+                                {item.id === temporarySource?.id
+                                  ? "（本次登录）"
+                                  : item.sourceKind === "preset"
+                                    ? "（预置）"
+                                    : item.sourceKind === "plugin"
+                                      ? "（插件）"
+                                      : ""}
                               </option>
                             ))}
                           </AppSelect>

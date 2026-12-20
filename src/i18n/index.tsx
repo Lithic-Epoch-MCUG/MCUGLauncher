@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { usePluginContributions } from '../state/pluginContributions';
 import { enUS } from './messages/en-US';
 import { zhCN } from './messages/zh-CN';
 
@@ -19,6 +20,9 @@ export interface LanguagePack {
     name?: string;
     author?: string;
     version?: string;
+    /** 语言包来源：内置、本地 JSON 导入或已启用插件。 */
+    source?: 'builtin' | 'local' | 'plugin';
+    pluginName?: string;
     messages: Record<string, unknown>;
 }
 
@@ -159,14 +163,48 @@ interface I18nValue {
 const I18nContext = createContext<I18nValue | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
+    const { ready: pluginsReady, locales: pluginLocales } = usePluginContributions();
     const [external, setExternal] = useState<LanguagePack[]>(readStoredPacks);
-    const packs = useMemo(() => [...BUILTIN_PACKS, ...external], [external]);
-    const [locale, setLocaleState] = useState<Locale>(() => detectLocale([...BUILTIN_PACKS, ...readStoredPacks()]));
+    const pluginPacks = useMemo<LanguagePack[]>(() => {
+        const seen = new Set<string>([...BUILTIN_CODES, ...external.map((item) => item.code)]);
+        const result: LanguagePack[] = [];
+        for (const item of pluginLocales) {
+            const code = item.code.trim();
+            if (!code || seen.has(code) || !isRecord(item.messages)) continue;
+            seen.add(code);
+            result.push({
+                code,
+                nativeName: item.name.trim() || code,
+                name: item.name.trim() || code,
+                author: item.pluginName,
+                source: 'plugin',
+                pluginName: item.pluginName,
+                messages: item.messages,
+            });
+        }
+        return result;
+    }, [external, pluginLocales]);
+    const packs = useMemo(
+        () => [
+            ...BUILTIN_PACKS.map((pack) => ({ ...pack, source: 'builtin' as const })),
+            ...external.map((pack) => ({ ...pack, source: 'local' as const })),
+            ...pluginPacks,
+        ],
+        [external, pluginPacks],
+    );
+    const [locale, setLocaleState] = useState<Locale>(() => {
+        if (typeof window !== 'undefined') {
+            const saved = window.localStorage.getItem(LOCALE_KEY);
+            if (saved && saved.trim()) return saved.trim();
+        }
+        return detectLocale([...BUILTIN_PACKS, ...readStoredPacks()]);
+    });
 
-    // 语言包被删掉时，退回中文，避免界面变成一堆 key
+    // 等插件语言包加载完成后再校验当前语言是否存在，避免启动瞬间把插件语言重置回中文
     useEffect(() => {
+        if (!pluginsReady) return;
         if (!packs.some((pack) => pack.code === locale)) setLocaleState('zh-CN');
-    }, [packs, locale]);
+    }, [pluginsReady, packs, locale]);
 
     useEffect(() => {
         document.documentElement.lang = locale;

@@ -42,6 +42,7 @@ import type {
   VanillaVersionInfo,
 } from "./generated.js";
 import type {
+  ActivePluginContributions,
   FrontendList,
   FrontendSummary,
   KernelManifest,
@@ -243,6 +244,7 @@ export interface CommandArgsMap {
   install_plugin: { path: string };
   set_plugin_enabled: { identifier: string; enabled: boolean; expectedRevision: number };
   remove_plugin: { identifier: string; version?: string; expectedRevision: number };
+  get_active_plugin_contributions: undefined;
 }
 
 export interface CommandResultMap {
@@ -336,6 +338,7 @@ export interface CommandResultMap {
   install_plugin: PluginSummary;
   set_plugin_enabled: SavedInfo;
   remove_plugin: SavedInfo;
+  get_active_plugin_contributions: ActivePluginContributions;
 }
 
 export type CommandName = keyof CommandArgsMap;
@@ -437,6 +440,7 @@ export const HOST_COMMANDS = [
   "install_plugin",
   "set_plugin_enabled",
   "remove_plugin",
+  "get_active_plugin_contributions",
 ] as const satisfies readonly (keyof CommandArgsMap)[];
 
 export const ALL_COMMANDS: readonly CommandName[] = [...KERNEL_METHODS, ...HOST_COMMANDS];

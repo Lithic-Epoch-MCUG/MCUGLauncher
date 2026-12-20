@@ -1,4 +1,8 @@
 import type {
+  ActivePluginContributions,
+  ActivePluginLocale,
+  ActivePluginLoginSource,
+  ActivePluginTheme,
   KernelManifest,
   PluginContributions,
   PluginList,
@@ -7,7 +11,15 @@ import type {
 import { callHost } from "../invoke";
 import type { SavedInfo } from "../../types/launcher";
 
-export type { PluginContributions, PluginList, PluginSummary };
+export type {
+  ActivePluginContributions,
+  ActivePluginLocale,
+  ActivePluginLoginSource,
+  ActivePluginTheme,
+  PluginContributions,
+  PluginList,
+  PluginSummary,
+};
 
 /** 已安装前端包的一条记录（同一 identifier 可能装了多个版本）。 */
 export interface FrontendSummary {
@@ -81,6 +93,10 @@ export const removePlugin = (
   version: string | null,
   expectedRevision: number,
 ) => callHost<SavedInfo>("remove_plugin", { identifier, version, expectedRevision });
+
+/** 读取当前已启用插件的全部声明式贡献内容（语言包、主题 CSS、登录来源预设）。 */
+export const getActivePluginContributions = () =>
+  callHost<ActivePluginContributions>("get_active_plugin_contributions");
 
 export interface EscapeShortcutConfig {
   enabled: boolean;

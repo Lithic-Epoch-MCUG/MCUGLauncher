@@ -170,6 +170,7 @@ mod tests {
         "install_plugin",
         "set_plugin_enabled",
         "remove_plugin",
+        "get_active_plugin_contributions",
         "open_frontend_switcher",
         "close_frontend_switcher",
         "get_escape_shortcut",

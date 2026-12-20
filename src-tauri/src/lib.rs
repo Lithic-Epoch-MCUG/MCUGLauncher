@@ -661,6 +661,7 @@ pub fn run() {
             commands::plugins::install_plugin,
             commands::plugins::set_plugin_enabled,
             commands::plugins::remove_plugin,
+            commands::plugins::get_active_plugin_contributions,
             commands::frontends::open_frontend_switcher,
             commands::frontends::close_frontend_switcher,
             commands::frontends::get_escape_shortcut,

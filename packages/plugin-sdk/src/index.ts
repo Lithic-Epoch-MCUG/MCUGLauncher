@@ -37,6 +37,10 @@ export {
 } from "./client.js";
 
 export type {
+  ActivePluginContributions,
+  ActivePluginLocale,
+  ActivePluginLoginSource,
+  ActivePluginTheme,
   FrontendInfo,
   FrontendList,
   FrontendSummary,

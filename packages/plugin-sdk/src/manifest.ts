@@ -124,3 +124,34 @@ export interface PluginList {
   enabled: string[];
   items: PluginSummary[];
 }
+
+export interface ActivePluginLocale {
+  pluginId: string;
+  pluginName: string;
+  code: string;
+  name: string;
+  messages: Record<string, unknown>;
+}
+
+export interface ActivePluginTheme {
+  pluginId: string;
+  pluginName: string;
+  id: string;
+  name: string;
+  css: string;
+}
+
+export interface ActivePluginLoginSource {
+  pluginId: string;
+  pluginName: string;
+  id: string;
+  name: string;
+  apiUrl: string;
+  authType: "yggdrasil" | "oauth" | string;
+}
+
+export interface ActivePluginContributions {
+  locales: ActivePluginLocale[];
+  themes: ActivePluginTheme[];
+  loginSources: ActivePluginLoginSource[];
+}

@@ -24,6 +24,10 @@ use crate::{
 pub const STORE_DIR: &str = "plugins";
 /// 原始插件包的存档目录（相对 `plugins/`）。
 const PACKAGES_DIR: &str = "packages";
+/// 插件语言包 JSON 单文件上限（2 MiB）。
+const MAX_LOCALE_BYTES: u64 = 2 * 1024 * 1024;
+/// 插件主题 CSS 单文件上限（512 KiB）。
+const MAX_THEME_CSS_BYTES: u64 = 512 * 1024;
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -505,6 +509,151 @@ pub fn remove(
     Ok(removed)
 }
 
+/// 已启用插件贡献的语言包内容（供前端 i18n 运行时合并）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivePluginLocale {
+    pub plugin_id: String,
+    pub plugin_name: String,
+    pub code: String,
+    pub name: String,
+    pub messages: serde_json::Value,
+}
+
+/// 已启用插件贡献的主题 CSS 内容（供前端注入 `<style>`）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivePluginTheme {
+    pub plugin_id: String,
+    pub plugin_name: String,
+    pub id: String,
+    pub name: String,
+    pub css: String,
+}
+
+/// 已启用插件贡献的第三方登录源预设（供账户页合并到来源列表）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivePluginLoginSource {
+    pub plugin_id: String,
+    pub plugin_name: String,
+    pub id: String,
+    pub name: String,
+    pub api_url: String,
+    pub auth_type: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivePluginContributions {
+    pub locales: Vec<ActivePluginLocale>,
+    pub themes: Vec<ActivePluginTheme>,
+    pub login_sources: Vec<ActivePluginLoginSource>,
+}
+
+fn read_bounded_utf8(path: &Path, max_bytes: u64) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|error| error.to_string())?;
+    if meta.len() > max_bytes {
+        return Err(format!("文件超过大小上限（{} B）", max_bytes));
+    }
+    fs::read_to_string(path).map_err(|error| error.to_string())
+}
+
+/// 读取全部已启用插件的声明式贡献内容（每个 identifier 取已安装的最高 semver 版本）。
+pub fn load_active_contributions(
+    data_dir: &Path,
+    enabled_ids: &[String],
+) -> Result<ActivePluginContributions, String> {
+    if enabled_ids.is_empty() {
+        return Ok(ActivePluginContributions::default());
+    }
+    let all = list(data_dir)?;
+    let mut out = ActivePluginContributions::default();
+
+    for identifier in enabled_ids {
+        let best = all
+            .iter()
+            .filter(|plugin| &plugin.identifier == identifier)
+            .max_by_key(|plugin| semver::Version::parse(&plugin.version).ok());
+        let Some(plugin) = best else {
+            continue;
+        };
+
+        for locale in &plugin.contributes.locales {
+            let file_path = plugin.dir.join(&locale.file);
+            match read_bounded_utf8(&file_path, MAX_LOCALE_BYTES).and_then(|raw| {
+                serde_json::from_str::<serde_json::Value>(&raw).map_err(|error| error.to_string())
+            }) {
+                Ok(mut value) => {
+                    // 兼容 `{ "messages": { ... } }` 与扁平 `{ "nav.home": "..." }` 两种结构
+                    let messages = if let Some(inner) = value
+                        .as_object_mut()
+                        .and_then(|map| map.remove("messages"))
+                        .filter(|v| v.is_object())
+                    {
+                        inner
+                    } else if value.is_object() {
+                        value
+                    } else {
+                        eprintln!(
+                            "[mcugl] 跳过无效插件语言包 {} ({})：根节点不是 JSON 对象",
+                            plugin.identifier, locale.file
+                        );
+                        continue;
+                    };
+                    out.locales.push(ActivePluginLocale {
+                        plugin_id: plugin.identifier.clone(),
+                        plugin_name: plugin.name.clone(),
+                        code: locale.code.clone(),
+                        name: locale.name.clone(),
+                        messages,
+                    });
+                }
+                Err(reason) => {
+                    eprintln!(
+                        "[mcugl] 读取插件语言包失败 {} ({})：{reason}",
+                        plugin.identifier, locale.file
+                    );
+                }
+            }
+        }
+
+        for theme in &plugin.contributes.themes {
+            let file_path = plugin.dir.join(&theme.css);
+            match read_bounded_utf8(&file_path, MAX_THEME_CSS_BYTES) {
+                Ok(css) => {
+                    out.themes.push(ActivePluginTheme {
+                        plugin_id: plugin.identifier.clone(),
+                        plugin_name: plugin.name.clone(),
+                        id: theme.id.clone(),
+                        name: theme.name.clone(),
+                        css,
+                    });
+                }
+                Err(reason) => {
+                    eprintln!(
+                        "[mcugl] 读取插件主题失败 {} ({})：{reason}",
+                        plugin.identifier, theme.css
+                    );
+                }
+            }
+        }
+
+        for (index, source) in plugin.contributes.login_sources.iter().enumerate() {
+            out.login_sources.push(ActivePluginLoginSource {
+                plugin_id: plugin.identifier.clone(),
+                plugin_name: plugin.name.clone(),
+                id: format!("plugin:{}:{index}", plugin.identifier),
+                name: source.name.clone(),
+                api_url: source.api_url.clone(),
+                auth_type: source.auth_type.clone(),
+            });
+        }
+    }
+
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -667,5 +816,41 @@ mod tests {
 
         let err = install(temp.path(), &pkg_path).unwrap_err();
         assert!(matches!(err, PackageError::Invalid(_)));
+    }
+
+    #[test]
+    fn loads_active_declarative_contributions() {
+        let temp = tempfile::tempdir().unwrap();
+        let pkg_path = temp.path().join("decl.mcuglp");
+        let manifest = r#"{
+            "identifier": "com.example.decl",
+            "name": "Declarative Pack",
+            "version": "1.0.0",
+            "kernelApi": "^1.0.0",
+            "contributes": {
+                "locales": [{ "code": "ja-JP", "name": "日本語", "file": "locales/ja-JP.json" }],
+                "themes": [{ "id": "cyber", "name": "Cyber", "css": "themes/cyber.css" }],
+                "loginSources": [{ "name": "Demo Skin", "apiUrl": "https://skin.example.com/api/yggdrasil", "authType": "yggdrasil" }]
+            }
+        }"#;
+        let zip = make_zip(&[
+            ("plugin.json", manifest.as_bytes()),
+            (
+                "locales/ja-JP.json",
+                r#"{"nav":{"home":"ホーム"}}"#.as_bytes(),
+            ),
+            ("themes/cyber.css", b":root { --app-accent: #ff00aa; }"),
+        ]);
+        fs::write(&pkg_path, zip).unwrap();
+        install(temp.path(), &pkg_path).unwrap();
+
+        let active = load_active_contributions(temp.path(), &["com.example.decl".into()]).unwrap();
+        assert_eq!(active.locales.len(), 1);
+        assert_eq!(active.locales[0].code, "ja-JP");
+        assert_eq!(active.locales[0].messages["nav"]["home"], "ホーム");
+        assert_eq!(active.themes.len(), 1);
+        assert!(active.themes[0].css.contains("--app-accent"));
+        assert_eq!(active.login_sources.len(), 1);
+        assert_eq!(active.login_sources[0].name, "Demo Skin");
     }
 }
