@@ -118,7 +118,7 @@ fn read_manifest(home: &Path) -> io::Result<RuntimeManifest> {
 
 pub(super) fn verify_home(home: &Path) -> io::Result<()> {
     let manifest = read_manifest(home)?;
-    process_files(None, home, manifest.files)
+    process_files(None, home, manifest.files, None)
 }
 
 /// 下载指定主版本的 Java，校验完成后安装到 `managed_dir/java-<major>`。
@@ -188,13 +188,14 @@ pub fn install_java(
     release.manifest.save(client, &manifest_path)?;
     let bytes = fs::read(manifest_path)?;
     let manifest: RuntimeManifest = serde_json::from_slice(&bytes)?;
-    let payload = if repairing {
-        destination.clone()
-    } else {
-        staging.path().join("runtime")
-    };
+    let payload = staging.path().join("runtime");
     fs::create_dir_all(&payload)?;
-    process_files(Some(client), &payload, manifest.files)?;
+    process_files(
+        Some(client),
+        &payload,
+        manifest.files,
+        repairing.then_some(destination.as_path()),
+    )?;
     task::wait()?;
     check_installed(&payload, major)?;
     task::wait()?;
@@ -202,10 +203,45 @@ pub fn install_java(
     record.write_all(&Sha1::digest(&bytes))?;
     record.write_all(&bytes)?;
     record.persist(payload.join(RECEIPT)).map_err(|e| e.error)?;
-    if !repairing {
-        rename_noclobber(&payload, &destination)?;
+    verify_home(&payload)?;
+    task::wait()?;
+    activate_runtime(&payload, &destination, repairing, major)
+}
+
+/// 切换期间不响应取消。回滚失败时保留备份，避免临时目录析构时删除原运行时。
+fn activate_runtime(
+    payload: &Path,
+    destination: &Path,
+    repairing: bool,
+    major: u32,
+) -> io::Result<JavaRuntime> {
+    let backup = if repairing {
+        if is_link(&fs::symlink_metadata(destination)?) || !managed(destination) {
+            return Err(invalid("Java 安装目录已变化，已停止修复。"));
+        }
+        let dir = tempfile::Builder::new()
+            .prefix(".mcug-java-backup-")
+            .tempdir_in(destination.parent().unwrap())?;
+        rename_noclobber(destination, &dir.path().join("original"))?;
+        Some(dir)
+    } else {
+        None
+    };
+    let result = rename_noclobber(payload, destination).and_then(|()| {
+        check_installed(destination, major).inspect_err(|_| {
+            let _ = rename_noclobber(destination, payload);
+        })
+    });
+    if let Err(error) = &result
+        && let Some(dir) = backup
+        && let Err(rollback) = rename_noclobber(&dir.path().join("original"), destination)
+    {
+        return Err(io::Error::other(format!(
+            "Java 切换失败：{error}，回滚失败：{rollback}，原目录保留在 {}",
+            dir.keep().display()
+        )));
     }
-    check_installed(&destination, major)
+    result
 }
 
 /// 校验和修复使用相同的清单路径规则，禁止经过已存在的目录链接写入。
@@ -213,6 +249,7 @@ fn process_files(
     client: Option<&DownloadClient>,
     payload: &Path,
     files: BTreeMap<String, RuntimeEntry>,
+    previous: Option<&Path>,
 ) -> io::Result<()> {
     let mut downloads = Vec::new();
     let mut links = Vec::new();
@@ -260,6 +297,26 @@ fn process_files(
             task::wait()?;
             let (path, download, _executable) = &downloads[i];
             if let Some(client) = client {
+                // 只复用普通文件，不跟随旧目录中的链接。下载器会再次核对副本。
+                if let Some(home) = previous {
+                    let relative = path.strip_prefix(payload).map_err(io::Error::other)?;
+                    let source = home.join(relative);
+                    if relative.ancestors().all(|part| {
+                        fs::symlink_metadata(home.join(part)).is_ok_and(|m| !is_link(&m))
+                    }) && source.is_file()
+                        && verify_file(
+                            &source,
+                            &FileIntegrity {
+                                size: Some(download.size),
+                                sha1: &download.sha1,
+                            },
+                        )
+                        .is_ok()
+                    {
+                        fs::create_dir_all(path.parent().unwrap())?;
+                        fs::copy(source, path)?;
+                    }
+                }
                 download.save(client, path).map_err(|e| {
                     io::Error::new(
                         e.kind(),
@@ -357,6 +414,51 @@ fn check_installed(home: &Path, major: u32) -> io::Result<JavaRuntime> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg_attr(windows, ignore = "需要 Windows 符号链接创建权限")]
+    fn rebuilds_manifest_links_without_modifying_old_runtime() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let old = temp.path().join("old");
+        let new = temp.path().join("new");
+        fs::create_dir(&old)?;
+        fs::create_dir(&new)?;
+        fs::write(new.join("target"), b"ok")?;
+        let link = old.join("alias");
+        create_link(Path::new("missing"), &link)?;
+        let files = || {
+            BTreeMap::from([(
+                "alias".into(),
+                RuntimeEntry::Link {
+                    target: "target".into(),
+                },
+            )])
+        };
+        assert!(process_files(None, &old, files(), None).is_err());
+        let client = crate::core::file_download::test_client(Duration::from_secs(1));
+        process_files(Some(&client), &new, files(), Some(&old))?;
+        process_files(None, &new, files(), None)?;
+        assert_eq!(fs::read(new.join("alias"))?, b"ok");
+        assert_eq!(fs::read_link(link)?, Path::new("missing"));
+        Ok(())
+    }
+
+    #[test]
+    fn failed_activation_restores_original_runtime() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let home = temp.path().join("java-21");
+        let payload = temp.path().join("runtime");
+        fs::create_dir(&home)?;
+        fs::write(home.join(RECEIPT), b"original")?;
+        for exists in [false, true] {
+            if exists {
+                fs::create_dir(&payload)?;
+            }
+            assert!(activate_runtime(&payload, &home, true, 21).is_err());
+            assert_eq!(fs::read(home.join(RECEIPT))?, b"original");
+        }
+        Ok(())
+    }
 
     #[test]
     fn concurrent_install_wait_can_be_cancelled() -> io::Result<()> {

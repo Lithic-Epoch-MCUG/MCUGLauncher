@@ -794,7 +794,7 @@ impl JavaCache {
                 return cached;
             }
             if let Some(cached) = load_disk_cache(config_dir, &key) {
-                self.write_memory(key, cached.clone());
+                // 不把磁盘缓存重新计时，避免延长扫描结果的有效期。
                 return cached;
             }
         }
@@ -822,7 +822,8 @@ impl JavaCache {
                 .or_else(|| load_disk_cache(config_dir, &key))
             {
                 rank(&mut cached, required_major);
-                for candidate in cached {
+                // 高版本只作兜底，先重新查找刚安装的目标版本。
+                for candidate in cached.into_iter().take_while(|r| r.major == required_major) {
                     if verify_managed(&candidate.executable, managed_dir).is_ok()
                         && let Ok(actual) = detect_java(&candidate.executable)
                         && actual.major == candidate.major
@@ -875,6 +876,9 @@ fn runtimes_still_present(runtimes: &[JavaRuntime]) -> bool {
 
 fn load_disk_cache(config_dir: &Path, key: &JavaScanKey) -> Option<Vec<JavaRuntime>> {
     let file = fs::File::open(config_dir.join(JAVA_CACHE_FILE)).ok()?;
+    if file.metadata().ok()?.modified().ok()?.elapsed().ok()? >= JAVA_CACHE_TTL {
+        return None;
+    }
     let persisted: PersistedJavaCache = serde_json::from_reader(file).ok()?;
     if persisted.version == JAVA_CACHE_VERSION
         && persisted.key == *key
@@ -919,6 +923,24 @@ mod tests {
             vendor: String::new(),
             os_version: String::new(),
         }
+    }
+
+    #[test]
+    fn expired_disk_cache_requires_rescan() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let key = JavaScanKey::build("", root, &[]);
+        let mut runtime = candidate(25, env::consts::ARCH);
+        runtime.executable = root.join("java");
+        fs::write(&runtime.executable, b"test")?;
+        save_disk_cache(root, &key, &[runtime]);
+        assert!(load_disk_cache(root, &key).is_some());
+        fs::File::options()
+            .write(true)
+            .open(root.join(JAVA_CACHE_FILE))?
+            .set_modified(std::time::SystemTime::now() - JAVA_CACHE_TTL - Duration::from_secs(2))?;
+        assert!(load_disk_cache(root, &key).is_none());
+        Ok(())
     }
 
     #[test]
