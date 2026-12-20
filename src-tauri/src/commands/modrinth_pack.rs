@@ -1,7 +1,8 @@
 //! 本地 Modrinth 整合包的预览计划、任务与实例登记。
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     thread,
 };
@@ -10,6 +11,7 @@ use tauri::{AppHandle, Manager, State};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::{
+    download_recovery::{Job, Ticket},
     generated_id,
     vanilla::{
         VersionInstall, download_error, download_resource, download_timestamp, finish_install,
@@ -17,7 +19,11 @@ use super::{
     },
 };
 use crate::{
-    core::{modrinth_pack::Archive, vanilla_download::safe_component},
+    core::{
+        modrinth_pack::Archive,
+        paths::{check_available, existing_child, rename_noclobber},
+        vanilla_download::safe_component,
+    },
     local_instances,
     model::{ApiError, PackPreviewInfo, SavedInfo, TaskInfo},
     runtime::StateResource,
@@ -170,7 +176,19 @@ pub fn confirm_pack(
     name: String,
     directory: String,
 ) -> Result<SavedInfo, ApiError> {
+    submit_pack(app, backend, plan_id, name, directory, None)
+}
+
+pub(super) fn submit_pack(
+    app: AppHandle,
+    backend: State<'_, Backend>,
+    plan_id: String,
+    name: String,
+    directory: String,
+    recovery: Option<(Ticket, [u8; 32])>,
+) -> Result<SavedInfo, ApiError> {
     let _change = backend.begin_file_change()?;
+    let recovering = recovery.is_some();
     if !safe_component(&name) {
         return Err(ApiError::validation(
             "无法导入整合包。",
@@ -228,7 +246,26 @@ pub fn confirm_pack(
         return Err(download_error("BUSY", "目标整合包正在安装。"));
     }
 
-    let id = generated_id("install-pack");
+    if recovery
+        .as_ref()
+        .is_some_and(|(ticket, hash)| ticket.target != destination || plan.fingerprint != *hash)
+    {
+        return Err(download_error("CONFLICT", "整合包内容或目标位置已改变。"));
+    }
+    let ticket = Ticket::start(
+        &backend,
+        "install-pack",
+        recovery.map(|(ticket, _)| ticket),
+        Job::Pack {
+            path: plan.path.clone(),
+            fingerprint: plan.fingerprint,
+            destination: destination.clone(),
+        },
+    )?;
+    let id = ticket.id.clone();
+    if recovering {
+        data.tasks.retain(|task| task.id != id);
+    }
     let timestamp = download_timestamp();
     data.tasks.insert(
         0,
@@ -237,7 +274,7 @@ pub fn confirm_pack(
             kind: "installPack".into(),
             name: format!("安装整合包 {name}"),
             instance_id: Some(instance_id.clone()),
-            status: "queued".into(),
+            status: ticket.status(),
             phase: "waiting".into(),
             created_at: timestamp.clone(),
             updated_at: timestamp,
@@ -250,19 +287,30 @@ pub fn confirm_pack(
     if let Err(error) = thread::Builder::new()
         .name("modrinth-pack-install".into())
         .spawn(move || {
+            let ticket = ticket.bind(&app);
             let backend = app.state::<Backend>();
             let result = run_pack(&backend, worker_plan, &worker_destination, &task_id);
+            let success = result.is_ok();
+            let recoverable = ticket.recoverable();
             let (result, changed) = match result {
                 Ok(changed) => (Ok(()), changed),
                 Err(error) => (Err(error), Vec::new()),
             };
-            finish_install(
-                &mut backend.data.lock().unwrap(),
-                &task_id,
-                instance_id,
-                result,
-                changed,
-            );
+            let mut data = backend.data.lock().unwrap();
+            let cancelled = data
+                .tasks
+                .iter()
+                .any(|task| task.id == task_id && task.status == "cancelling");
+            finish_install(&mut data, &task_id, instance_id, result, changed);
+            if !success
+                && !cancelled
+                && recoverable
+                && let Some(task) = data.tasks.iter_mut().find(|task| task.id == task_id)
+            {
+                task.phase = super::download_recovery::RETRY_PHASE.into();
+            }
+            drop(data);
+            ticket.finish(success, cancelled);
         })
     {
         data.tasks.retain(|task| task.id != id);
@@ -284,6 +332,140 @@ fn accepted(id: String) -> SavedInfo {
     )
 }
 
+const OWNER_MARKER: &str = ".mcugl-pack-owner";
+const DOWNLOADS_READY: &str = ".mcugl-pack-downloads-ready";
+const GAME_DIR: &str = ".minecraft";
+
+fn stage_path(destination: &Path, id: &str) -> io::Result<PathBuf> {
+    if !id
+        .strip_prefix("install-pack-")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        || !destination.is_absolute()
+        || destination.file_name().is_none()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "整合包恢复标识无效。",
+        ));
+    }
+    let parent = destination
+        .parent()
+        .expect("absolute pack destination")
+        .canonicalize()?;
+    // Older builds used an unmarked stage here. Never adopt or delete it.
+    Ok(parent.join(format!(".mcugl-pack-v2-{id}")))
+}
+
+fn owner_identity(id: &str, fingerprint: &[u8; 32]) -> Vec<u8> {
+    let mut identity = id.as_bytes().to_vec();
+    identity.push(b'\n');
+    identity.extend_from_slice(fingerprint);
+    identity
+}
+
+fn checked_child(path: &Path) -> io::Result<PathBuf> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    existing_child(&parent.canonicalize()?, name)
+}
+
+fn owned_dir(path: &Path, identity: &[u8]) -> io::Result<Option<PathBuf>> {
+    let root = match checked_child(path) {
+        Ok(root) => root,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let foreign = || io::Error::new(io::ErrorKind::AlreadyExists, "目录不属于此整合包任务。");
+    if !root.is_dir() {
+        return Err(foreign());
+    }
+    let marker = match existing_child(&root, OWNER_MARKER.as_ref()) {
+        Ok(marker) => marker,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(foreign()),
+        Err(error) => return Err(error),
+    };
+    let metadata = marker.metadata()?;
+    if !metadata.is_file()
+        || metadata.len() != identity.len() as u64
+        || fs::read(marker)? != identity
+    {
+        return Err(foreign());
+    }
+    Ok(Some(root))
+}
+
+fn prepare_stage(destination: &Path, id: &str, fingerprint: &[u8; 32]) -> io::Result<PathBuf> {
+    let path = stage_path(destination, id)?;
+    let identity = owner_identity(id, fingerprint);
+    if let Some(root) = owned_dir(&path, &identity)? {
+        return Ok(root);
+    }
+    // Seed ownership before publishing the stage name; an interruption cannot expose
+    // a task-named directory whose ownership was never written.
+    let temp = tempfile::Builder::new()
+        .prefix(".mcugl-pack-init-")
+        .tempdir_in(path.parent().expect("pack staging parent"))?;
+    let mut marker = fs::File::create_new(temp.path().join(OWNER_MARKER))?;
+    marker.write_all(&identity)?;
+    marker.sync_all()?;
+    drop(marker);
+    fs::create_dir(temp.path().join(GAME_DIR))?;
+    rename_noclobber(temp.path(), &path)?;
+    Ok(path)
+}
+
+pub(super) fn cleanup_staging(
+    destination: &Path,
+    id: &str,
+    fingerprint: &[u8; 32],
+) -> io::Result<()> {
+    let path = stage_path(destination, id)?;
+    if let Some(root) = owned_dir(&path, &owner_identity(id, fingerprint))? {
+        fs::remove_dir_all(root)?;
+    }
+    Ok(())
+}
+
+fn game_root(container: &Path) -> io::Result<PathBuf> {
+    let root = existing_child(container, GAME_DIR.as_ref())?;
+    if !root.is_dir() {
+        return Err(io::Error::from(io::ErrorKind::InvalidData));
+    }
+    Ok(root)
+}
+
+fn downloads_ready(stage: &Path) -> io::Result<bool> {
+    match existing_child(stage, DOWNLOADS_READY.as_ref()) {
+        Ok(marker) if marker.is_file() => Ok(true),
+        Ok(_) => Err(io::Error::from(io::ErrorKind::InvalidData)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn downloaded(stage: &Path) -> io::Result<()> {
+    fs::File::create_new(stage.join(DOWNLOADS_READY))?.sync_all()
+}
+
+// Pack files cannot write to versions/. The actual installers publish the
+// requested profile there only after their own setup and verification finish.
+fn installer_finished(root: &Path, profile: &str) -> io::Result<bool> {
+    let version_manifest = || {
+        let versions = existing_child(root, "versions".as_ref())?;
+        let version = existing_child(&versions, profile.as_ref())?;
+        existing_child(&version, format!("{profile}.json").as_ref())
+    };
+    match version_manifest() {
+        Ok(manifest) => Ok(manifest.is_file()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 fn run_pack(
     backend: &Backend,
     plan: PackPlan,
@@ -297,33 +479,30 @@ fn run_pack(
         return Err(download_error("CONFLICT", "整合包自预览后已发生变化。"));
     }
     let request = VersionInstall::from_pack(&pack.manifest.dependencies)?;
-    let staged = tempfile::Builder::new()
-        .prefix(".mcugl-pack-")
-        .tempdir_in(
-            destination
-                .parent()
-                .expect("install destination has parent"),
-        )
+    let staged = prepare_stage(destination, task_id, &plan.fingerprint).map_err(install_error)?;
+    let root = game_root(&staged).map_err(install_error)?;
+    let downloads_complete = downloads_ready(&staged).map_err(install_error)?;
+    pack.download_files(&root, downloads_complete, &report)
         .map_err(install_error)?;
-    pack.install_files(staged.path(), &report)
+    if !downloads_complete {
+        downloaded(&staged).map_err(install_error)?;
+    }
+    pack.extract_overrides(&root, &report)
         .map_err(install_error)?;
-    request
-        .run(
-            &minecraft_client()?,
-            staged.path(),
-            backend,
-            &|phase, progress| {
+    if !installer_finished(&root, &request.profile()).map_err(install_error)? {
+        request
+            .run(&minecraft_client()?, &root, backend, &|phase, progress| {
                 let phase = if phase == "committing" {
                     "preparingPackGame"
                 } else {
                     phase
                 };
                 report(phase, progress)
-            },
-        )
-        .map_err(install_error)?;
+            })
+            .map_err(install_error)?;
+    }
     report("committing", None).map_err(install_error)?;
-    publish_pack(backend, staged.path(), destination)
+    publish_pack(backend, &staged, destination)
 }
 
 fn publish_pack(
@@ -331,119 +510,168 @@ fn publish_pack(
     staged: &Path,
     destination: &Path,
 ) -> Result<Vec<TaskResourceKey>, ApiError> {
-    fs::create_dir(destination).map_err(install_error)?;
-    let root = destination.join(".minecraft");
-    if let Err(error) = fs::rename(staged, &root) {
-        let _ = fs::remove_dir(destination);
-        return Err(install_error(error));
-    }
+    let parent = destination.parent().expect("validated pack destination");
+    let name = destination.file_name().expect("validated pack name");
+    let target = check_available(parent, name).map_err(install_error)?;
+    rename_noclobber(staged, &target).map_err(install_error)?;
+    // Do not move files back if saving settings fails. The owner marker now
+    // accompanies the published directory and the recovered task only registers it.
+    register_pack(backend, &game_root(&target).map_err(install_error)?)
+}
 
+pub(super) fn recover_published(
+    backend: &Backend,
+    destination: &Path,
+    id: &str,
+    fingerprint: &[u8; 32],
+) -> Result<bool, ApiError> {
+    let Some(published) =
+        owned_dir(destination, &owner_identity(id, fingerprint)).map_err(install_error)?
+    else {
+        return Ok(false);
+    };
+    let _change = backend.begin_file_change()?;
+    register_pack(backend, &game_root(&published).map_err(install_error)?)?;
+    Ok(true)
+}
+
+fn register_pack(backend: &Backend, root: &Path) -> Result<Vec<TaskResourceKey>, ApiError> {
     let mut data = backend.data.lock().unwrap();
     let mut config = data.state.config.clone();
     let settings_revision = data.revisions.settings;
     let refresh_active = config.root().is_empty() || Path::new(config.root()) == root;
-    if !config.game_roots.iter().any(|path| Path::new(path) == root) {
+    let new_root = !config.game_roots.iter().any(|path| Path::new(path) == root);
+    if new_root {
         config.game_roots.push(root.to_string_lossy().into_owned());
     }
-    let saved = (|| {
-        let catalog = if refresh_active {
-            Some(local_instances::scan(&root).map_err(install_error)?)
-        } else {
-            None
-        };
-        let selection_changed = if let Some(catalog) = &catalog {
-            config.retain_instance_selection(catalog);
-            config.selected_instance_id != data.state.selected_instance_id
-        } else {
-            false
-        };
+    let catalog = if refresh_active {
+        Some(local_instances::scan(root).map_err(install_error)?)
+    } else {
+        None
+    };
+    let selection_changed = if let Some(catalog) = &catalog {
+        config.retain_instance_selection(catalog);
+        config.selected_instance_id != data.state.selected_instance_id
+    } else {
+        false
+    };
+    let mut changed = Vec::new();
+    if new_root || selection_changed {
         backend.save_config(&mut data, config, settings_revision)?;
-        let mut changed = vec![TaskResourceKey {
+        changed.push(TaskResourceKey {
             kind: "settings".into(),
             instance_id: None,
-        }];
-        if let Some(catalog) = catalog {
-            data.replace_instance_catalog(catalog);
-            changed.push(TaskResourceKey {
-                kind: "instances".into(),
-                instance_id: None,
-            });
-        }
-        if selection_changed {
-            changed.push(TaskResourceKey {
-                kind: "overview".into(),
-                instance_id: None,
-            });
-        }
-        Ok(changed)
-    })();
-    if saved.is_err() {
-        fs::rename(&root, staged).map_err(install_error)?;
-        fs::remove_dir(destination).map_err(install_error)?;
+        });
     }
-    saved
+    if let Some(catalog) = catalog {
+        data.replace_instance_catalog(catalog);
+        changed.push(TaskResourceKey {
+            kind: "instances".into(),
+            instance_id: None,
+        });
+    }
+    if selection_changed {
+        changed.push(TaskResourceKey {
+            kind: "overview".into(),
+            instance_id: None,
+        });
+    }
+    Ok(changed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn publishes_pack_to_a_new_root_and_refuses_an_existing_destination() {
-        let temp = tempfile::tempdir().unwrap();
-        let active = temp.path().join("active");
-        let config_dir = temp.path().join("config");
-        let backend = Backend::open(config_dir.clone(), || Ok(active.clone())).unwrap();
-        let destination = temp.path().join("Pack");
-        let staged = temp.path().join("staged");
-        let profile = staged.join("versions/example");
-        fs::create_dir_all(&profile).unwrap();
-        fs::write(profile.join("example.json"), r#"{"id":"example"}"#).unwrap();
+    const ID: &str = "install-pack-17";
+    const HASH: [u8; 32] = [23; 32];
 
-        publish_pack(&backend, &staged, &destination).unwrap();
-        let root = destination.join(".minecraft");
-        assert_eq!(local_instances::scan(&root).unwrap().items.len(), 1);
-        let reopened = Backend::open(config_dir, || panic!("missing config")).unwrap();
-        let data = reopened.data.lock().unwrap();
-        assert_eq!(data.state.config.root(), active.to_str().unwrap());
-        assert!(
-            data.state
-                .config
-                .game_roots
-                .contains(&root.to_str().unwrap().into())
-        );
+    #[test]
+    fn staging_is_reused_and_only_owner_can_remove_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let destination = base.join("Pack");
+        let legacy = base.join(format!(".mcugl-pack-{ID}"));
+        fs::create_dir(&legacy).unwrap();
+        let legacy_file = legacy.join("old-part.jar");
+        fs::write(&legacy_file, b"legacy").unwrap();
+        let stage = prepare_stage(&destination, ID, &HASH).unwrap();
+        let file = stage.join(GAME_DIR).join("existing.jar");
+        fs::write(&file, b"existing").unwrap();
+        downloaded(&stage).unwrap();
+
+        assert_eq!(prepare_stage(&destination, ID, &HASH).unwrap(), stage);
+        assert!(downloads_ready(&stage).unwrap());
+        assert_eq!(fs::read(&file).unwrap(), b"existing");
+        assert!(cleanup_staging(&destination, ID, &[0; 32]).is_err());
+        assert!(file.is_file());
+        cleanup_staging(&destination, ID, &HASH).unwrap();
+        cleanup_staging(&destination, ID, &HASH).unwrap();
+        assert!(!stage.exists());
+        assert_eq!(fs::read(legacy_file).unwrap(), b"legacy");
+    }
+
+    #[test]
+    fn pack_publication_refuses_even_an_empty_foreign_destination() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let backend = Backend::open(base.join("config"), || Ok(base.join("active"))).unwrap();
+        let destination = base.join("Pack");
+        let stage = prepare_stage(&destination, ID, &HASH).unwrap();
+        fs::create_dir(&destination).unwrap();
         assert_eq!(
-            publish_pack(&backend, &staged, &destination)
+            publish_pack(&backend, &stage, &destination)
                 .unwrap_err()
                 .code,
             "CONFLICT"
         );
-        assert!(root.join("versions/example/example.json").is_file());
+        assert!(fs::read_dir(&destination).unwrap().next().is_none());
+        assert!(stage.is_dir());
     }
 
     #[test]
-    fn restores_staging_when_game_root_cannot_be_saved() {
+    fn recovery_after_publish_registers_exactly_once_without_the_original_archive() {
         let temp = tempfile::tempdir().unwrap();
-        let config_dir = temp.path().join("config");
-        let active = temp.path().join("active");
-        let backend = Backend::open(config_dir.clone(), || Ok(active)).unwrap();
-        fs::rename(&config_dir, temp.path().join("config-backup")).unwrap();
-        fs::write(&config_dir, b"not a directory").unwrap();
-        let staged = temp.path().join("staged");
-        fs::create_dir(&staged).unwrap();
-        fs::write(staged.join("pack.txt"), b"installed data").unwrap();
-        let destination = temp.path().join("Pack");
+        let base = temp.path().canonicalize().unwrap();
+        let config_dir = base.join("config");
+        let backup = base.join("config-backup");
+        let active = base.join("active");
+        let backend = Backend::open(config_dir.clone(), || Ok(active.clone())).unwrap();
+        let destination = base.join("Pack");
+        let stage = prepare_stage(&destination, ID, &HASH).unwrap();
+        let profile = stage.join(GAME_DIR).join("versions/example");
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(profile.join("example.json"), r#"{"id":"example"}"#).unwrap();
 
-        assert_eq!(
-            publish_pack(&backend, &staged, &destination)
-                .unwrap_err()
-                .code,
-            "IO_ERROR"
+        // Fail after the move but before game-root registration, then restart.
+        fs::rename(&config_dir, &backup).unwrap();
+        fs::write(&config_dir, b"not a directory").unwrap();
+        assert!(publish_pack(&backend, &stage, &destination).is_err());
+        assert!(!stage.exists());
+        assert!(
+            destination
+                .join(GAME_DIR)
+                .join("versions/example/example.json")
+                .is_file()
         );
-        assert!(!destination.exists());
-        assert!(staged.join("pack.txt").is_file());
+        drop(backend);
+        fs::remove_file(&config_dir).unwrap();
+        fs::rename(&backup, &config_dir).unwrap();
+        let reopened = Backend::open(config_dir, || panic!("missing config")).unwrap();
+        assert!(recover_published(&reopened, &destination, ID, &[0; 32]).is_err());
+        assert!(recover_published(&reopened, &destination, ID, &HASH).unwrap());
+        assert!(recover_published(&reopened, &destination, ID, &HASH).unwrap());
+        let root = game_root(&destination).unwrap();
+        assert_eq!(local_instances::scan(&root).unwrap().items.len(), 1);
+        let data = reopened.data.lock().unwrap();
+        assert_eq!(data.state.config.root(), active.to_str().unwrap());
         assert_eq!(
-            backend.data.lock().unwrap().state.config.game_roots.len(),
+            data.state
+                .config
+                .game_roots
+                .iter()
+                .filter(|entry| Path::new(entry) == root)
+                .count(),
             1
         );
     }
