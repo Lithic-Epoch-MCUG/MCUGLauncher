@@ -1,5 +1,6 @@
 import type {
   ActivePluginContributions,
+  ActivePluginExtension,
   ActivePluginLocale,
   ActivePluginLoginSource,
   ActivePluginTheme,
@@ -13,6 +14,7 @@ import type { SavedInfo } from "../../types/launcher";
 
 export type {
   ActivePluginContributions,
+  ActivePluginExtension,
   ActivePluginLocale,
   ActivePluginLoginSource,
   ActivePluginTheme,

@@ -543,12 +543,63 @@ pub struct ActivePluginLoginSource {
     pub auth_type: String,
 }
 
+/// 已启用插件贡献的可执行前端扩展模块（经由 `mcugl-host://plugins/...` 动态 import）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivePluginExtension {
+    pub plugin_id: String,
+    pub plugin_name: String,
+    pub version: String,
+    pub entry: String,
+    pub module_url: String,
+    pub permissions: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivePluginContributions {
     pub locales: Vec<ActivePluginLocale>,
     pub themes: Vec<ActivePluginTheme>,
     pub login_sources: Vec<ActivePluginLoginSource>,
+    pub extensions: Vec<ActivePluginExtension>,
+}
+
+/// 安全读取已安装插件内的单个静态资源文件（供 `mcugl-host://plugins/<id>/<path>` 使用）。
+pub fn read_enabled_plugin_asset(
+    data_dir: &Path,
+    identifier: &str,
+    relative: &str,
+) -> Result<Vec<u8>, String> {
+    frontends::validate_identifier(identifier)?;
+    let relative = relative.trim();
+    if relative.is_empty() || !frontends::is_safe_icon_relative(relative) {
+        return Err("非法的插件资源相对路径".into());
+    }
+    let all = list(data_dir)?;
+    let best = all
+        .into_iter()
+        .filter(|plugin| plugin.identifier == identifier)
+        .max_by_key(|plugin| semver::Version::parse(&plugin.version).ok())
+        .ok_or_else(|| format!("插件 {identifier} 未安装"))?;
+    let canonical_root = best
+        .dir
+        .canonicalize()
+        .map_err(|error| format!("解析插件目录失败：{error}"))?;
+    let resolved = best
+        .dir
+        .join(relative)
+        .canonicalize()
+        .map_err(|_| format!("插件资源不存在：{relative}"))?;
+    if !resolved.starts_with(&canonical_root) || !resolved.is_file() {
+        return Err("插件资源路径越界".into());
+    }
+    let size = fs::metadata(&resolved)
+        .map_err(|error| error.to_string())?
+        .len();
+    if size > 16 * 1024 * 1024 {
+        return Err("插件资源文件过大".into());
+    }
+    fs::read(&resolved).map_err(|error| error.to_string())
 }
 
 fn read_bounded_utf8(path: &Path, max_bytes: u64) -> Result<String, String> {
@@ -647,6 +698,21 @@ pub fn load_active_contributions(
                 name: source.name.clone(),
                 api_url: source.api_url.clone(),
                 auth_type: source.auth_type.clone(),
+            });
+        }
+
+        if let Some(ext) = &plugin.contributes.extension {
+            let origin = crate::host_protocol::host_protocol_origin();
+            out.extensions.push(ActivePluginExtension {
+                plugin_id: plugin.identifier.clone(),
+                plugin_name: plugin.name.clone(),
+                version: plugin.version.clone(),
+                entry: ext.entry.clone(),
+                module_url: format!(
+                    "{origin}/plugins/{}/{}?v={}",
+                    plugin.identifier, ext.entry, plugin.version
+                ),
+                permissions: ext.permissions.clone(),
             });
         }
     }
@@ -830,7 +896,8 @@ mod tests {
             "contributes": {
                 "locales": [{ "code": "ja-JP", "name": "日本語", "file": "locales/ja-JP.json" }],
                 "themes": [{ "id": "cyber", "name": "Cyber", "css": "themes/cyber.css" }],
-                "loginSources": [{ "name": "Demo Skin", "apiUrl": "https://skin.example.com/api/yggdrasil", "authType": "yggdrasil" }]
+                "loginSources": [{ "name": "Demo Skin", "apiUrl": "https://skin.example.com/api/yggdrasil", "authType": "yggdrasil" }],
+                "extension": { "entry": "ext/index.js", "permissions": ["kernel:read"] }
             }
         }"#;
         let zip = make_zip(&[
@@ -840,6 +907,7 @@ mod tests {
                 r#"{"nav":{"home":"ホーム"}}"#.as_bytes(),
             ),
             ("themes/cyber.css", b":root { --app-accent: #ff00aa; }"),
+            ("ext/index.js", b"export function activate() {}"),
         ]);
         fs::write(&pkg_path, zip).unwrap();
         install(temp.path(), &pkg_path).unwrap();
@@ -852,5 +920,14 @@ mod tests {
         assert!(active.themes[0].css.contains("--app-accent"));
         assert_eq!(active.login_sources.len(), 1);
         assert_eq!(active.login_sources[0].name, "Demo Skin");
+        assert_eq!(active.extensions.len(), 1);
+        assert!(
+            active.extensions[0]
+                .module_url
+                .contains("/plugins/com.example.decl/ext/index.js?v=1.0.0")
+        );
+        let asset =
+            read_enabled_plugin_asset(temp.path(), "com.example.decl", "ext/index.js").unwrap();
+        assert_eq!(asset, b"export function activate() {}");
     }
 }

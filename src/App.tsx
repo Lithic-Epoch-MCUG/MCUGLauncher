@@ -8,6 +8,7 @@ import Shell from "./shell/Shell";
 import { ToastProvider } from "./shell/toast";
 import { LauncherProvider } from "./state/launcher";
 import { PluginContributionsProvider } from "./state/pluginContributions";
+import { PluginExtensionsProvider } from "./state/pluginExtensions";
 import { theme } from "./theme";
 import { I18nProvider } from "./i18n";
 
@@ -19,9 +20,11 @@ export default function App() {
         <I18nProvider>
           <ToastProvider>
             {packImport ? <PackImportWindow /> : <LauncherProvider>
-              <ErrorBoundary>
-                <Shell />
-              </ErrorBoundary>
+              <PluginExtensionsProvider>
+                <ErrorBoundary>
+                  <Shell />
+                </ErrorBoundary>
+              </PluginExtensionsProvider>
               <GlobalTooltip />
               {isDemoMode() ? <DemoBadge /> : null}
             </LauncherProvider>}

@@ -16,8 +16,10 @@ import launchIcon from "../assets/icons/capsule/LaunchIcon.svg";
 import launchIconActive from "../assets/icons/capsule/LaunchIconActive.svg";
 import settingsIcon from "../assets/icons/capsule/SettingsIcon.svg";
 import settingsIconActive from "../assets/icons/capsule/SettingsIconActive.svg";
+import cubeIcon from "../assets/icons/ui/cube.svg";
 import HomePage from "../pages/HomePage";
 import type { DiscoverSectionKey } from "../pages/DiscoverPage";
+import { PluginMountView, usePluginExtensions } from "../state/pluginExtensions";
 
 const AccountPage = lazy(() => import("../pages/AccountPage"));
 const DiscoverPage = lazy(() => import("../pages/DiscoverPage"));
@@ -32,9 +34,10 @@ import LiquidGlassBackdrop from "./LiquidGlassBackdrop";
 import { NavigationContext } from "./navigation";
 import { resolveActiveWallpaper, useWallpaper } from "./wallpaper";
 
-type PageKey = "home" | "discover" | "download" | "settings" | "account" | "instances";
+type BuiltInPageKey = "home" | "discover" | "download" | "settings" | "account" | "instances";
+type PageKey = BuiltInPageKey | `plugin:${string}`;
 
-const NAV: { key: PageKey; labelKey: string; icon: string; iconActive: string }[] = [
+const NAV: { key: BuiltInPageKey; labelKey: string; icon: string; iconActive: string }[] = [
   { key: "home", labelKey: "nav.home", icon: launchIcon, iconActive: launchIconActive },
   { key: "discover", labelKey: "nav.discover", icon: DiscoverIcon, iconActive: DiscoverIconActive },
   { key: "download", labelKey: "nav.download", icon: downloadIcon, iconActive: downloadIconActive },
@@ -45,6 +48,7 @@ const NAV: { key: PageKey; labelKey: string; icon: string; iconActive: string }[
 /** 应用外壳：悬浮胶囊导航 + 页面宿主 + 后端错误提示（Toast 由 App 统一提供）。 */
 export default function Shell() {
   const { error, refreshTasks } = useLauncher();
+  const { pages: pluginPages, emitHook, setNavigator } = usePluginExtensions();
   const { notify } = useToast();
   const { locale, t } = useI18n();
   const backgroundStyle = useBackgroundStyle();
@@ -249,6 +253,38 @@ export default function Shell() {
   }, [go]);
   const goHome = useCallback(() => go("home"), [go]);
 
+  // 将导航函数与页面切换事件暴露给前端扩展插件
+  useEffect(() => {
+    setNavigator((target) => {
+      if (
+        target === "home"
+        || target === "discover"
+        || target === "download"
+        || target === "settings"
+        || target === "account"
+        || target === "instances"
+        || target.startsWith("plugin:")
+      ) {
+        go(target as PageKey);
+      }
+    });
+    return () => setNavigator(null);
+  }, [go, setNavigator]);
+
+  useEffect(() => {
+    emitHook("page:change", { page: shown });
+  }, [emitHook, shown]);
+
+  useEffect(() => {
+    if (
+      typeof page === "string"
+      && page.startsWith("plugin:")
+      && !pluginPages.some((item) => item.fullKey === page)
+    ) {
+      go("home");
+    }
+  }, [go, page, pluginPages]);
+
   const consumeExternalSource = useCallback((request: PendingExternalSource) => {
     setPendingExternalSource((current) => current === request ? null : current);
   }, []);
@@ -359,6 +395,21 @@ export default function Shell() {
         />
       );
       break;
+    default: {
+      const pluginPage = pluginPages.find((item) => item.fullKey === shown);
+      content = pluginPage ? (
+        <div className="subpage" style={{ padding: 20 }}>
+          <PluginMountView
+            key={pluginPage.fullKey}
+            mount={pluginPage.mount}
+            pluginName={pluginPage.pluginName}
+          />
+        </div>
+      ) : (
+        <HomePage />
+      );
+      break;
+    }
   }
 
   const stageClass = [
@@ -444,6 +495,19 @@ export default function Shell() {
                   >
                     <img src={item.key === activeKey ? item.iconActive : item.icon} alt="" width={16} height={16} />
                     {t(item.labelKey)}
+                  </button>
+                ))}
+                {pluginPages.map((item) => (
+                  <button
+                    key={item.fullKey}
+                    type="button"
+                    data-page={item.fullKey}
+                    aria-pressed={item.fullKey === activeKey}
+                    className={`btn topnav ${item.fullKey === activeKey ? "active" : ""}`}
+                    onClick={() => goTop(item.fullKey as PageKey)}
+                  >
+                    <img src={cubeIcon} alt="" width={16} height={16} />
+                    {item.label}
                   </button>
                 ))}
               </nav>

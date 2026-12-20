@@ -38,6 +38,7 @@ export {
 
 export type {
   ActivePluginContributions,
+  ActivePluginExtension,
   ActivePluginLocale,
   ActivePluginLoginSource,
   ActivePluginTheme,
@@ -76,5 +77,15 @@ export {
   type LiquidGlassWasmModule,
   type RawLiquidGlassInstance,
 } from "./liquidGlass.js";
+
+export type {
+  PluginExtensionContext,
+  PluginExtensionModule,
+  PluginHookMap,
+  PluginNavPageContribution,
+  PluginStorage,
+  PluginWidgetContribution,
+  PluginWidgetSlot,
+} from "./extension.js";
 
 export * from "./methods.js";

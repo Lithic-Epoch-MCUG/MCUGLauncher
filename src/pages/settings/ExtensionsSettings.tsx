@@ -19,6 +19,11 @@ import SettingsCard from "./SettingsCard";
 import { useSettingsData } from "./SettingsData";
 import { useSettingsStatus } from "./useSettingsStatus";
 import { usePluginContributions } from "../../state/pluginContributions";
+import {
+  PluginMountView,
+  usePluginExtensions,
+  usePluginWidgets,
+} from "../../state/pluginExtensions";
 
 interface ExtensionsSettingsProps {
   active: boolean;
@@ -85,6 +90,8 @@ export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) 
   const { say } = useSettingsStatus();
   const { resourceVersions, refreshSettingsResources } = useSettingsData();
   const { refreshPluginContributions } = usePluginContributions();
+  const { extensionErrors } = usePluginExtensions();
+  const settingsWidgets = usePluginWidgets("settings.panel");
   const [official, setOfficial] = useState<OfficialFrontendManifest>(DEFAULT_OFFICIAL_MANIFEST);
   const [plugins, setPlugins] = useState<PluginSummary[] | null>(null);
   const [icons, setIcons] = useState<Record<string, string | null>>({});
@@ -370,6 +377,9 @@ export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) 
                       {tags.length > 0 ? ` · ${tags.join(" / ")}` : ""}
                     </span>
                     {item.description ? <span className="muted">{item.description}</span> : null}
+                    {extensionErrors[item.identifier] ? (
+                      <span className="status">扩展加载失败：{extensionErrors[item.identifier]}</span>
+                    ) : null}
                   </div>
                 </div>
                 <div className="settings-actions">
@@ -407,6 +417,19 @@ export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) 
           })
         )}
       </SettingsCard>
+
+      {settingsWidgets.length > 0 ? (
+        <SettingsCard title="插件扩展面板">
+          {settingsWidgets.map((widget) => (
+            <div className="setting-row" key={widget.fullKey} style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+              <span className="setting-title">
+                {widget.title} <span className="muted">· {widget.pluginName}</span>
+              </span>
+              <PluginMountView mount={widget.mount} pluginName={widget.pluginName} />
+            </div>
+          ))}
+        </SettingsCard>
+      ) : null}
 
       {pending ? (
         <Modal

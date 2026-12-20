@@ -14,7 +14,7 @@ pub struct LiquidGlassRuntimeInfo {
     pub wasm_url: String,
 }
 
-fn host_protocol_origin() -> String {
+pub(crate) fn host_protocol_origin() -> String {
     if cfg!(any(windows, target_os = "android")) {
         format!("http://{HOST_SCHEME}.localhost")
     } else {
@@ -141,11 +141,78 @@ pub(crate) fn host_switcher_url() -> Result<tauri::Url, String> {
         .map_err(|error| format!("构造选择窗口地址失败：{error}"))
 }
 
-/// 响应 `mcugl-host://` 宿主内置页面与资源，避免宿主弹窗与 GPU 运行时代码混入前端包 `dist/`。
+fn guess_plugin_mime(path: &str) -> &'static str {
+    match std::path::Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("js" | "mjs") => "application/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("wasm") => "application/wasm",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("html" | "htm") => "text/html; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+fn respond_plugin_asset(
+    config_dir: &std::path::Path,
+    enabled_plugins: &[String],
+    rest: &str,
+) -> tauri::http::Response<Vec<u8>> {
+    let Some((identifier, rel_path)) = rest.split_once('/') else {
+        return tauri::http::Response::builder()
+            .status(404)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .body(b"Not Found".to_vec())
+            .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()));
+    };
+    if !enabled_plugins.iter().any(|id| id == identifier) {
+        return tauri::http::Response::builder()
+            .status(403)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .body(b"Plugin Not Enabled".to_vec())
+            .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()));
+    }
+    match crate::plugins::read_enabled_plugin_asset(config_dir, identifier, rel_path) {
+        Ok(bytes) => tauri::http::Response::builder()
+            .status(200)
+            .header("Content-Type", guess_plugin_mime(rel_path))
+            .header("Access-Control-Allow-Origin", "*")
+            .header("Cross-Origin-Resource-Policy", "cross-origin")
+            .header("Cache-Control", "no-store")
+            .body(bytes)
+            .unwrap_or_else(|_| tauri::http::Response::new(Vec::new())),
+        Err(_) => tauri::http::Response::builder()
+            .status(404)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .body(b"Not Found".to_vec())
+            .unwrap_or_else(|_| tauri::http::Response::new(Vec::new())),
+    }
+}
+
+/// 响应 `mcugl-host://` 宿主内置页面与资源，避免宿主弹窗、GPU 与插件脚本混入前端包 `dist/`。
 pub(crate) fn respond_host_protocol(
+    app: &tauri::AppHandle,
     request: &tauri::http::Request<Vec<u8>>,
 ) -> tauri::http::Response<Vec<u8>> {
     let path = request.uri().path();
+    if let Some(rest) = path.strip_prefix("/plugins/")
+        && let Some(backend) = tauri::Manager::try_state::<crate::state::Backend>(app)
+    {
+        let enabled = backend
+            .data
+            .lock()
+            .map(|data| data.state.config.enabled_plugins.clone())
+            .unwrap_or_default();
+        return respond_plugin_asset(backend.config_dir(), &enabled, rest);
+    }
     let (status, mime, body, cross_origin): (u16, &str, &[u8], bool) = match path {
         "/" | "/switcher.html" => (
             200,

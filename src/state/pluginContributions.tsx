@@ -10,6 +10,7 @@ import {
 import {
   getActivePluginContributions,
   type ActivePluginContributions,
+  type ActivePluginExtension,
   type ActivePluginLocale,
   type ActivePluginLoginSource,
   type ActivePluginTheme,
@@ -20,6 +21,7 @@ const EMPTY_CONTRIBUTIONS: ActivePluginContributions = {
   locales: [],
   themes: [],
   loginSources: [],
+  extensions: [],
 };
 
 interface PluginContributionsValue {
@@ -27,6 +29,7 @@ interface PluginContributionsValue {
   locales: ActivePluginLocale[];
   themes: ActivePluginTheme[];
   loginSources: ActivePluginLoginSource[];
+  extensions: ActivePluginExtension[];
   refreshPluginContributions: () => Promise<void>;
 }
 
@@ -35,6 +38,7 @@ const PluginContributionsContext = createContext<PluginContributionsValue>({
   locales: [],
   themes: [],
   loginSources: [],
+  extensions: [],
   refreshPluginContributions: async () => {},
 });
 
@@ -61,6 +65,7 @@ export function PluginContributionsProvider({ children }: { children: ReactNode 
         locales: Array.isArray(next.locales) ? next.locales : [],
         themes: Array.isArray(next.themes) ? next.themes : [],
         loginSources: Array.isArray(next.loginSources) ? next.loginSources : [],
+        extensions: Array.isArray(next.extensions) ? next.extensions : [],
       });
     } catch {
       /* 插件贡献读取失败时不阻断主界面 */
@@ -111,9 +116,10 @@ export function PluginContributionsProvider({ children }: { children: ReactNode 
       locales: data.locales,
       themes: data.themes,
       loginSources: data.loginSources,
+      extensions: data.extensions,
       refreshPluginContributions,
     }),
-    [ready, data.locales, data.themes, data.loginSources, refreshPluginContributions],
+    [ready, data.locales, data.themes, data.loginSources, data.extensions, refreshPluginContributions],
   );
 
   return (

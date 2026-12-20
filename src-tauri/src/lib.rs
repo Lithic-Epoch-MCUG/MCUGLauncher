@@ -500,7 +500,9 @@ pub fn run() {
                 .unwrap_or_default();
             frontend::respond(frontend.as_ref(), &request)
         })
-        .register_uri_scheme_protocol(HOST_SCHEME, |_ctx, request| respond_host_protocol(&request))
+        .register_uri_scheme_protocol(HOST_SCHEME, |ctx, request| {
+            respond_host_protocol(ctx.app_handle(), &request)
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(move |app| {

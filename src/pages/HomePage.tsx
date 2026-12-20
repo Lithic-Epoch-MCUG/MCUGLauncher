@@ -16,6 +16,11 @@ import { useHomeAlignment } from "../shell/homeAlignment";
 import { useNavigation } from "../shell/navigation";
 import { useToast } from "../shell/toast";
 import { useLauncher } from "../state/launcher";
+import {
+  PluginMountView,
+  usePluginExtensions,
+  usePluginWidgets,
+} from "../state/pluginExtensions";
 import LaunchToast from "./home/LaunchToast";
 import {
   deriveLaunchPresentation,
@@ -61,6 +66,8 @@ function playerTypeText(player: PlayerInfo): string {
 export default function HomePage() {
   const { openAccount, openInstanceManager } = useNavigation();
   const { notify } = useToast();
+  const { emitHook } = usePluginExtensions();
+  const homeWidgets = usePluginWidgets("home.widget");
   const {
     overview,
     accounts,
@@ -427,8 +434,11 @@ export default function HomePage() {
     bumpCards();
     submittingRef.current = true;
     setSubmitting(true);
+    const launchAccountId = overview.activeAccountId ?? "";
+    emitHook("launch:before", { instanceId: current.id, accountId: launchAccountId });
     try {
-      const result = await launchGame(current.id, overview.activeAccountId ?? "");
+      const result = await launchGame(current.id, launchAccountId);
+      emitHook("launch:after", { instanceId: current.id, accountId: launchAccountId, ok: true });
       const displayName = current.displayName || current.name;
       settledLaunchSessionsRef.current.delete(result.sessionId);
       notifiedCrashSessionsRef.current.delete(result.sessionId);
@@ -446,6 +456,7 @@ export default function HomePage() {
       });
       void Promise.allSettled([refreshTasks(), refreshGames()]);
     } catch (error) {
+      emitHook("launch:after", { instanceId: current.id, accountId: launchAccountId, ok: false });
       notify(extractErrorMessage(error) || "启动失败。");
     } finally {
       submittingRef.current = false;
@@ -682,6 +693,32 @@ export default function HomePage() {
 
   return (
     <div className="home" ref={hostRef}>
+      {homeWidgets.length > 0 ? (
+        <div
+          style={{
+            position: "absolute",
+            top: 88,
+            left: 24,
+            zIndex: 4,
+            display: "grid",
+            gap: 10,
+            maxWidth: 320,
+          }}
+        >
+          {homeWidgets.map((widget) => (
+            <div
+              key={widget.fullKey}
+              className="glass-surface"
+              style={{ padding: "10px 14px", borderRadius: 14 }}
+            >
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+                {widget.title} <span className="muted">· {widget.pluginName}</span>
+              </div>
+              <PluginMountView mount={widget.mount} pluginName={widget.pluginName} />
+            </div>
+          ))}
+        </div>
+      ) : null}
       {/* 点击启动时的水波层，位于按钮之下、胶囊之下的同一平面 */}
       <div className="ripple-layer" aria-hidden="true">
         {ripples.map((item) => (
