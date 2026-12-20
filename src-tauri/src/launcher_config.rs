@@ -47,6 +47,9 @@ pub(crate) struct LauncherConfig {
     /// 选中的第三方前端 identifier；`None` 表示使用官方前端。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frontend: Option<String>,
+    /// 已启用的插件 identifier 列表（用于语言包、主题、登录源、扩展脚本等叠加型贡献点）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enabled_plugins: Vec<String>,
     /// 是否启用窗口级「强制切回官方前端包」快捷键（默认关闭）。
     #[serde(default)]
     pub escape_shortcut_enabled: bool,
@@ -89,6 +92,7 @@ impl Default for LauncherConfig {
             custom_data_sources: DataSourceSet::default(),
             data_source_mode: "default".into(),
             frontend: None,
+            enabled_plugins: Vec::new(),
             escape_shortcut_enabled: false,
             escape_shortcut: default_escape_shortcut(),
             community_key: None,

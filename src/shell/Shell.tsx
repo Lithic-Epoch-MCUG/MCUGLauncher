@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { LiquidGlassRect } from "@mcugl/frontpack-sdk";
+import type { LiquidGlassRect } from "@mcugl/plugin-sdk";
 import * as accountsApi from "../api/commands/accounts";
 import { LOGIN_SOURCES } from "../config/loginSources";
 import type { PendingExternalSource } from "../pages/AccountPage";

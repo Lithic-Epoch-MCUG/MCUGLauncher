@@ -45,7 +45,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/check-backend-sdk.mjs --sdk packages/frontpack-sdk
+      - run: node scripts/check-backend-sdk.mjs --sdk packages/plugin-sdk
 
   frontend:
     runs-on: ubuntu-latest

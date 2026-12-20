@@ -380,10 +380,10 @@ fn summary(identifier: String, frontend: Frontend) -> InstalledFrontend {
     }
 }
 
-/// 解析前端图标：清单里的 `icon` 优先，否则用同目录的 `icon.png`。
-/// 不存在、越界、空文件或超过 512 KiB 都返回 `None`（宿主显示占位图标）。
-fn icon_file(dir: &Path, manifest: &FrontendManifest) -> Option<PathBuf> {
-    let relative = manifest.icon.as_deref().unwrap_or(DEFAULT_ICON);
+/// 解析包内图标：显式路径优先，否则回退同目录的 `icon.png`。
+/// 不存在、越界、空文件或超过 512 KiB 都返回 `None`。
+pub(crate) fn resolve_icon_file(dir: &Path, explicit: Option<&str>) -> Option<PathBuf> {
+    let relative = explicit.unwrap_or(DEFAULT_ICON);
     if relative.is_empty() || relative.len() > 256 || !is_safe_icon_relative(relative) {
         return None;
     }
@@ -399,7 +399,11 @@ fn icon_file(dir: &Path, manifest: &FrontendManifest) -> Option<PathBuf> {
     Some(resolved)
 }
 
-fn is_safe_icon_relative(path: &str) -> bool {
+fn icon_file(dir: &Path, manifest: &FrontendManifest) -> Option<PathBuf> {
+    resolve_icon_file(dir, manifest.icon.as_deref())
+}
+
+pub(crate) fn is_safe_icon_relative(path: &str) -> bool {
     !path.starts_with('/')
         && !path.ends_with('/')
         && !path.contains('\\')
@@ -463,7 +467,7 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-fn unique_suffix() -> String {
+pub(crate) fn unique_suffix() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
@@ -475,7 +479,7 @@ fn unique_suffix() -> String {
 // 最小 zip 读取器
 // ---------------------------------------------------------------------------
 
-struct ZipEntry {
+pub(crate) struct ZipEntry {
     name: String,
     method: u16,
     crc32: u32,
@@ -510,7 +514,7 @@ fn find_eocd(data: &[u8]) -> Result<usize, String> {
     Err("不是有效的 zip 包（找不到目录结尾标记）".into())
 }
 
-fn parse_zip(data: &[u8]) -> Result<Vec<ZipEntry>, String> {
+pub(crate) fn parse_zip(data: &[u8]) -> Result<Vec<ZipEntry>, String> {
     let eocd = find_eocd(data)?;
     let count = u16_at(data, eocd + 10)?;
     let cd_size = u32_at(data, eocd + 12)? as usize;
@@ -646,7 +650,11 @@ fn validate_zip_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn extract(entries: &[ZipEntry], archive: &[u8], target: &Path) -> Result<(), PackageError> {
+pub(crate) fn extract(
+    entries: &[ZipEntry],
+    archive: &[u8],
+    target: &Path,
+) -> Result<(), PackageError> {
     for entry in entries {
         let relative = entry.name.trim_end_matches('/');
         let mut destination = target.to_path_buf();

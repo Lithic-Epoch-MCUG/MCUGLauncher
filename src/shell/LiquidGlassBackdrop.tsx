@@ -6,7 +6,7 @@ import {
   type LiquidGlassBackgroundSource,
   type LiquidGlassRect,
   type LiquidGlassSurface,
-} from "@mcugl/frontpack-sdk";
+} from "@mcugl/plugin-sdk";
 
 export interface LiquidGlassBackdropProps {
   /** 当前壁纸（图片 URL 或纯色）。 */
@@ -38,7 +38,7 @@ function validRect(rect: LiquidGlassRect | null): rect is LiquidGlassRect {
 /**
  * 基于宿主 `liquid-rust` WebGPU 运行时的全窗液态玻璃层。
  *
- * 通过 `@mcugl/frontpack-sdk` 统一驱动，仅在宿主注入运行时且 WebGPU 可用时激活；
+ * 通过 `@mcugl/plugin-sdk` 统一驱动，仅在宿主注入运行时且 WebGPU 可用时激活；
  * 不可用或初始化失败时静默保持 CSS 磨砂降级，不阻塞页面交互。
  */
 export default function LiquidGlassBackdrop({

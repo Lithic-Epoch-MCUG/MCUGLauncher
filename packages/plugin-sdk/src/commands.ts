@@ -41,7 +41,13 @@ import type {
   UninstallPreviewInfo,
   VanillaVersionInfo,
 } from "./generated.js";
-import type { FrontendList, FrontendSummary, KernelManifest } from "./manifest.js";
+import type {
+  FrontendList,
+  FrontendSummary,
+  KernelManifest,
+  PluginList,
+  PluginSummary,
+} from "./manifest.js";
 
 /** Resource snapshots keep epoch/revision; only the payload is command-specific. */
 export interface Snapshot<T> {
@@ -232,6 +238,11 @@ export interface CommandArgsMap {
   remove_frontend: { identifier: string; version?: string; expectedRevision: number };
   reload_frontend: undefined;
   read_frontend_icon: { identifier: string; version?: string };
+  list_plugins: undefined;
+  read_plugin_icon: { identifier: string; version?: string };
+  install_plugin: { path: string };
+  set_plugin_enabled: { identifier: string; enabled: boolean; expectedRevision: number };
+  remove_plugin: { identifier: string; version?: string; expectedRevision: number };
 }
 
 export interface CommandResultMap {
@@ -320,6 +331,11 @@ export interface CommandResultMap {
   remove_frontend: SavedInfo;
   reload_frontend: SavedInfo;
   read_frontend_icon: string | null;
+  list_plugins: PluginList;
+  read_plugin_icon: string | null;
+  install_plugin: PluginSummary;
+  set_plugin_enabled: SavedInfo;
+  remove_plugin: SavedInfo;
 }
 
 export type CommandName = keyof CommandArgsMap;
@@ -416,6 +432,11 @@ export const HOST_COMMANDS = [
   "remove_frontend",
   "reload_frontend",
   "read_frontend_icon",
+  "list_plugins",
+  "read_plugin_icon",
+  "install_plugin",
+  "set_plugin_enabled",
+  "remove_plugin",
 ] as const satisfies readonly (keyof CommandArgsMap)[];
 
 export const ALL_COMMANDS: readonly CommandName[] = [...KERNEL_METHODS, ...HOST_COMMANDS];

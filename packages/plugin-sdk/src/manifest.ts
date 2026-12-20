@@ -67,3 +67,60 @@ export interface FrontendList {
   active: string | null;
   items: FrontendSummary[];
 }
+
+export interface PluginFrontendContribution {
+  entry: string;
+}
+
+export interface PluginLocaleContribution {
+  code: string;
+  name: string;
+  file: string;
+}
+
+export interface PluginThemeContribution {
+  id: string;
+  name: string;
+  css: string;
+}
+
+export interface PluginLoginSourceContribution {
+  name: string;
+  apiUrl: string;
+  authType: "yggdrasil" | "oauth" | string;
+}
+
+export interface PluginExtensionContribution {
+  entry: string;
+  permissions: string[];
+}
+
+export interface PluginContributions {
+  frontend?: PluginFrontendContribution | null;
+  locales?: PluginLocaleContribution[];
+  themes?: PluginThemeContribution[];
+  loginSources?: PluginLoginSourceContribution[];
+  extension?: PluginExtensionContribution | null;
+}
+
+/** One installed unified plugin package (`.mcuglp` or legacy `.mcuglf`). */
+export interface PluginSummary {
+  identifier: string;
+  name: string;
+  version: string;
+  kernelApi: string;
+  author?: string | null;
+  description?: string | null;
+  homepage?: string | null;
+  hasIcon: boolean;
+  contributes: PluginContributions;
+  legacyFrontend: boolean;
+  activeFrontend: boolean;
+  enabled: boolean;
+}
+
+export interface PluginList {
+  activeFrontend: string | null;
+  enabled: string[];
+  items: PluginSummary[];
+}

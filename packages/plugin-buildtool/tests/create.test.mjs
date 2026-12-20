@@ -260,10 +260,10 @@ test("名称里的引号与尖括号会按文件类型转义", () => {
 
 test("脚手架包自己的 npm run build 只给提示", () => {
   const pkg = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
-  assert.equal(pkg.name, "@mcugl/frontpack-buildtool");
+  assert.equal(pkg.name, "@mcugl/plugin-buildtool");
   assert.ok(pkg.scripts.build, "应有 build 脚本，避免 Missing script");
   assert.match(pkg.scripts.build, /no build step/);
-  assert.match(pkg.scripts.build, /@mcugl\/frontpack-buildtool/);
+  assert.match(pkg.scripts.build, /@mcugl\/plugin-buildtool/);
 });
 
 test("identifier 校验与 Rust 安装器保持一致", () => {
@@ -320,12 +320,12 @@ test("--layout simple 生成 vite-react-simple 工程", () => {
   assert.match(app, /kernel\.launchGame/);
   assert.match(app, /kernel\.selectInstance/);
   const kernel = readFileSync(join(src, "kernel.ts"), "utf8");
-  assert.match(kernel, /@mcugl\/frontpack-sdk/);
+  assert.match(kernel, /@mcugl\/plugin-sdk/);
   assert.match(kernel, /export const kernel = createKernel\(\);/);
 
   const packageJson = JSON.parse(readFileSync(join(target, "package.json"), "utf8"));
   assert.equal(packageJson.scripts.pack, "node scripts/pack.mjs dist/frontend");
-  assert.ok(packageJson.dependencies["@mcugl/frontpack-sdk"], "应依赖 @mcugl/frontpack-sdk");
+  assert.ok(packageJson.dependencies["@mcugl/plugin-sdk"], "应依赖 @mcugl/plugin-sdk");
   assert.ok(existsSync(join(target, "scripts", "kernel-methods.json")));
 
   const badLayout = runCli([tempProject(), "--yes", "--layout", "nope"]);
@@ -338,10 +338,10 @@ test("vite-react-simple 的命令页覆盖全部 77 个内核方法", async () =
     join(packageRoot, "templates", "vite-react-simple", "frontend", "src", "kernel.ts"),
     "utf8",
   );
-  assert.match(kernel, /@mcugl\/frontpack-sdk/, "应从 @mcugl/frontpack-sdk 导入内核方法表");
+  assert.match(kernel, /@mcugl\/plugin-sdk/, "应从 @mcugl/plugin-sdk 导入内核方法表");
   assert.match(kernel, /export const ALL_METHODS = KERNEL_METHODS;/, "应导出 ALL_METHODS");
 
-  const { KERNEL_METHODS } = await import("@mcugl/frontpack-sdk");
+  const { KERNEL_METHODS } = await import("@mcugl/plugin-sdk");
   const canonical = JSON.parse(
     readFileSync(join(packageRoot, "shared", "kernel-methods.json"), "utf8"),
   ).methods;

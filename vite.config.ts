@@ -13,9 +13,9 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     build: { outDir: demo ? "dist-demo" : "dist" },
 
-    // `@mcugl/frontpack-sdk` 为零依赖纯 ESM，排除预构建避免本地同步 dist 后命中旧缓存导致白屏。
+    // `@mcugl/plugin-sdk` 为零依赖纯 ESM，排除预构建避免本地同步 dist 后命中旧缓存导致白屏。
     optimizeDeps: {
-      exclude: ["@mcugl/frontpack-sdk"],
+      exclude: ["@mcugl/plugin-sdk"],
     },
 
     // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

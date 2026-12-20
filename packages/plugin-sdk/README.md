@@ -1,4 +1,4 @@
-# @mcugl/frontpack-sdk
+# @mcugl/plugin-sdk
 
 Typed client for the MCUGL Launcher kernel (`mcugl.kernel/v1`).
 
@@ -7,7 +7,7 @@ runtime dependency, or a demo backend: it calls the same Tauri commands the
 launcher's own frontend calls, with the same names and arguments.
 
 ```ts
-import { createKernel, KernelError } from "@mcugl/frontpack-sdk";
+import { createKernel, KernelError } from "@mcugl/plugin-sdk";
 
 const kernel = createKernel();
 if (!kernel.available) {
@@ -50,7 +50,7 @@ errors are identical; `kernel.call` stays fully supported and the two can be
 mixed freely.
 
 ```ts
-import { createKernel } from "@mcugl/frontpack-sdk";
+import { createKernel } from "@mcugl/plugin-sdk";
 
 const kernel = createKernel();
 
@@ -99,7 +99,7 @@ import {
   createLiquidGlassSurface,
   isLiquidGlassAvailable,
   renderBackgroundToBitmap,
-} from "@mcugl/frontpack-sdk";
+} from "@mcugl/plugin-sdk";
 
 if (isLiquidGlassAvailable()) {
   const bitmap = await renderBackgroundToBitmap(

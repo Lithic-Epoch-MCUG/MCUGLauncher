@@ -1,6 +1,13 @@
-import type { KernelManifest } from "@mcugl/frontpack-sdk";
+import type {
+  KernelManifest,
+  PluginContributions,
+  PluginList,
+  PluginSummary,
+} from "@mcugl/plugin-sdk";
 import { callHost } from "../invoke";
 import type { SavedInfo } from "../../types/launcher";
+
+export type { PluginContributions, PluginList, PluginSummary };
 
 /** 已安装前端包的一条记录（同一 identifier 可能装了多个版本）。 */
 export interface FrontendSummary {
@@ -50,6 +57,30 @@ export const reloadFrontend = () => callHost<SavedInfo>("reload_frontend");
 /** 卸载前端包；`version` 为 null 时卸载该 identifier 的全部版本。 */
 export const removeFrontend = (identifier: string, version: string | null, expectedRevision: number) =>
   callHost<SavedInfo>("remove_frontend", { identifier, version, expectedRevision });
+
+/** 列出全部已安装插件（统一包含 `.mcuglp` 与历史 `.mcuglf`）。 */
+export const listPlugins = () => callHost<PluginList>("list_plugins");
+
+/** 读取已安装插件的图标，返回 `data:` URL；没有图标时返回 null。 */
+export const readPluginIcon = (identifier: string, version: string | null) =>
+  callHost<string | null>("read_plugin_icon", { identifier, version });
+
+/** 从 `.mcuglp` / `.mcuglf` / `.zip` 导入统一插件包。 */
+export const installPlugin = (path: string) => callHost<PluginSummary>("install_plugin", { path });
+
+/** 启用或停用叠加型插件（语言包、主题、登录来源、扩展脚本等）。 */
+export const setPluginEnabled = (
+  identifier: string,
+  enabled: boolean,
+  expectedRevision: number,
+) => callHost<SavedInfo>("set_plugin_enabled", { identifier, enabled, expectedRevision });
+
+/** 卸载插件（覆盖新 `plugins/` 与历史 `frontends/`）；`version` 为 null 时卸载全部版本。 */
+export const removePlugin = (
+  identifier: string,
+  version: string | null,
+  expectedRevision: number,
+) => callHost<SavedInfo>("remove_plugin", { identifier, version, expectedRevision });
 
 export interface EscapeShortcutConfig {
   enabled: boolean;

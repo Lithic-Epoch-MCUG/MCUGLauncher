@@ -1,7 +1,7 @@
 //! MCUGLauncher 宿主内置的 `liquid-rust` WebGPU (WASM) 运行时。
 //!
 //! 由宿主通过 `mcugl-host://liquid-glass/` 统一分发，供官方前端与第三方前端包
-//! 通过 `@mcugl/frontpack-sdk` 直接驱动 GPU 加速的液态玻璃渲染。
+//! 通过 `@mcugl/plugin-sdk` 直接驱动 GPU 加速的液态玻璃渲染。
 #![cfg(target_arch = "wasm32")]
 
 use liquid_rust::{

@@ -2,7 +2,7 @@
 
 > 本文记录当前 V2 接口，是前后端实现的基准。设计原则与迁移验收记录见 [BACKEND_V2.md](BACKEND_V2.md)。
 
-前端通过 `src/api/commands/` 和 `@mcugl/frontpack-sdk` 调用后端。**所有读取与写入都是命令**。前端不依赖事件推送；需要刷新时由页面在命令返回后调用对应的查询命令。事件仅作为后端可选的通知能力保留。
+前端通过 `src/api/commands/` 和 `@mcugl/plugin-sdk` 调用后端。**所有读取与写入都是命令**。前端不依赖事件推送；需要刷新时由页面在命令返回后调用对应的查询命令。事件仅作为后端可选的通知能力保留。
 
 本文档是唯一的契约清单：改动命令名、参数或事件时必须同步修改本文档、`src/api/commands/*.ts` 与 `src/types/launcher.ts`。
 
@@ -10,7 +10,7 @@
 
 第三方前端的安装与分发格式（`.mcuglf`）、导入/切换/卸载命令以及它们各自的错误码见 [FRONTEND_PACKAGE.md](FRONTEND_PACKAGE.md)。这四个命令是宿主管理接口，不属于内核方法表。
 
-前端作者使用的 TypeScript 类型客户端见 [KERNEL_SDK.md](KERNEL_SDK.md)（`@mcugl/frontpack-sdk`）；它只固化类型与错误模型，不改变本文档定义的方法语义。
+前端作者使用的 TypeScript 类型客户端见 [KERNEL_SDK.md](KERNEL_SDK.md)（`@mcugl/plugin-sdk`）；它只固化类型与错误模型，不改变本文档定义的方法语义。
 
 DTO 的结构以 [schemas/](../schemas/) 下的领域 Schema 为单一机器可读来源；TypeScript 通过生成文件消费 Schema，Rust 通过 Typify 在编译期生成类型，本文档只描述命令语义。
 

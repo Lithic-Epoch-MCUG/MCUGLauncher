@@ -7,12 +7,12 @@ import {
   kernelTransport,
   type KernelCommand,
   type KernelTransport,
-} from "@mcugl/frontpack-sdk";
+} from "@mcugl/plugin-sdk";
 import type { ApiError } from "../types/generated";
 
 export { KernelError };
 
-/** 本宿主额外提供的管理命令（暂未并入 `@mcugl/frontpack-sdk` 的 HOST_COMMANDS）。 */
+/** 本宿主额外提供的管理命令（暂未并入 `@mcugl/plugin-sdk` 的 HOST_COMMANDS）。 */
 const EXTRA_HOST_COMMANDS = [
   "get_escape_shortcut",
   "set_escape_shortcut",
@@ -108,7 +108,7 @@ function asBackendError(error: unknown, command: string): BackendError {
 
 /**
  * 演示模式传输层：按需加载 `src/demo/backend`（独立 chunk），以标准
- * `KernelTransport` 形态注入 `@mcugl/frontpack-sdk`。
+ * `KernelTransport` 形态注入 `@mcugl/plugin-sdk`。
  */
 const demoTransport: KernelTransport = {
   invoke: async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
@@ -141,7 +141,7 @@ async function invokeViaKernel<T>(command: string, args?: Record<string, unknown
 }
 
 /**
- * 业务内核命令唯一入口（对应 `@mcugl/frontpack-sdk` 的 `KernelCommand` 公开方法表）。
+ * 业务内核命令唯一入口（对应 `@mcugl/plugin-sdk` 的 `KernelCommand` 公开方法表）。
  * 命令名与参数约定见 docs/KERNEL_API_V1.md 与 docs/BACKEND_CONTRACT.md。
  */
 export async function call<T>(command: KernelCommand, args?: Record<string, unknown>): Promise<T> {

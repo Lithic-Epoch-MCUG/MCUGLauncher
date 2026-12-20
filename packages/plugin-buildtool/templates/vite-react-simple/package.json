@@ -12,7 +12,7 @@
   "dependencies": {
     "@chakra-ui/react": "^3.38.0",
     "@emotion/react": "^11.14.0",
-    "@mcugl/frontpack-sdk": "^0.1.4",
+    "@mcugl/plugin-sdk": "^0.2.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

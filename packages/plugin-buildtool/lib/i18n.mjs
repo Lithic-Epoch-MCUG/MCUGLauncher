@@ -89,10 +89,10 @@ const catalogs = {
     errInvalidVersion: "Invalid version: {error}",
     errNameEmpty: "Name cannot be empty",
 
-    help: `@mcugl/frontpack-buildtool — scaffold a third-party frontend for MCUGL Launcher
+    help: `@mcugl/plugin-buildtool — scaffold a third-party frontend for MCUGL Launcher
 
 Usage:
-  frontpack-buildtool [directory] [options]
+  plugin-buildtool [directory] [options]
 
 With no directory and no options in a real terminal, an interactive wizard starts
 (project name, template, identifier, and more).
@@ -117,8 +117,8 @@ Templates:
   vite-react-simple  vite-react stack, simple layout: launcher-like pages in React
 
 Examples:
-  npx @mcugl/frontpack-buildtool my-frontend
-  npx @mcugl/frontpack-buildtool my-frontend -t vite-react --layout simple --yes
+  npx @mcugl/plugin-buildtool my-frontend
+  npx @mcugl/plugin-buildtool my-frontend -t vite-react --layout simple --yes
 `,
   },
   zh: {
@@ -206,10 +206,10 @@ Examples:
     errInvalidVersion: "version 不合法：{error}",
     errNameEmpty: "name 不能为空",
 
-    help: `@mcugl/frontpack-buildtool — 生成 MCUGL Launcher 第三方前端工程
+    help: `@mcugl/plugin-buildtool — 生成 MCUGL Launcher 第三方前端工程
 
 用法：
-  frontpack-buildtool [目录] [选项]
+  plugin-buildtool [目录] [选项]
 
 不带目录和选项、在真终端里运行时，会进入交互式向导（项目名、模板、标识等）。
 
@@ -233,8 +233,8 @@ Examples:
   vite-react-simple  vite-react 栈 + simple 界面：React 版仿启动器页面
 
 示例：
-  npx @mcugl/frontpack-buildtool my-frontend
-  npx @mcugl/frontpack-buildtool my-frontend -t vite-react --layout simple --yes
+  npx @mcugl/plugin-buildtool my-frontend
+  npx @mcugl/plugin-buildtool my-frontend -t vite-react --layout simple --yes
 `,
   },
 };

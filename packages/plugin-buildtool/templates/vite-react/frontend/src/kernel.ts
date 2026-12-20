@@ -1,4 +1,4 @@
-// MCUGL kernel client backed by @mcugl/frontpack-sdk.
+// MCUGL kernel client backed by @mcugl/plugin-sdk.
 //
 // The page is served by the launcher over the `mcugl` protocol (on Windows that
 // is http://mcugl.localhost/), so the Tauri IPC bridge injected by the host is
@@ -8,22 +8,17 @@ import {
   createKernel,
   createLiquidGlassSurface,
   isLiquidGlassAvailable,
-  KERNEL_METHODS,
   KernelError,
   liquidGlassRuntime,
   loadLiquidGlassEngine,
   renderBackgroundToBitmap,
   type CommandName,
-  type CommandResult,
   type FrontendInfo,
   type KernelManifest,
   type LiquidGlassAppearance,
   type LiquidGlassRuntimeInfo,
   type LiquidGlassSurface,
-} from "@mcugl/frontpack-sdk";
-
-// Every method in mcugl.kernel/v1 from @mcugl/frontpack-sdk.
-export const ALL_METHODS = KERNEL_METHODS;
+} from "@mcugl/plugin-sdk";
 
 export {
   createLiquidGlassSurface,
@@ -40,10 +35,6 @@ export type {
   LiquidGlassRuntimeInfo,
   LiquidGlassSurface,
 };
-export type LauncherOverview = CommandResult<"get_overview">["data"];
-export type InstanceInfo = CommandResult<"list_instances">["data"]["items"][number];
-export type AccountInfo = CommandResult<"list_accounts">["data"][number];
-export type TaskInfo = CommandResult<"list_tasks">["data"][number];
 
 export interface ApiErrorBody {
   code: string;

@@ -1,6 +1,6 @@
-# 前端类型 SDK（`@mcugl/frontpack-sdk`）
+# 前端类型 SDK（`@mcugl/plugin-sdk`）
 
-> 状态：v0.1.1，已独立发布到 npm（`@mcugl/frontpack-sdk`），源码维护在 `Ecmon-mc/mcugl-buildtool` 的 `sdk` 分支。
+> 状态：v0.1.1，已独立发布到 npm（`@mcugl/plugin-sdk`），源码维护在 `Ecmon-mc/mcugl-buildtool` 的 `sdk` 分支。
 > 目标读者：写第三方前端的作者、维护内核方法的开发者。
 > 相关文档：[KERNEL_API_V1.md](KERNEL_API_V1.md)（接口契约）、[FRONTEND_PACKAGE.md](FRONTEND_PACKAGE.md)（打包与分发）、[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md)（开发环境）。
 
@@ -17,7 +17,7 @@ SDK **不**替代内核：它只是前端侧的调用入口，与官方前端的
 ## 2. 使用
 
 ```ts
-import { createKernel, KernelError } from "@mcugl/frontpack-sdk";
+import { createKernel, KernelError } from "@mcugl/plugin-sdk";
 
 const kernel = createKernel();
 
@@ -45,7 +45,7 @@ try {
 通过 npm 安装使用：
 
 ```bash
-npm install @mcugl/frontpack-sdk
+npm install @mcugl/plugin-sdk
 ```
 
 方法表从最初的 66 项扩充到 72 项。v0.1.1 中，`read_cape`、`export_skin` 依次位于 `read_avatar` 与 `start_login` 之间。
@@ -79,7 +79,7 @@ npm run sdk:check
 72 个内核方法都挂在 `kernel` 上，方法名是命令名的 camelCase 形式。它们是 `kernel.call` 的绑定版本，**没有额外逻辑**：同样的类型、同样的参数、同样的错误。
 
 ```ts
-import { createKernel } from "@mcugl/frontpack-sdk";
+import { createKernel } from "@mcugl/plugin-sdk";
 
 const kernel = createKernel();
 

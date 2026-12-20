@@ -340,7 +340,11 @@ function buildZip(files) {
 
 const { dir: input, output, allowIncomplete } = parseArgs(process.argv.slice(2));
 const root = resolve(input);
-const manifestPath = join(root, "frontend.json");
+const pluginManifestPath = join(root, "plugin.json");
+const frontendManifestPath = join(root, "frontend.json");
+const isPluginPackage = existsSync(pluginManifestPath);
+const manifestPath = isPluginPackage ? pluginManifestPath : frontendManifestPath;
+const manifestFileName = isPluginPackage ? "plugin.json" : "frontend.json";
 
 let manifest;
 try {
@@ -360,24 +364,47 @@ if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]{2,127}$/.test(manifest.identifier)) {
 if (!/^\d+\.\d+\.\d+/.test(manifest.version)) {
   fail(t("errVersion", { value: manifest.version }));
 }
-const entry = manifest.entry ?? "index.html";
-if (entry.startsWith("/") || entry.includes("..") || entry.includes("\\")) {
-  fail(t("errEntry", { value: entry }));
+
+function validateRelativeFile(relPath) {
+  if (typeof relPath !== "string" || relPath.startsWith("/") || relPath.includes("..") || relPath.includes("\\")) {
+    fail(t("errEntry", { value: String(relPath ?? "") }));
+  }
+  try {
+    if (!statSync(join(root, relPath)).isFile()) fail(t("errEntryMissing", { entry: relPath }));
+  } catch {
+    fail(t("errEntryMissing", { entry: relPath }));
+  }
 }
-try {
-  if (!statSync(join(root, entry)).isFile()) fail(t("errEntryMissing", { entry }));
-} catch {
-  fail(t("errEntryMissing", { entry }));
+
+let hasFrontendContribution = true;
+if (isPluginPackage) {
+  const contributes = manifest.contributes ?? {};
+  const hasFrontend = Boolean(contributes.frontend && typeof contributes.frontend.entry === "string");
+  const locales = Array.isArray(contributes.locales) ? contributes.locales : [];
+  const themes = Array.isArray(contributes.themes) ? contributes.themes : [];
+  const loginSources = Array.isArray(contributes.loginSources) ? contributes.loginSources : [];
+  const hasExtension = Boolean(contributes.extension && typeof contributes.extension.entry === "string");
+  if (!hasFrontend && locales.length === 0 && themes.length === 0 && loginSources.length === 0 && !hasExtension) {
+    fail("plugin.json contributes must declare at least one capability");
+  }
+  if (hasFrontend) validateRelativeFile(contributes.frontend.entry);
+  for (const locale of locales) validateRelativeFile(locale.file);
+  for (const theme of themes) validateRelativeFile(theme.css);
+  if (hasExtension) validateRelativeFile(contributes.extension.entry);
+  hasFrontendContribution = hasFrontend;
+} else {
+  const entry = manifest.entry ?? "index.html";
+  validateRelativeFile(entry);
 }
 
 const files = [];
 walk(root, root, files);
 if (files.length === 0) fail(t("errEmptyDir"));
 if (files.length > MAX_ENTRIES) fail(t("errTooManyFiles", { max: MAX_ENTRIES }));
-if (!files.some((file) => file.name === "frontend.json")) fail(t("errNoManifest"));
+if (!files.some((file) => file.name === manifestFileName)) fail(t("errNoManifest"));
 
-// 功能对等检查：第三方前端是整页替换，缺命令就等于删功能，所以在打包期拦一次。
-const kernelMethods = loadKernelMethods();
+// 功能对等检查：仅对提供前端界面的包执行 77 个内核方法覆盖校验。
+const kernelMethods = hasFrontendContribution ? loadKernelMethods() : null;
 const allowPreview = allowIncomplete || process.env.MCUGL_PACK_ALLOW_INCOMPLETE === "1";
 let coverageLine = null;
 if (kernelMethods) {
@@ -402,14 +429,15 @@ if (kernelMethods) {
   } else {
     coverageLine = t("coverageLine", { covered, total: kernelMethods.length });
   }
-} else {
+} else if (hasFrontendContribution) {
   console.warn(t("coverageSkipped"));
 }
 
 const zip = buildZip(files);
+const defaultExt = isPluginPackage ? "mcuglp" : "mcuglf";
 const target = output
   ? resolve(output)
-  : resolve(`dist-frontends/${manifest.identifier}-${manifest.version}.mcuglf`);
+  : resolve(`dist-frontends/${manifest.identifier}-${manifest.version}.${defaultExt}`);
 mkdirSync(dirname(target), { recursive: true });
 writeFileSync(target, zip);
 

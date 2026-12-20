@@ -1,6 +1,6 @@
 {
-  "name": "@mcugl/frontpack-buildtool",
-  "version": "0.1.4",
+  "name": "@mcugl/plugin-buildtool",
+  "version": "0.2.0",
   "description": "Scaffold, run and package third-party frontends for MCUGL Launcher (.mcuglf).",
   "license": "MIT",
   "type": "module",
@@ -8,11 +8,11 @@
     "access": "public"
   },
   "bin": {
-    "frontpack-buildtool": "./bin/mcugl-buildtool.mjs",
+    "plugin-buildtool": "./bin/mcugl-buildtool.mjs",
     "mcugl-buildtool": "./bin/mcugl-buildtool.mjs"
   },
   "dependencies": {
-    "@mcugl/frontpack-sdk": "^0.1.4"
+    "@mcugl/plugin-sdk": "^0.2.0"
   },
   "files": [
     "bin",
@@ -28,15 +28,15 @@
   "scripts": {
     "start": "node ./bin/mcugl-buildtool.mjs",
     "test": "node tests/create.test.mjs && node tests/i18n.test.mjs && node tests/ui.test.mjs && node tests/wizard.test.mjs",
-    "build": "node -e \"console.log('@mcugl/frontpack-buildtool is a scaffolding package with no build step. Generate a project first: npx @mcugl/frontpack-buildtool <directory>, then run npm run build (vite-react) or npm run pack (vanilla) inside it.')\""
+    "build": "node -e \"console.log('@mcugl/plugin-buildtool is a scaffolding package with no build step. Generate a project first: npx @mcugl/plugin-buildtool <directory>, then run npm run build (vite-react) or npm run pack (vanilla) inside it.')\""
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Lithic-Epoch-MCUG/mcugl-frontpack-buildtool.git"
+    "url": "git+https://github.com/Lithic-Epoch-MCUG/mcugl-plugin-buildtool.git"
   },
-  "homepage": "https://github.com/Lithic-Epoch-MCUG/mcugl-frontpack-buildtool#readme",
+  "homepage": "https://github.com/Lithic-Epoch-MCUG/mcugl-plugin-buildtool#readme",
   "bugs": {
-    "url": "https://github.com/Lithic-Epoch-MCUG/mcugl-frontpack-buildtool/issues"
+    "url": "https://github.com/Lithic-Epoch-MCUG/mcugl-plugin-buildtool/issues"
   },
   "keywords": [
     "mcugl",

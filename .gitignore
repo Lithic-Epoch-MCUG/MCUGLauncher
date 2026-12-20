@@ -1,5 +1,5 @@
 **/bin/
-!packages/frontpack-buildtool/bin/
+!packages/plugin-buildtool/bin/
 **/obj/
 .vs/
 .idea/

@@ -9,7 +9,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { HOST_COMMANDS } from "@mcugl/frontpack-sdk";
+import { HOST_COMMANDS } from "@mcugl/plugin-sdk";
 
 const ALLOWED_TAURI_FILES = new Set(["src/api/window.ts", "src/api/shellBridge.ts"]);
 const ALLOWED_HOST_CALL_FILES = new Set(["src/api/commands/frontend.ts"]);

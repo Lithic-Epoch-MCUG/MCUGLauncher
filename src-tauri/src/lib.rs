@@ -8,6 +8,7 @@ mod launch_options;
 mod launcher_config;
 mod local_instances;
 mod model;
+mod plugins;
 mod runtime;
 mod schema_dto;
 mod shortcut;
@@ -400,7 +401,7 @@ pub(crate) fn resolve_selected_frontend(
     match frontend::resolve_from_env(config_dir) {
         Ok(Some(frontend)) => Ok(Some(frontend)),
         Ok(None) => match selected {
-            Some(identifier) => frontends::resolve_active(config_dir, &identifier).map(Some),
+            Some(identifier) => plugins::resolve_active_frontend(config_dir, &identifier).map(Some),
             None => Ok(None),
         },
         Err(reason) => Err(reason),
@@ -643,6 +644,11 @@ pub fn run() {
             commands::frontends::use_frontend,
             commands::frontends::reload_frontend,
             commands::frontends::remove_frontend,
+            commands::plugins::list_plugins,
+            commands::plugins::read_plugin_icon,
+            commands::plugins::install_plugin,
+            commands::plugins::set_plugin_enabled,
+            commands::plugins::remove_plugin,
             commands::frontends::open_frontend_switcher,
             commands::frontends::close_frontend_switcher,
             commands::frontends::get_escape_shortcut,

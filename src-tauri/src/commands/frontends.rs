@@ -146,13 +146,15 @@ pub fn use_frontend(
 ) -> Result<SavedInfo, ApiError> {
     let mut data = backend.data.lock().unwrap();
     if let Some(identifier) = &identifier {
-        frontends::resolve_active(backend.config_dir(), identifier).map_err(|message| {
-            api_error(
-                "VALIDATION_ERROR",
-                format!("这个前端包无法加载：{message}"),
-                false,
-            )
-        })?;
+        crate::plugins::resolve_active_frontend(backend.config_dir(), identifier).map_err(
+            |message| {
+                api_error(
+                    "VALIDATION_ERROR",
+                    format!("这个前端包无法加载：{message}"),
+                    false,
+                )
+            },
+        )?;
     }
     let mut config = data.state.config.clone();
     config.frontend = identifier;

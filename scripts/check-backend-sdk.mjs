@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 后端内核用法与 @mcugl/frontpack-sdk 对齐校验脚本：
+ * 后端内核用法与 @mcugl/plugin-sdk 对齐校验脚本：
  * 1. `src-tauri/src/commands/kernel.rs::METHODS` 与 SDK `KERNEL_METHODS` 数量、名称、顺序完全一致；
  * 2. `src-tauri/src/lib.rs::generate_handler![...]` 注册了 SDK 声明的全部 `KERNEL_METHODS` 与 `HOST_COMMANDS`；
  * 3. `src-tauri/src/commands/*.rs` 中每个 `#[tauri::command]` 的参数名与 SDK `CommandArgsMap` 契约兼容：
@@ -11,7 +11,7 @@
  * 用法：
  *   node scripts/check-backend-sdk.mjs [--sdk <sdk-repo-or-pkg-dir>]
  *
- * 未传 `--sdk` 时默认读取 `node_modules/@mcugl/frontpack-sdk`。
+ * 未传 `--sdk` 时默认读取 `node_modules/@mcugl/plugin-sdk`。
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -28,9 +28,9 @@ function parseArgs(argv) {
       }
     }
   }
-  const defaultSdk = existsSync(resolve("packages/frontpack-sdk"))
-    ? resolve("packages/frontpack-sdk")
-    : resolve("node_modules/@mcugl/frontpack-sdk");
+  const defaultSdk = existsSync(resolve("packages/plugin-sdk"))
+    ? resolve("packages/plugin-sdk")
+    : resolve("node_modules/@mcugl/plugin-sdk");
   return { sdkDir: sdkDir ? resolve(sdkDir) : defaultSdk };
 }
 
@@ -310,7 +310,7 @@ if (notices.length > 0) {
 }
 
 if (errors.length > 0) {
-  console.error("[backend:sdk:check] 后端内核用法与 @mcugl/frontpack-sdk 不一致：");
+  console.error("[backend:sdk:check] 后端内核用法与 @mcugl/plugin-sdk 不一致：");
   for (const error of errors) console.error(`  - ${error}`);
   process.exit(1);
 }

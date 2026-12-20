@@ -1,4 +1,4 @@
-import type { CommandArgs, ThirdPartySourceInput } from "@mcugl/frontpack-sdk";
+import type { CommandArgs, ThirdPartySourceInput } from "@mcugl/plugin-sdk";
 import { call } from "../invoke";
 import type {
   AvatarInfo,

@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { isLiquidGlassAvailable } from "@mcugl/frontpack-sdk";
+import { isLiquidGlassAvailable } from "@mcugl/plugin-sdk";
 import { resetWindow as resetWindowCommand } from "../../api/commands/settings";
 import { AppSelect } from "../../components/AppInput";
 import { useI18n } from "../../i18n";

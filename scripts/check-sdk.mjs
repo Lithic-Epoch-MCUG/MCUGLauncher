@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { KERNEL_METHODS } from "@mcugl/frontpack-sdk";
+import { KERNEL_METHODS } from "@mcugl/plugin-sdk";
 
 /**
- * Fail when the installed `@mcugl/frontpack-sdk` method table drifts from
+ * Fail when the installed `@mcugl/plugin-sdk` method table drifts from
  * `METHODS` in `src-tauri/src/commands/kernel.rs`.
  */
 
@@ -37,10 +37,10 @@ for (let index = 0; index < Math.max(kernelMethods.length, sdkMethods.length); i
 }
 
 if (problems.length > 0) {
-  console.error("@mcugl/frontpack-sdk 与内核方法表不一致：");
+  console.error("@mcugl/plugin-sdk 与内核方法表不一致：");
   for (const problem of problems) console.error(`  - ${problem}`);
-  console.error("修改命令后请同步更新并发布 @mcugl/frontpack-sdk。");
+  console.error("修改命令后请同步更新并发布 @mcugl/plugin-sdk。");
   process.exit(1);
 }
 
-console.log(`@mcugl/frontpack-sdk 与内核方法表一致：${kernelMethods.length} 项`);
+console.log(`@mcugl/plugin-sdk 与内核方法表一致：${kernelMethods.length} 项`);

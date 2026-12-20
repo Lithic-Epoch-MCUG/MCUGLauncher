@@ -1,4 +1,4 @@
-import type { ThirdPartySourceInput } from "@mcugl/frontpack-sdk";
+import type { ThirdPartySourceInput } from "@mcugl/plugin-sdk";
 
 export type LoginSource = ThirdPartySourceInput & { id: string };
 

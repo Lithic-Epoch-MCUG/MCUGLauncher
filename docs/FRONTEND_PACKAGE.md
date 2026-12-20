@@ -9,14 +9,14 @@
 
 设计取向上和 SJMCL 的 `.sjmclx` 一致：容器就是 zip，作者用任何工具都能查看、审计、重打包；启动器也接受普通 `.zip`（改后缀即可）。
 
-想从零开始写前端，用脚手架 `@mcugl/frontpack-buildtool` 生成一个可选模板的工程：
+想从零开始写前端，用脚手架 `@mcugl/plugin-buildtool` 生成一个可选模板的工程：
 
 ```powershell
-npx @mcugl/frontpack-buildtool                          # 真终端里：交互式向导
-npx @mcugl/frontpack-buildtool my-frontend              # vanilla，零构建
-npx @mcugl/frontpack-buildtool my-frontend -t simple    # 仿官方布局，极简 CSS，零构建
-npx @mcugl/frontpack-buildtool my-frontend -t vite-react
-npx @mcugl/frontpack-buildtool my-frontend -t vite-react --layout simple
+npx @mcugl/plugin-buildtool                          # 真终端里：交互式向导
+npx @mcugl/plugin-buildtool my-frontend              # vanilla，零构建
+npx @mcugl/plugin-buildtool my-frontend -t simple    # 仿官方布局，极简 CSS，零构建
+npx @mcugl/plugin-buildtool my-frontend -t vite-react
+npx @mcugl/plugin-buildtool my-frontend -t vite-react --layout simple
 ```
 
 向导先问技术栈（vanilla / vite-react），再问界面（dev / simple），组合成 `vanilla`、`simple`、`vite-react`、`vite-react-simple` 四个模板；`-t` 也可以直接写最终模板 id。脚本可用 `--layout dev|simple` 指定界面。

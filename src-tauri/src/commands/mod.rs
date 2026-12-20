@@ -23,6 +23,7 @@ mod maintenance;
 pub(crate) mod mod_download;
 pub(crate) mod modrinth_pack;
 pub mod path_picker;
+pub mod plugins;
 pub mod saves;
 pub mod servers;
 pub mod settings;

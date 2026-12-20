@@ -5,8 +5,8 @@ on:
     branches:
       - main
     paths:
-      - 'packages/frontpack-sdk/**'
-      - 'packages/frontpack-buildtool/**'
+      - 'packages/plugin-sdk/**'
+      - 'packages/plugin-buildtool/**'
   workflow_dispatch:
 
 jobs:
@@ -16,13 +16,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: frontpack-sdk
-            source: packages/frontpack-sdk
-            repo: Lithic-Epoch-MCUG/mcugl-frontpack-sdk
+          - name: plugin-sdk
+            source: packages/plugin-sdk
+            repo: Lithic-Epoch-MCUG/mcugl-plugin-sdk
             build: true
-          - name: frontpack-buildtool
-            source: packages/frontpack-buildtool
-            repo: Lithic-Epoch-MCUG/mcugl-frontpack-buildtool
+          - name: plugin-buildtool
+            source: packages/plugin-buildtool
+            repo: Lithic-Epoch-MCUG/mcugl-plugin-buildtool
             build: false
     steps:
       - name: Check mirror token
