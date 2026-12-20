@@ -14,7 +14,11 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
-use super::paths::display_path;
+use super::{
+    file_download::{DownloadClient, task},
+    java_install::{install_java, managed, verify_home},
+    paths::display_path,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JavaRuntime {
@@ -203,6 +207,16 @@ pub(super) fn managed_java_executable(home: &Path) -> PathBuf {
     }
 }
 
+/// Java 与 Rust 对同一处理器使用不同名称。
+pub(super) fn native_arch(arch: &str) -> bool {
+    match arch.trim().to_ascii_lowercase().as_str() {
+        "amd64" | "x86_64" | "x64" => cfg!(target_arch = "x86_64"),
+        "aarch64" | "arm64" => cfg!(target_arch = "aarch64"),
+        "x86" | "i386" | "i486" | "i586" | "i686" => cfg!(target_arch = "x86"),
+        value => value == env::consts::ARCH,
+    }
+}
+
 fn java_executable_name() -> &'static str {
     if cfg!(windows) { "java.exe" } else { "java" }
 }
@@ -263,6 +277,9 @@ fn collect_java_in_dir(dir: &Path, max_depth: usize, out: &mut Vec<PathBuf>) {
         }
         let name = entry.file_name();
         let lower = name.to_string_lossy().to_ascii_lowercase();
+        if lower.starts_with(".mcug-java-") {
+            continue;
+        }
         if matches!(
             lower.as_str(),
             "bin" | "lib" | "include" | "jmods" | "conf" | "legal" | "demo" | "man" | "sample"
@@ -596,6 +613,8 @@ pub fn scan_java_runtimes_with_roots(
     let unique_candidates: Vec<PathBuf> = candidates
         .into_iter()
         .filter(|path| path.is_file())
+        // 托管目录可能在上次运行后损坏，校验通过前不执行其中的程序。
+        .filter(|path| verify_managed(path, managed_dir).is_ok())
         .map(|path| normalize_path(&path))
         .filter(|path| path.is_file() && seen.insert(dedup_key(path)))
         .collect();
@@ -641,30 +660,69 @@ pub fn select_java_with_roots(
     managed_dir: &Path,
     game_roots: &[PathBuf],
 ) -> io::Result<JavaRuntime> {
-    if !configured.trim().is_empty() && configured != "auto" {
-        let selected = detect_java(Path::new(configured.trim())).map_err(|error| {
+    select_or_install(configured, required_major, managed_dir, || {
+        scan_java_runtimes_with_roots("", managed_dir, game_roots)
+    })
+}
+
+fn verify_managed(path: &Path, dir: &Path) -> io::Result<()> {
+    let dir = strip_verbatim_prefix(dir);
+    let path = strip_verbatim_prefix(path);
+    if let Ok(relative) = path.strip_prefix(&dir)
+        && let Some(std::path::Component::Normal(name)) = relative.components().next()
+    {
+        let home = dir.join(name);
+        if managed(&home) {
+            verify_home(&home)?;
+        }
+    }
+    Ok(())
+}
+
+fn automatic(configured: &str) -> bool {
+    configured.trim().is_empty() || configured.trim().eq_ignore_ascii_case("auto")
+}
+
+fn rank(runtimes: &mut Vec<JavaRuntime>, required: u32) {
+    runtimes.retain(|r| r.major >= required && native_arch(&r.arch));
+    runtimes.sort_by_key(|r| r.major);
+}
+
+/// 手动路径始终由用户决定；自动模式优先同主版本，保留可离线使用的更高版本。
+pub(super) fn select_or_install(
+    configured: &str,
+    required: u32,
+    dir: &Path,
+    discover: impl FnOnce() -> Vec<JavaRuntime>,
+) -> io::Result<JavaRuntime> {
+    task::wait()?;
+    if !automatic(configured) {
+        let path = Path::new(configured.trim());
+        verify_managed(path, dir)?;
+        let selected = detect_java(path).map_err(|error| {
             io::Error::new(error.kind(), format!("无法使用已配置的 Java：{error}"))
         })?;
-        if selected.major < required_major {
+        if selected.major < required {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "该版本至少需要 Java {required_major}，已配置的版本是 Java {}。",
-                    selected.major,
+                    "该版本至少需要 Java {required}，已配置的版本是 Java {}。",
+                    selected.major
                 ),
             ));
         }
         return Ok(selected);
     }
-    scan_java_runtimes_with_roots("", managed_dir, game_roots)
-        .into_iter()
-        .find(|runtime| runtime.major >= required_major)
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("没有找到 Java {required_major} 或更高版本。"),
-            )
-        })
+    let mut runtimes = discover();
+    task::wait()?;
+    rank(&mut runtimes, required);
+    if let Some(runtime) = runtimes.into_iter().next() {
+        return Ok(runtime);
+    }
+    task::wait()?;
+    let client = DownloadClient::minecraft().map_err(io::Error::other)?;
+    install_java(&client, dir, required)
+        .map_err(|e| io::Error::new(e.kind(), format!("无法自动安装或修复 Java {required}：{e}")))
 }
 
 const JAVA_CACHE_FILE: &str = "java-cache.json";
@@ -736,7 +794,7 @@ impl JavaCache {
                 return cached;
             }
             if let Some(cached) = load_disk_cache(config_dir, &key) {
-                self.write_memory(key, cached.clone());
+                // 不把磁盘缓存重新计时，避免延长扫描结果的有效期。
                 return cached;
             }
         }
@@ -755,49 +813,39 @@ impl JavaCache {
         managed_dir: &Path,
         game_roots: &[PathBuf],
     ) -> io::Result<JavaRuntime> {
-        let trimmed = configured.trim();
-        if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
-            let target_key = dedup_key(&normalize_path(Path::new(trimmed)));
-            let cached_explicit = self.memory.lock().unwrap().as_ref().and_then(|entry| {
-                entry
-                    .runtimes
-                    .iter()
-                    .find(|runtime| {
-                        dedup_key(&runtime.executable) == target_key && runtime.executable.is_file()
-                    })
-                    .cloned()
-            });
-            let selected = match cached_explicit {
-                Some(runtime) => runtime,
-                None => detect_java(Path::new(trimmed)).map_err(|error| {
-                    io::Error::new(error.kind(), format!("无法使用已配置的 Java：{error}"))
-                })?,
-            };
-            if selected.major < required_major {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!(
-                        "该版本至少需要 Java {required_major}，已配置的版本是 Java {}。",
-                        selected.major,
-                    ),
-                ));
-            }
-            return Ok(selected);
-        }
-
-        for force_refresh in [false, true] {
-            if let Some(runtime) = self
-                .scan(config_dir, "", managed_dir, game_roots, force_refresh)
-                .into_iter()
-                .find(|runtime| runtime.major >= required_major && runtime.executable.is_file())
+        let key = JavaScanKey::build("", managed_dir, game_roots);
+        let mut scanned = None;
+        let runtime = select_or_install(configured, required_major, managed_dir, || {
+            // 磁盘缓存可能早于系统 Java 更新。复查候选项，失效时重新扫描一次。
+            if let Some(mut cached) = self
+                .read_memory(&key)
+                .or_else(|| load_disk_cache(config_dir, &key))
             {
-                return Ok(runtime);
+                rank(&mut cached, required_major);
+                // 高版本只作兜底，先重新查找刚安装的目标版本。
+                for candidate in cached.into_iter().take_while(|r| r.major == required_major) {
+                    if verify_managed(&candidate.executable, managed_dir).is_ok()
+                        && let Ok(actual) = detect_java(&candidate.executable)
+                        && actual.major == candidate.major
+                        && native_arch(&actual.arch)
+                    {
+                        return vec![actual];
+                    }
+                }
             }
+            let found = self.scan(config_dir, "", managed_dir, game_roots, true);
+            scanned = Some(found.clone());
+            found
+        })?;
+        if let Some(mut found) = scanned
+            && !found.iter().any(|r| r.executable == runtime.executable)
+        {
+            found.push(runtime.clone());
+            found.sort_by_key(|r| r.major);
+            save_disk_cache(config_dir, &key, &found);
+            self.write_memory(key, found);
         }
-        Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("没有找到 Java {required_major} 或更高版本。"),
-        ))
+        Ok(runtime)
     }
 
     fn read_memory(&self, key: &JavaScanKey) -> Option<Vec<JavaRuntime>> {
@@ -828,6 +876,9 @@ fn runtimes_still_present(runtimes: &[JavaRuntime]) -> bool {
 
 fn load_disk_cache(config_dir: &Path, key: &JavaScanKey) -> Option<Vec<JavaRuntime>> {
     let file = fs::File::open(config_dir.join(JAVA_CACHE_FILE)).ok()?;
+    if file.metadata().ok()?.modified().ok()?.elapsed().ok()? >= JAVA_CACHE_TTL {
+        return None;
+    }
     let persisted: PersistedJavaCache = serde_json::from_reader(file).ok()?;
     if persisted.version == JAVA_CACHE_VERSION
         && persisted.key == *key
@@ -863,6 +914,82 @@ fn save_disk_cache(config_dir: &Path, key: &JavaScanKey, runtimes: &[JavaRuntime
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn candidate(major: u32, arch: &str) -> JavaRuntime {
+        JavaRuntime {
+            major,
+            arch: arch.into(),
+            executable: "test-java".into(),
+            vendor: String::new(),
+            os_version: String::new(),
+        }
+    }
+
+    #[test]
+    fn expired_disk_cache_requires_rescan() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let key = JavaScanKey::build("", root, &[]);
+        let mut runtime = candidate(25, env::consts::ARCH);
+        runtime.executable = root.join("java");
+        fs::write(&runtime.executable, b"test")?;
+        save_disk_cache(root, &key, &[runtime]);
+        assert!(load_disk_cache(root, &key).is_some());
+        fs::File::options()
+            .write(true)
+            .open(root.join(JAVA_CACHE_FILE))?
+            .set_modified(std::time::SystemTime::now() - JAVA_CACHE_TTL - Duration::from_secs(2))?;
+        assert!(load_disk_cache(root, &key).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn automatic_prefers_exact_native_runtime_and_keeps_offline_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = || {
+            vec![
+                candidate(25, env::consts::ARCH),
+                candidate(17, "foreign"),
+                candidate(21, env::consts::ARCH),
+                candidate(8, env::consts::ARCH),
+            ]
+        };
+        for (required, expected) in [(8, 8), (17, 21), (21, 21), (25, 25)] {
+            let selected = select_or_install(" AUTO ", required, dir.path(), local).unwrap();
+            assert_eq!(selected.major, expected);
+        }
+        assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
+        assert_eq!(native_arch("amd64"), cfg!(target_arch = "x86_64"));
+        assert_eq!(native_arch("arm64"), cfg!(target_arch = "aarch64"));
+    }
+
+    #[test]
+    fn invalid_explicit_java_never_installs_or_switches() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("absent-java");
+        let error = select_or_install(missing.to_str().unwrap(), 21, dir.path(), || {
+            panic!("手动路径不能回退")
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn cancellation_during_scan_stops_before_install() {
+        std::thread::spawn(|| {
+            let temp = tempfile::tempdir().unwrap();
+            let error = select_or_install("", 21, temp.path(), || {
+                task::bind(|| task::State::Cancelled);
+                vec![]
+            })
+            .unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+            assert!(fs::read_dir(temp.path()).unwrap().next().is_none());
+        })
+        .join()
+        .unwrap();
+    }
 
     #[test]
     fn parses_release_file_metadata() {

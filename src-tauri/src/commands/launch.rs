@@ -312,6 +312,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             .filter(|root| !root.trim().is_empty())
             .map(PathBuf::from)
             .collect();
+        super::download_recovery::bind_task(app, request.task_id.clone());
         let java = backend.java_cache.select(
             backend.config_dir(),
             &request.settings.java,
@@ -335,7 +336,6 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             }
         };
         launch_phase(&backend, &request.task_id, "preparingFiles")?;
-        super::download_recovery::bind_task(app, request.task_id.clone());
         crate::core::vanilla_download::repair::prepare(
             root,
             &version,

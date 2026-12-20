@@ -448,7 +448,7 @@ pub(super) fn maven_library_path(
     Ok(path)
 }
 
-fn transfer_files(
+pub(super) fn transfer_files(
     count: usize,
     transfer: impl Fn(usize) -> io::Result<()> + Sync,
     mut progress: impl FnMut(usize) -> io::Result<()>,

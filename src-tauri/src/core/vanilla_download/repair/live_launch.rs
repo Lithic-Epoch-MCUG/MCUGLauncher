@@ -1,8 +1,8 @@
-//! 使用本地原版 1.21.8 文件创建一次性实例，不读取账号或复制用户游戏数据。
+//! 使用本地原版文件创建一次性实例，不读取账号或复制用户游戏数据。
 use super::*;
 use crate::core::{
     game_launch::{LaunchLog, LaunchOptions, offline_profile, prepare_launch},
-    java_runtime::detect_java,
+    java_runtime::JavaCache,
 };
 use std::{
     env,
@@ -26,7 +26,7 @@ fn launch(
         version,
         LaunchOptions {
             root,
-            version_dir: &root.join("versions/1.21.8"),
+            version_dir: &root.join("versions").join(&version.id),
             natives_fallback_dir: None,
             java,
             player: &player,
@@ -54,7 +54,9 @@ fn launch(
             rendering |= reader.ready()?;
             let text = String::from_utf8_lossy(&fs::read(&log)?).into_owned();
             if rendering
-                && text.contains("textures/atlas/blocks.png")
+                && (text.contains("textures/atlas/blocks.png")
+                    || text.contains("textures-atlas")
+                    || text.contains("blocks-atlas"))
                 && text.contains("Sound engine started")
             {
                 eprintln!("{phase}: 渲染和声音就绪 {:?}", started.elapsed());
@@ -70,7 +72,8 @@ fn launch(
     let _ = child.kill();
     child.wait()?;
     if result.is_err() {
-        let text = fs::read_to_string(&log)?;
+        let bytes = fs::read(&log).unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes);
         for line in text.lines().skip(text.lines().count().saturating_sub(12)) {
             eprintln!("{line}");
         }
@@ -79,43 +82,12 @@ fn launch(
 }
 
 #[test]
-#[ignore = "需要 MCUGL_TEST_GAME_ROOT、MCUGL_TEST_JAVA、图形环境及网络，会启动游戏"]
+#[ignore = "需要 MCUGL_TEST_GAME_ROOT、图形环境及网络，会启动游戏"]
 fn live_launch_repair() -> io::Result<()> {
-    let source = PathBuf::from(env::var_os("MCUGL_TEST_GAME_ROOT").expect("指定游戏根目录"));
-    let java = detect_java(&PathBuf::from(
-        env::var_os("MCUGL_TEST_JAVA").expect("指定 Java 21"),
-    ))?;
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
-    let copy = |relative: &Path| -> io::Result<()> {
-        let path = root.join(relative);
-        fs::create_dir_all(path.parent().unwrap())?;
-        fs::copy(source.join(relative), path)
-            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", relative.display())))?;
-        Ok(())
-    };
-    for path in [
-        "versions/1.21.8/1.21.8.json",
-        "versions/1.21.8/1.21.8.jar",
-        "assets/indexes/26.json",
-    ] {
-        copy(Path::new(path))?;
-    }
-    let version = VersionProfile::resolve(&root.join("versions"), "1.21.8")?;
-    visit_libraries(&version, root, &java, |path, _, _| {
-        copy(path.strip_prefix(root).unwrap())
-    })?;
-    let mut objects = BTreeMap::new();
-    add_assets(
-        root,
-        read_json(&root.join("assets/indexes/26.json"))?,
-        &mut objects,
-    )?;
-    let object = objects.keys().next().unwrap().clone();
-    eprintln!("{} 个资源文件", objects.len());
-    for path in objects.keys() {
-        copy(path.strip_prefix(root).unwrap())?;
-    }
+    let configured = env::var("MCUGL_TEST_JAVA").unwrap_or_else(|_| "auto".into());
+    let (version, java, object) = copy_base(root, "1.21.8", Some(&configured))?;
     for i in 1..=3 {
         let start = Instant::now();
         repair(root, &version, &java, root, &|_, _, _| {
@@ -139,4 +111,113 @@ fn live_launch_repair() -> io::Result<()> {
         panic!("文件完整后不应再次下载")
     })?;
     Ok(())
+}
+
+fn copy_base(
+    root: &Path,
+    game: &str,
+    configured: Option<&str>,
+) -> io::Result<(VersionProfile, JavaRuntime, PathBuf)> {
+    let source = PathBuf::from(env::var_os("MCUGL_TEST_GAME_ROOT").expect("指定游戏根目录"));
+    if !safe_component(game) {
+        return Err(invalid("游戏版本无效。"));
+    }
+    let copy = |relative: &Path| -> io::Result<()> {
+        let path = root.join(relative);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::copy(source.join(relative), path)
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", relative.display())))?;
+        Ok(())
+    };
+    for suffix in ["json", "jar"] {
+        copy(
+            &Path::new("versions")
+                .join(game)
+                .join(format!("{game}.{suffix}")),
+        )?;
+    }
+    let version = VersionProfile::resolve(&root.join("versions"), game)?;
+    let id = version.asset_id();
+    if !safe_component(id) {
+        return Err(invalid("资源索引无效。"));
+    }
+    let index = Path::new("assets/indexes").join(format!("{id}.json"));
+    copy(&index)?;
+    let managed = root.join("java-runtimes");
+    let major = version.required_java();
+    let java = match configured {
+        Some(path) => JavaCache::default().select(root, path, major, &managed, &[])?,
+        // 隔离系统已有的 Java，强制覆盖首次自动安装流程。
+        None => crate::core::java_runtime::select_or_install("auto", major, &managed, Vec::new)?,
+    };
+    eprintln!("使用 Java {} ({})", java.major, java.arch);
+    visit_libraries(&version, root, &java, |path, _, _| {
+        copy(path.strip_prefix(root).unwrap())
+    })?;
+    let mut objects = BTreeMap::new();
+    add_assets(root, read_json(&root.join(index))?, &mut objects)?;
+    let object = objects
+        .keys()
+        .next()
+        .ok_or_else(|| invalid("资源索引为空。"))?
+        .clone();
+    for path in objects.keys() {
+        copy(path.strip_prefix(root).unwrap())?;
+    }
+    Ok((version, java, object))
+}
+
+/// MCUGL_TEST_GAME_ROOT 指向包含原版的游戏目录。通过 MCUGL_TEST_PROFILE
+/// 指定测试组合，例如 1.20.1/forge/47.4.32 或仅填 1.12.2。
+#[test]
+#[ignore = "需要本地原版、网络和图形环境，会下载 Java、安装加载器并启动游戏"]
+fn live_managed_profile() -> io::Result<()> {
+    use crate::core::{forge, meta_loader::MetaLoader, neoforge, vanilla_download::VersionTarget};
+    let spec = env::var("MCUGL_TEST_PROFILE").expect("指定游戏版本和可选的加载器版本");
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    // 与启动器初始化一致，允许 Java 模块等大文件分段下载和断点续传。
+    crate::core::file_download::init_cache(root);
+    let fields: Vec<_> = spec.split('/').collect();
+    let (game, kind, loader) = match fields.as_slice() {
+        [game] => (*game, "", ""),
+        [
+            game,
+            kind @ ("forge" | "neoforge" | "fabric" | "quilt"),
+            loader,
+        ] => (*game, *kind, *loader),
+        _ => return Err(invalid("测试组合格式错误。")),
+    };
+    let (base, java, _) = copy_base(root, game, None)?;
+    if kind.is_empty() {
+        return launch(root, &base, &java, "vanilla");
+    }
+    let managed = root.join("java-runtimes");
+    let paths = (
+        java.executable
+            .to_str()
+            .ok_or_else(|| invalid("Java 路径无效。"))?,
+        managed.as_path(),
+    );
+    let target = VersionTarget {
+        name: Some("loader-test"),
+        owner: None,
+    };
+    let client = DownloadClient::minecraft().map_err(io::Error::other)?;
+    let report = |_: &str, _: Option<(u64, u64)>| Ok(());
+    match kind {
+        "forge" => forge::install(&client, root, game, loader, target, paths, report)?,
+        "neoforge" => neoforge::install(&client, root, game, loader, target, paths, report)?,
+        _ => {
+            let meta = if kind == "fabric" {
+                MetaLoader::Fabric
+            } else {
+                MetaLoader::Quilt
+            };
+            meta.install(&client, root, game, loader, target, report)?;
+        }
+    }
+    let version = VersionProfile::resolve(&root.join("versions"), "loader-test")?;
+    assert!(java.major >= version.required_java());
+    launch(root, &version, &java, kind)
 }

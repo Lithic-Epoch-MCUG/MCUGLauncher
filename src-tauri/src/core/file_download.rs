@@ -261,6 +261,23 @@ fn download_can_retry(error: &io::Error) -> bool {
     false
 }
 
+/// 少量无独立摘要的官方索引也使用下载队列、重试和任务取消。
+pub(crate) fn download_index(client: &DownloadClient, url: &str) -> io::Result<Vec<u8>> {
+    const LIMIT: u64 = 4 * 1024 * 1024;
+    retry(url, || {
+        let response = task::block_on(task::send(client.asynchronous().get(url)))?;
+        let mut response = control::check(url, response)?;
+        let mut bytes = Vec::new();
+        if task::block_on(task::copy_response(&mut response, &mut bytes, LIMIT + 1))? > LIMIT {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "下载索引超过大小限制。",
+            ));
+        }
+        Ok(bytes)
+    })
+}
+
 fn download_once(
     client: &DownloadClient,
     url: &str,
