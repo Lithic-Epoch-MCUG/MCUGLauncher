@@ -335,6 +335,13 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             }
         };
         launch_phase(&backend, &request.task_id, "preparingFiles")?;
+        super::download_recovery::bind_task(app, request.task_id.clone());
+        crate::core::vanilla_download::repair::prepare(
+            root,
+            &version,
+            &java,
+            backend.config_dir(),
+        )?;
         let java_agent = if let LaunchPlayer::External(account) = &request.player {
             let url = external_launch::api_url(account).map_err(io::Error::other)?;
             let client = reqwest::blocking::Client::builder()

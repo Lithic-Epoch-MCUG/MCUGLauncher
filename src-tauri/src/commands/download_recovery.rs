@@ -192,25 +192,29 @@ pub(super) struct Ticket {
     pack_cleanup: Option<[u8; 32]>,
 }
 
+pub(super) fn bind_task(app: &AppHandle, id: String) {
+    use crate::core::file_download::task::{self, State};
+    let app = app.clone();
+
+    task::bind(move || {
+        let backend = app.state::<Backend>();
+        let data = backend.data.lock().unwrap();
+        match data
+            .tasks
+            .iter()
+            .find(|task| task.id == id)
+            .map(|t| t.status.as_str())
+        {
+            Some("paused") => State::Paused,
+            Some("cancelling" | "cancelled") | None => State::Cancelled,
+            _ => State::Running,
+        }
+    });
+}
+
 impl Ticket {
     pub fn bind(self, app: &AppHandle) -> Self {
-        use crate::core::file_download::task::{self, State};
-        let app = app.clone();
-        let id = self.id.clone();
-        task::bind(move || {
-            let backend = app.state::<Backend>();
-            let data = backend.data.lock().unwrap();
-            match data
-                .tasks
-                .iter()
-                .find(|task| task.id == id)
-                .map(|t| t.status.as_str())
-            {
-                Some("paused") => State::Paused,
-                Some("cancelling" | "cancelled") | None => State::Cancelled,
-                _ => State::Running,
-            }
-        });
+        bind_task(app, self.id.clone());
         self
     }
 

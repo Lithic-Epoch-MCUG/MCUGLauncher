@@ -91,7 +91,10 @@ pub struct FileIntegrity<'a> {
 }
 
 pub fn verify_file(path: &Path, integrity: &FileIntegrity<'_>) -> io::Result<()> {
-    let mut file = File::open(path)?;
+    verify_open_file(&mut File::open(path)?, integrity)
+}
+
+pub(crate) fn verify_open_file(file: &mut File, integrity: &FileIntegrity<'_>) -> io::Result<()> {
     if let Some(size) = integrity.size {
         let actual_size = file.metadata()?.len();
         if actual_size != size {
@@ -103,7 +106,7 @@ pub fn verify_file(path: &Path, integrity: &FileIntegrity<'_>) -> io::Result<()>
     }
 
     let mut hash = Sha1::new();
-    io::copy(&mut file, &mut hash)?;
+    io::copy(file, &mut hash)?;
     if !integrity
         .sha1
         .eq_ignore_ascii_case(&format!("{:x}", hash.finalize()))

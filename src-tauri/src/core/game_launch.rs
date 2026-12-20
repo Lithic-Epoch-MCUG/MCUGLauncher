@@ -17,7 +17,7 @@ use tempfile::TempDir;
 use super::{
     java_runtime::{JavaRuntime, strip_verbatim_prefix},
     launch_profile::{Argument, ArgumentValue, VersionProfile},
-    vanilla_download::{Library, Rule, library_path, maven_library_path, safe_component},
+    vanilla_download::{Artifact, Library, Rule, library_path, maven_library_path, safe_component},
 };
 
 pub struct PlayerProfile {
@@ -160,11 +160,7 @@ pub(crate) fn prepare_launch(
     options: LaunchOptions<'_>,
 ) -> io::Result<PreparedLaunch> {
     let extra_jvm = parse_jvm_arguments(options.jvm_arguments)?;
-    let platform = if cfg!(target_os = "macos") {
-        "osx"
-    } else {
-        env::consts::OS
-    };
+    let platform = platform();
     let root = strip_verbatim_prefix(options.root);
     let version_dir = strip_verbatim_prefix(options.version_dir);
     let game_dir = resolve_game_dir(&root, &version_dir);
@@ -173,12 +169,7 @@ pub(crate) fn prepare_launch(
     let natives = create_natives_dir(&version_dir, options.natives_fallback_dir)?;
     let natives_path = strip_verbatim_prefix(natives.path());
     let assets = root.join("assets");
-    let index_id = version
-        .asset_index
-        .as_ref()
-        .map(|index| index.id.as_str())
-        .or(version.assets.as_deref())
-        .unwrap_or("legacy");
+    let index_id = version.asset_id();
     if !safe_component(index_id) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -187,43 +178,14 @@ pub(crate) fn prepare_launch(
     }
     let game_assets = prepare_assets(&assets, index_id, &root)?;
     let mut jars = Vec::new();
-    for library in launch_libraries(version, platform, options.java) {
-        if let Some(artifact) = &library.downloads.artifact {
-            let jar_path = if artifact.has_path() {
-                library_path(artifact, &root)?
-            } else {
-                maven_library_path(&library.name, None, &root)?
-            };
-            jars.push(require_file(jar_path)?);
-        } else if library.natives.is_empty() && !library.name.trim().is_empty() {
-            jars.push(require_file(maven_library_path(
-                &library.name,
-                None,
-                &root,
-            )?)?);
+    visit_libraries(version, &root, options.java, |path, _, native| {
+        if native {
+            extract_natives(&path, &natives_path)?;
+        } else {
+            jars.push(require_file(path)?);
         }
-        if let Some(classifier) = library.natives.get(platform) {
-            let bits = if matches!(options.java.arch.as_str(), "x86" | "i386" | "i686" | "arm") {
-                "32"
-            } else {
-                "64"
-            };
-            let classifier = classifier.replace("${arch}", bits);
-            let native_path = if let Some(artifact) = library.downloads.classifiers.get(&classifier)
-                && artifact.has_path()
-            {
-                library_path(artifact, &root)?
-            } else if !library.name.trim().is_empty() {
-                maven_library_path(&library.name, Some(&classifier), &root)?
-            } else {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("缺少原生库描述：{classifier}"),
-                ));
-            };
-            extract_natives(&native_path, &natives_path)?;
-        }
-    }
+        Ok(())
+    })?;
     let base_jar = require_file(
         root.join("versions")
             .join(&version.jar)
@@ -545,6 +507,63 @@ mod option_tests {
     }
 }
 
+fn platform() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "osx"
+    } else {
+        env::consts::OS
+    }
+}
+
+/// 启动与补全共用同一份库选择、路径解析和原生库架构规则。
+pub(super) fn visit_libraries(
+    version: &VersionProfile,
+    root: &Path,
+    java: &JavaRuntime,
+    mut visit: impl FnMut(PathBuf, Option<&Artifact>, bool) -> io::Result<()>,
+) -> io::Result<()> {
+    let platform = platform();
+    for library in launch_libraries(version, platform, java) {
+        if let Some(artifact) = &library.downloads.artifact {
+            let jar_path = if artifact.has_path() {
+                library_path(artifact, root)?
+            } else {
+                maven_library_path(&library.name, None, root)?
+            };
+            visit(jar_path, Some(artifact), false)?;
+        } else if library.natives.is_empty() && !library.name.trim().is_empty() {
+            visit(maven_library_path(&library.name, None, root)?, None, false)?;
+        }
+        if let Some(classifier) = library.natives.get(platform) {
+            let bits = if matches!(java.arch.as_str(), "x86" | "i386" | "i686" | "arm") {
+                "32"
+            } else {
+                "64"
+            };
+            let classifier = classifier.replace("${arch}", bits);
+            let native_path = if let Some(artifact) = library.downloads.classifiers.get(&classifier)
+                && artifact.has_path()
+            {
+                library_path(artifact, root)?
+            } else if !library.name.trim().is_empty() {
+                maven_library_path(&library.name, Some(&classifier), root)?
+            } else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("缺少原生库描述：{classifier}"),
+                ));
+            };
+            visit(
+                native_path,
+                library.downloads.classifiers.get(&classifier),
+                true,
+            )?;
+        }
+    }
+
+    Ok(())
+}
+
 fn launch_libraries<'a>(
     version: &'a VersionProfile,
     platform: &str,
@@ -688,7 +707,7 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<T> {
             format!("无法打开文件 {}：{error}", path.display()),
         )
     })?;
-    serde_json::from_reader(file).map_err(|error| {
+    serde_json::from_reader(io::BufReader::new(file)).map_err(|error| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             format!("{}：{error}", path.display()),
