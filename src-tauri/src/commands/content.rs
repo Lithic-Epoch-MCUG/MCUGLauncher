@@ -4,7 +4,7 @@ use tauri::{AppHandle, State};
 
 use super::{generated_id, mod_download::error};
 use crate::{
-    core::mod_sources::{self, mcmod, modrinth, modrinth_search},
+    core::mod_sources::{self, ContentKind, mcmod, modrinth, modrinth_search},
     model::{
         ApiError, ContentSearchResult, FavoriteInfo, ResourceKeyInfo, ResourceVersionInfo,
         ResourceVersionsInfo, SavedInfo,
@@ -18,7 +18,7 @@ pub use super::modrinth_pack::{confirm_pack, preview_pack};
 #[allow(unused_imports)]
 pub use super::vanilla::{install_loader, install_vanilla, list_loaders, list_vanilla_versions};
 
-/// 查询当前模组索引。桌面端默认使用 Modrinth。
+/// 查询当前资源索引。桌面端默认使用 Modrinth。
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn search_content(
@@ -33,10 +33,11 @@ pub async fn search_content(
     categories: Option<Vec<String>>,
     excluded_categories: Option<Vec<String>>,
 ) -> Result<ContentSearchResult, ApiError> {
-    if category != "mod" {
-        return Err(ApiError::unsupported("search_content"));
-    }
-    let (source, items) = if matches!(std::env::var("MCUG_MOD_INDEX").as_deref(), Ok("mcmod")) {
+    let kind =
+        ContentKind::parse(&category).ok_or_else(|| ApiError::unsupported("search_content"))?;
+    let (source, items) = if kind == ContentKind::Mod
+        && matches!(std::env::var("MCUG_MOD_INDEX").as_deref(), Ok("mcmod"))
+    {
         let items = backend
             .mod_catalog
             .lock()
@@ -56,6 +57,7 @@ pub async fn search_content(
             merged_loaders.push(single_loader.to_owned());
         }
         let filters = modrinth_search::SearchFilters {
+            kind,
             game_versions: merged_versions,
             loaders: merged_loaders,
             excluded_loaders: excluded_loaders.unwrap_or_default(),
@@ -85,7 +87,7 @@ pub async fn list_content_versions(
     #[allow(unused_variables)] category: Option<String>,
     #[allow(unused_variables)] instance: Option<String>,
 ) -> Result<ResourceVersionsInfo, ApiError> {
-    let modrinth_id = id.strip_prefix(modrinth::PROJECT_PREFIX);
+    let modrinth_id = modrinth::project_parts(&id);
     let mcmod_id = id.strip_prefix(mcmod::PROJECT_PREFIX);
     if modrinth_id.is_none() && mcmod_id.is_none() {
         return Err(ApiError::unsupported("list_content_versions"));
@@ -94,15 +96,15 @@ pub async fn list_content_versions(
     let loader = loader.unwrap_or_default().trim().to_ascii_lowercase();
     let client =
         mod_sources::client().map_err(|failure| error("NETWORK_ERROR", failure.without_url()))?;
-    let versions = if let Some(project_id) = modrinth_id {
+    let versions = if let Some((kind, project_id)) = modrinth_id {
         if project_id.is_empty() || !project_id.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Err(ApiError::validation(
-                "无法读取模组版本。",
+                "无法读取资源版本。",
                 "id",
                 "Modrinth 项目 ID 无效。",
             ));
         }
-        modrinth::versions(&client, project_id, game, &loader)
+        modrinth::versions(&client, project_id, game, &loader, kind)
             .await
             .map_err(modrinth_error)?
     } else {
@@ -166,7 +168,7 @@ pub async fn list_content_versions(
 /// 读取项目详情（Modrinth 完整 Markdown 描述、图库、兼容性与外链）。
 #[tauri::command]
 pub async fn get_content_detail(id: String) -> Result<modrinth::ProjectDetail, ApiError> {
-    let Some(project_id) = id.strip_prefix(modrinth::PROJECT_PREFIX) else {
+    let Some((kind, project_id)) = modrinth::project_parts(&id) else {
         return Err(ApiError::unsupported("get_content_detail"));
     };
     if project_id.is_empty()
@@ -175,16 +177,24 @@ pub async fn get_content_detail(id: String) -> Result<modrinth::ProjectDetail, A
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
     {
         return Err(ApiError::validation(
-            "无法读取模组详情。",
+            "无法读取资源详情。",
             "id",
             "Modrinth 项目 ID 无效。",
         ));
     }
     let client =
         mod_sources::client().map_err(|failure| error("NETWORK_ERROR", failure.without_url()))?;
-    modrinth::project_detail(&client, project_id)
+    let mut detail = modrinth::project_detail(&client, project_id)
         .await
-        .map_err(modrinth_error)
+        .map_err(modrinth_error)?;
+    detail.id = id;
+    if kind == ContentKind::Datapack {
+        detail.project_type = kind.key().into();
+        detail.project_url = detail
+            .project_url
+            .replace("modrinth.com/mod/", "modrinth.com/datapack/");
+    }
+    Ok(detail)
 }
 
 fn modrinth_error(failure: reqwest::Error) -> ApiError {

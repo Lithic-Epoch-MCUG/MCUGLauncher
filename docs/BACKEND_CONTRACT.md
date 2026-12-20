@@ -18,6 +18,8 @@ DTO 的结构以 [schemas/](../schemas/) 下的领域 Schema 为单一机器可�
 
 Yggdrasil 密码登录与 OAuth 设备码登录已接入桌面账号登录。登录成功后可使用保存的外置账号启动游戏。[登录后端实现](dcg/2026-12-09-third-party-login-backend.md) · [外置账号启动实现](dcg/2026-12-12-external-login-launch.md)
 
+MUA、LittleSkin 与自定义 Yggdrasil 来源验证成功后，`start_third_party_login` 返回 `awaitingProfile`，即使只有一个可用角色。前端通过 `select_login_profile` 提交角色 ID，再查询会话结果。令牌已绑定角色时只返回该角色。尚未绑定的令牌由后端在确认后调用 `refresh` 绑定角色并保存账号。[角色确认报告](dcg/2026-12-15-yggdrasil-profile-selection.md)
+
 OAuth 来源可以在本地 `login-sources.json` 中保存可选的 `clientId`、`scope`、`deviceCodePath` 和 `tokenPath`。登录调用可以逐字段覆盖预设。存储格式兼容原有的 `schemaVersion: 1` 文件。[预设字段与默认行为](dcg/2026-12-09-third-party-login-backend.md)
 
 ## 桌面内核能力限制
@@ -88,7 +90,7 @@ const overview = await call<ResourceSnapshot<LauncherOverview>>("get_overview");
 | `export_skin` | `path`, `dataUrl` | `string` | 把 PNG 皮肤写入指定文件并返回成功消息 |
 | `start_login` | `provider`, `account?`, `password?` | `LoginSessionInfo` | 桌面端 `microsoft` 申请设备码，返回 `awaitingAuthorization` 并启动后台轮询。MUA 返回 `UNSUPPORTED` |
 | `get_login_session` | `authSessionId` | `LoginSessionInfo` | 查询当前进度或终态，未知会话返回 `NOT_FOUND` |
-| `select_login_profile` | `authSessionId`, `profileId?` | `LoginSessionInfo` | 保留给多档案服务。微软的单一档案自动保存，可用该档案的 UUID 或账号 ID 重复确认，也可省略 `profileId` |
+| `select_login_profile` | `authSessionId`, `profileId?` | `LoginSessionInfo` | 确认外置登录会话的角色，外置登录须提交本会话返回的角色 ID。微软的单一档案自动保存，可用该档案的 UUID 或账号 ID 重复确认，也可省略 `profileId` |
 | `cancel_login` | `authSessionId` | `LoginSessionInfo` | 取消进行中的会话，唤醒并停止轮询。已结束的会话返回原状态 |
 | `select_account` | `accountId` | `SavedInfo` | 按稳定 ID 切换当前账号，推送 `state`、`avatar` |
 | `add_offline_account` | `player` | `SavedInfo` | 创建离线账号。成功时 `changed` 包含 `accounts`，`entityIds` 包含新账号 ID |
@@ -168,7 +170,7 @@ const overview = await call<ResourceSnapshot<LauncherOverview>>("get_overview");
 | `install_vanilla` | `minecraftVersion` | `SavedInfo` | 在当前游戏目录提交原版安装任务，以版本 ID 为实例名，`entityIds` 包含任务 ID |
 | `list_loaders` | `minecraftVersion`, `loader` | `LoaderListInfo` | NeoForge、Forge、Fabric 和 Quilt 从各自的官方索引查询兼容版本 |
 | `install_loader` | `minecraftVersion`, `loader`, `loaderVersion` | `SavedInfo` | 桌面端提交加载器安装，`entityIds` 包含任务 ID |
-| `preview_pack` | `path` | `PackPreviewInfo` | 读取本地 Modrinth 整合包，返回包名、游戏版本、加载器、建议安装父目录和十分钟有效的计划 |
+| `preview_pack` | `path` | `PackPreviewInfo` | 读取本地 Modrinth 整合包文件，或包含单个 `.mrpack` 或 `.zip` 文件的目录。返回包名、游戏版本、加载器、建议安装父目录和十分钟有效的计划 |
 | `confirm_pack` | `planId`, `name`, `directory` | `SavedInfo` | 在已存在的父目录下提交整合包安装，`entityIds` 包含任务 ID |
 
 Modrinth 整合包计划绑定压缩包内容和设置修订。确认后创建 `installPack` 任务。对同一计划和目标重复确认会返回原任务 ID，安装失败或取消后可重新预览并提交。后端在目标父目录暂存游戏与客户端文件，安装成功后将 `directory/name/.minecraft` 登记为独立游戏目录。通过 `list_tasks` 获取任务结果和实例 ID，通过 `list_all_instances` 查找新实例。选择新游戏目录后可使用现有实例启动接口。已有同名目录会返回 `CONFLICT`。第一版下载客户端必需文件，跳过可选和服务端专用文件。

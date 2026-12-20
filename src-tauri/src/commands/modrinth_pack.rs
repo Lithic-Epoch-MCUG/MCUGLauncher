@@ -62,10 +62,10 @@ pub async fn preview_pack(
             return Err(ApiError::validation(
                 "无法预览整合包。",
                 "path",
-                "请选择本地文件。",
+                "请选择本地整合包或文件夹。",
             ));
         }
-        let path = path.canonicalize().map_err(install_error)?;
+        let path = resolve_archive_path(&path)?;
         let pack = Archive::open(&path).map_err(|error| {
             if error.kind() == io::ErrorKind::InvalidData {
                 ApiError::validation("无法预览 Modrinth 整合包。", "path", error.to_string())
@@ -125,6 +125,40 @@ pub async fn preview_pack(
         root,
         game: game.into(),
         loader: loader.into(),
+    })
+}
+
+fn resolve_archive_path(path: &Path) -> Result<PathBuf, ApiError> {
+    let path = path.canonicalize().map_err(install_error)?;
+    if !path.is_dir() {
+        return Ok(path);
+    }
+
+    let mut candidate = None;
+    for entry in std::fs::read_dir(&path).map_err(install_error)? {
+        let entry = entry.map_err(install_error)?;
+        let file = entry.path();
+        let is_archive = file.extension().is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("mrpack") || extension.eq_ignore_ascii_case("zip")
+        });
+        if !is_archive || !entry.file_type().map_err(install_error)?.is_file() {
+            continue;
+        }
+        if candidate.is_some() {
+            return Err(ApiError::validation(
+                "无法确定要安装的整合包。",
+                "path",
+                "目录中有多个 .mrpack 或 .zip，请选择其中一个文件。",
+            ));
+        }
+        candidate = Some(file);
+    }
+    candidate.ok_or_else(|| {
+        ApiError::validation(
+            "无法预览整合包。",
+            "path",
+            "目录中没有 .mrpack 或 .zip 文件。",
+        )
     })
 }
 

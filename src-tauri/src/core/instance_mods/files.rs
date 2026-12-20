@@ -8,40 +8,62 @@ use tempfile::NamedTempFile;
 
 use crate::core::{
     file_download::{FileIntegrity, stage_file},
+    mod_sources::ContentKind,
     paths::{check_available, existing_child, rename_noclobber, validate_filename},
 };
 
 use super::{
-    mods_dir, optional_mods_dir,
+    content_dir, optional_mods_dir,
     scan::{enabled, id, other_name},
 };
 
 pub(crate) fn install_destination(root: &Path, name: &OsStr) -> io::Result<PathBuf> {
+    content_destination(root, name, ContentKind::Mod)
+}
+
+pub(crate) fn content_destination(
+    root: &Path,
+    name: &OsStr,
+    kind: ContentKind,
+) -> io::Result<PathBuf> {
     validate_filename(name)?;
-    if enabled(name) != Some(true) {
+    let valid = match kind {
+        ContentKind::Mod => enabled(name) == Some(true),
+        ContentKind::Shader | ContentKind::Resourcepack => Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip")),
+        _ => false,
+    };
+    if !valid {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "安装文件必须为 JAR。",
+            "文件类型或目标分类不支持实例安装。",
         ));
     }
-    check_available(&mods_dir(root, true)?, name)
+    check_available(&content_dir(root, kind, true)?, name)
 }
 
 pub(crate) fn stage_install(
     root: &Path,
+    kind: ContentKind,
     client: &reqwest::blocking::Client,
     url: &str,
     integrity: &FileIntegrity<'_>,
 ) -> io::Result<NamedTempFile> {
-    stage_file(client, url, &mods_dir(root, false)?, integrity)
+    stage_file(client, url, &content_dir(root, kind, false)?, integrity)
 }
 
-pub(crate) fn publish(root: &Path, destination: &Path, staged: NamedTempFile) -> io::Result<()> {
-    let directory = mods_dir(root, false)?;
+pub(crate) fn publish(
+    root: &Path,
+    kind: ContentKind,
+    destination: &Path,
+    staged: NamedTempFile,
+) -> io::Result<()> {
+    let directory = content_dir(root, kind, false)?;
     if destination.parent() != Some(directory.as_path()) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "模组目录已变更。",
+            "资源目录已变更。",
         ));
     }
     let destination = check_available(

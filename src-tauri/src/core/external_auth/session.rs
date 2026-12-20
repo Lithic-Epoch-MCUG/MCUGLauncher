@@ -33,16 +33,6 @@ enum Status {
 }
 
 impl ExternalSession {
-    pub fn finished(id: String, status: super::super::microsoft::Status) -> Self {
-        let info = crate::commands::accounts::session_info(&id, status);
-        Self {
-            id,
-            created: Instant::now(),
-            state: Mutex::new(Status::Finished(info)),
-            stop: Notify::new(),
-        }
-    }
-
     pub fn authorization(id: String, url: String, code: String) -> Self {
         Self {
             id,
@@ -158,6 +148,32 @@ pub(crate) fn timeout() -> Duration {
     LIFETIME
 }
 
+/// Build the common role list from profiles already parsed by a login provider.
+/// A bound game token can only be used with its own profile.
+pub(crate) fn selectable_profiles(
+    bound_profile: Option<Profile>,
+    available_profiles: Vec<Profile>,
+) -> Result<Vec<Profile>, Error> {
+    let profiles = match bound_profile {
+        Some(profile) => vec![profile],
+        None => available_profiles,
+    };
+    if profiles.is_empty() {
+        return Err(Error::NoProfiles);
+    }
+    for profile in &profiles {
+        validate_profile(profile)?;
+    }
+    Ok(profiles)
+}
+
+fn validate_profile(profile: &Profile) -> Result<(), Error> {
+    if uuid::Uuid::parse_str(&profile.id).is_err() || profile.name.trim().is_empty() {
+        return Err(Error::InvalidResponse);
+    }
+    Ok(())
+}
+
 pub(crate) enum LoginProfiles {
     Selected(Profile, Tokens),
     Choices(Vec<Profile>, Tokens),
@@ -170,9 +186,7 @@ pub(crate) fn login_profiles(result: LoginResult) -> Result<LoginProfiles, Error
         tokens,
     } = result;
     for profile in selected_profile.iter().chain(&available_profiles) {
-        if uuid::Uuid::parse_str(&profile.id).is_err() || profile.name.trim().is_empty() {
-            return Err(Error::InvalidResponse);
-        }
+        validate_profile(profile)?;
     }
     if available_profiles.len() > 1 {
         return Ok(LoginProfiles::Choices(available_profiles, tokens));
@@ -214,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn yggdrasil_result_uses_a_single_profile_or_waits_for_a_valid_choice() {
+    fn yggdrasil_candidates_wait_for_confirmation_even_with_one_profile() {
         let result = |profiles: &str| {
             let json = format!(
                 r#"{{"accessToken":"access","clientToken":"client","availableProfiles":{profiles}}}"#
@@ -222,23 +236,68 @@ mod tests {
             super::super::yggdrasil::parse_login(json.as_bytes(), "client").unwrap()
         };
         let one = result(r#"[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Steve"}]"#);
-        assert!(
-            matches!(login_profiles(one), Ok(LoginProfiles::Selected(profile, _)) if profile.id == PROFILE_ID)
-        );
+        let profiles = selectable_profiles(one.selected_profile, one.available_profiles).unwrap();
+        let (session, mut selection) = ExternalSession::profiles("single".into(), &profiles);
+        assert_eq!(status(&session)["state"], "awaitingProfile");
+        assert_eq!(status(&session)["profiles"].as_array().unwrap().len(), 1);
+        assert!(selection.try_recv().is_err());
+        session.select(Some(PROFILE_ID)).unwrap();
+        assert_eq!(selection.try_recv().unwrap(), PROFILE_ID);
+
         let two = result(
             r#"[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Steve"},{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Alex"}]"#,
         );
-        let LoginProfiles::Choices(profiles, _) = login_profiles(two).unwrap() else {
-            panic!("expected profile choices");
-        };
+        let profiles = selectable_profiles(two.selected_profile, two.available_profiles).unwrap();
         let (session, mut selection) = ExternalSession::profiles("auth".into(), &profiles);
         assert_eq!(status(&session)["state"], "awaitingProfile");
+        assert_eq!(status(&session)["profiles"].as_array().unwrap().len(), 2);
         assert_eq!(status(&session)["profiles"][0]["name"], "Steve");
         assert!(session.select(Some("unknown")).is_err());
         session.select(Some(PROFILE_ID)).unwrap();
         assert_eq!(selection.try_recv().unwrap(), PROFILE_ID);
         session.complete(|| LoginStatus::Succeeded("external:test".into()));
         assert_eq!(status(&session)["accountId"], "external:test");
+    }
+
+    #[test]
+    fn yggdrasil_bound_profile_is_the_only_confirmable_choice() {
+        let result = super::super::yggdrasil::parse_login(
+            br#"{"accessToken":"access","clientToken":"client",
+                 "selectedProfile":{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Steve"},
+                 "availableProfiles":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Steve"},
+                                      {"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Alex"}]}"#,
+            "client",
+        )
+        .unwrap();
+        let profiles =
+            selectable_profiles(result.selected_profile, result.available_profiles).unwrap();
+        let (session, mut selection) = ExternalSession::profiles("bound".into(), &profiles);
+        assert_eq!(status(&session)["state"], "awaitingProfile");
+        assert_eq!(status(&session)["profiles"].as_array().unwrap().len(), 1);
+        assert!(
+            session
+                .select(Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
+                .is_err()
+        );
+        session.select(Some(PROFILE_ID)).unwrap();
+        assert_eq!(selection.try_recv().unwrap(), PROFILE_ID);
+    }
+
+    #[test]
+    fn common_profile_choices_reject_empty_or_invalid_profiles() {
+        assert!(matches!(
+            selectable_profiles(None, vec![]),
+            Err(Error::NoProfiles)
+        ));
+        let invalid = Profile {
+            id: "invalid-uuid".into(),
+            name: "Steve".into(),
+            properties: vec![],
+        };
+        assert!(matches!(
+            selectable_profiles(Some(invalid), vec![]),
+            Err(Error::InvalidResponse)
+        ));
     }
 
     #[test]

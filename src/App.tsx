@@ -3,6 +3,7 @@ import DemoBadge from "./demo/DemoBadge";
 import { isDemoMode } from "./api/invoke";
 import ErrorBoundary from "./shell/ErrorBoundary";
 import GlobalTooltip from "./shell/GlobalTooltip";
+import { PackImportWindow } from "./shell/PackImport";
 import Shell from "./shell/Shell";
 import { ToastProvider } from "./shell/toast";
 import { LauncherProvider } from "./state/launcher";
@@ -10,17 +11,18 @@ import { theme } from "./theme";
 import { I18nProvider } from "./i18n";
 
 export default function App() {
+  const packImport = new URLSearchParams(window.location.search).get("pack-import") === "1";
   return (
     <ChakraProvider value={theme}>
       <I18nProvider>
         <ToastProvider>
-          <LauncherProvider>
+          {packImport ? <PackImportWindow /> : <LauncherProvider>
             <ErrorBoundary>
               <Shell />
             </ErrorBoundary>
             <GlobalTooltip />
             {isDemoMode() ? <DemoBadge /> : null}
-          </LauncherProvider>
+          </LauncherProvider>}
         </ToastProvider>
       </I18nProvider>
     </ChakraProvider>

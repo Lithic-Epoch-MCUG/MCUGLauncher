@@ -21,6 +21,7 @@ use crate::{
 /// 后端运行时状态和启动器设置的保存位置。
 pub struct Backend {
     pub data: Mutex<Data>,
+    pub(crate) community_sync: tauri::async_runtime::Mutex<()>,
     maintenance: Mutex<()>,
     pub(crate) avatar_cache: AvatarCache,
     pub(crate) java_cache: Arc<JavaCache>,
@@ -84,6 +85,7 @@ impl Backend {
         data.state.servers = load_list(&config_dir, "servers.json")?;
         data.state.favorites = load_list(&config_dir, "bookmarks.json")?;
         data.community.recommendations = load_list(&config_dir, "recommendations.json")?;
+        data.local_recommendations = data.community.recommendations.clone();
         let (accounts, created_default_id) = store::initialize_accounts(&config_dir)?;
         data.state.accounts = accounts.iter().map(AccountRecord::info).collect();
         let catalog = local_instances::scan(Path::new(config.root())).unwrap_or_else(|error| {
@@ -131,6 +133,7 @@ impl Backend {
         data.replace_instance_catalog(catalog);
         Ok(Self {
             data: Mutex::new(data),
+            community_sync: Default::default(),
             maintenance: Mutex::new(()),
             avatar_cache: AvatarCache::default(),
             java_cache: Arc::new(JavaCache::default()),
