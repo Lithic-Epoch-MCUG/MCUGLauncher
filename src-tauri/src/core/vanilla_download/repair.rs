@@ -315,3 +315,6 @@ mod tests {
         repair(root, &version, &java(), &|_, _, _| panic!("重复下载")).unwrap();
     }
 }
+
+#[cfg(test)]
+mod live_launch;
