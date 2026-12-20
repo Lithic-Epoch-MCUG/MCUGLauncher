@@ -60,7 +60,7 @@ pub(super) fn paused(e: &io::Error) -> bool {
     e.get_ref().is_some_and(|e| e.is::<Paused>())
 }
 
-pub(super) fn check() -> io::Result<()> {
+pub(crate) fn check() -> io::Result<()> {
     match state() {
         State::Running => Ok(()),
         State::Paused => Err(io::Error::other(Paused)),

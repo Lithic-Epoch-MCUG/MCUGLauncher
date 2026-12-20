@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use super::{
     paths::display_path,
-    vanilla_download::{Library, Rule, safe_component},
+    vanilla_download::{Artifact, Library, Rule, safe_component},
 };
 
 #[derive(Deserialize)]
@@ -19,6 +19,7 @@ struct ProfileMetadata {
     inherits_from: Option<String>,
     jar: Option<String>,
     java_version: Option<JavaVersion>,
+    downloads: Option<Downloads>,
     asset_index: Option<AssetIndex>,
     assets: Option<String>,
     #[serde(default)]
@@ -34,7 +35,14 @@ struct JavaVersion {
 }
 
 #[derive(Deserialize)]
+struct Downloads {
+    client: Option<Artifact>,
+}
+
+#[derive(Deserialize)]
 pub(super) struct AssetIndex {
+    #[serde(flatten)]
+    pub(super) artifact: Artifact,
     pub(super) id: String,
 }
 
@@ -68,6 +76,7 @@ pub(crate) struct VersionProfile {
     pub(super) kind: String,
     pub(super) main_class: String,
     pub(super) jar: String,
+    pub(super) client: Option<Artifact>,
     pub(super) inherits: bool,
     required_java: u32,
     pub(super) asset_index: Option<AssetIndex>,
@@ -94,7 +103,7 @@ impl VersionProfile {
             let file = File::open(&path).map_err(|error| {
                 io::Error::new(error.kind(), format!("无法读取版本 {shown_path}：{error}"))
             })?;
-            let metadata: ProfileMetadata = serde_json::from_reader(file)
+            let metadata: ProfileMetadata = serde_json::from_reader(io::BufReader::new(file))
                 .map_err(|error| invalid(format!("无法解析版本 {shown_path}：{error}")))?;
             if !safe_component(&metadata.id)
                 || metadata
@@ -121,6 +130,14 @@ impl VersionProfile {
         Ok(resolved)
     }
 
+    pub(super) fn asset_id(&self) -> &str {
+        self.asset_index
+            .as_ref()
+            .map(|index| index.id.as_str())
+            .or(self.assets.as_deref())
+            .unwrap_or("legacy")
+    }
+
     pub(crate) fn required_java(&self) -> u32 {
         self.required_java
     }
@@ -131,6 +148,7 @@ impl VersionProfile {
             kind: metadata.kind.unwrap_or_else(|| "release".into()),
             main_class: metadata.main_class.unwrap_or_default(),
             jar: metadata.jar.unwrap_or(base_dir),
+            client: metadata.downloads.and_then(|d| d.client),
             inherits: false,
             required_java: metadata
                 .java_version
@@ -151,6 +169,10 @@ impl VersionProfile {
         }
         if let Some(main_class) = metadata.main_class {
             self.main_class = main_class;
+        }
+        // 子版本指定独立 JAR 时，不能用父版本摘要覆盖它。
+        if metadata.jar.as_ref().is_some_and(|jar| jar != &self.jar) {
+            self.client = metadata.downloads.and_then(|d| d.client);
         }
         if let Some(jar) = metadata.jar {
             self.jar = jar;

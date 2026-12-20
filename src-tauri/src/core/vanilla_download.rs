@@ -1,5 +1,7 @@
 //! 根据版本 ID 准备原版游戏文件。由后台任务调用。
 
+pub(crate) mod repair;
+
 use std::{
     collections::BTreeMap,
     env::consts::{ARCH, OS},
@@ -155,7 +157,7 @@ fn invalid(message: impl Into<String>) -> io::Error {
 }
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<T> {
-    serde_json::from_reader(fs::File::open(path)?)
+    serde_json::from_reader(io::BufReader::new(fs::File::open(path)?))
         .map_err(|error| invalid(format!("无法解析 {}：{error}", path.display())))
 }
 
@@ -354,6 +356,26 @@ fn install_version(
                 .or_insert_with(|| artifact.clone());
         }
     }
+    add_assets(root, assets, &mut artifacts)?;
+    let artifacts: Vec<_> = artifacts.into_iter().collect();
+    let total = artifacts.len() as u64;
+    transfer_files(
+        artifacts.len(),
+        |i| {
+            let (path, artifact) = &artifacts[i];
+            fetch(client, artifact, path)
+        },
+        |completed| report("downloading", Some((completed as u64, total))),
+    )?;
+    report("committing", Some((total, total)))?;
+    publish_version(staging.path(), &destination, owner)
+}
+
+fn add_assets(
+    root: &Path,
+    assets: Assets,
+    artifacts: &mut BTreeMap<PathBuf, Artifact>,
+) -> io::Result<()> {
     for asset in assets.objects.into_values() {
         if asset.hash.len() != 40 || !asset.hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(invalid("无效的资源文件 SHA-1。"));
@@ -369,18 +391,7 @@ fn install_version(
             });
     }
 
-    let artifacts: Vec<_> = artifacts.into_iter().collect();
-    let total = artifacts.len() as u64;
-    transfer_files(
-        artifacts.len(),
-        |i| {
-            let (path, artifact) = &artifacts[i];
-            fetch(client, artifact, path)
-        },
-        |completed| report("downloading", Some((completed as u64, total))),
-    )?;
-    report("committing", Some((total, total)))?;
-    publish_version(staging.path(), &destination, owner)
+    Ok(())
 }
 
 pub(super) fn library_path(artifact: &Artifact, root: &Path) -> io::Result<PathBuf> {
