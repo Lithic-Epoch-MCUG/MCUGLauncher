@@ -1,6 +1,6 @@
 [package]
 name = "mcuglauncher"
-version = "0.1.0"
+version = "0.22.3"
 license = "GPL-3.0-only"
 description = "A decoupled Minecraft launcher built with Tauri & Rust, supporting pluggable custom frontends (.mcuglf)."
 authors = ["Lithic-Epoch-MCUG / MCUG Launcher contributors"]
