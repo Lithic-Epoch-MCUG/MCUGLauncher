@@ -179,7 +179,9 @@ fn commit_rolls_back_files_and_records_then_can_replace_both_names() {
             config,
             root,
             &batch.changes,
-            vec![stage(b"new"), stage(b"bad")]
+            vec![stage(b"new"), stage(b"bad")],
+            "test",
+            || Ok(())
         )
         .is_err()
     );
@@ -192,6 +194,8 @@ fn commit_rolls_back_files_and_records_then_can_replace_both_names() {
         root,
         &batch.changes,
         vec![stage(b"new"), stage(b"new")],
+        "test",
+        || Ok(()),
     )
     .unwrap();
     assert!(!batch.changes[1].old.path.exists());

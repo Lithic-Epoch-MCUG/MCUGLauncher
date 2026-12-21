@@ -56,6 +56,8 @@ pub(crate) fn commit(
     root: &Path,
     changes: &[Change],
     files: Vec<NamedTempFile>,
+    task_id: &str,
+    mark: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
     if files.len() != changes.len() || files.is_empty() {
         return Err(io::Error::new(
@@ -63,9 +65,10 @@ pub(crate) fn commit(
             "更新暂存文件数量不符。",
         ));
     }
-    let _lock = journal::lock(config)?;
+    let _lock = journal::lock(config, root)?;
     validate(config, root, changes)?;
     let mut journal = Journal {
+        task_id: task_id.into(),
         instance: changes[0].old.instance_id.clone(),
         expected_root: root.to_owned(),
         committed: false,
@@ -117,7 +120,8 @@ pub(crate) fn commit(
             .map_err(|e| io::Error::other(format!("更新失败：{error}。{e}")))?;
         return Err(error);
     }
-    if let Err(e) = journal.finish(config, root) {
+    // 先持久化任务完成标记，再清理提交记录，消除两个记录之间的崩溃窗口。
+    if let Err(e) = mark().and_then(|()| journal.finish(config, root)) {
         eprintln!("[mcugl] 下次启动重试清理更新备份：{e}");
     }
     Ok(())

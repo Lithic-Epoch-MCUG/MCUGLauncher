@@ -5,6 +5,7 @@ use crate::core::{
     paths::{existing_child, rename_noclobber, validate_filename},
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     ffi::OsStr,
     fs, io,
@@ -12,20 +13,28 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const NAME: &str = "content-update.json";
+const LEGACY: &str = "content-update.json";
 
-pub(super) fn lock(config: &Path) -> io::Result<fs::File> {
+// 未隔离的实例共用资源目录，必须共享同一把锁及恢复记录。
+fn name(root: &Path) -> String {
+    let key = Sha256::digest(root.as_os_str().as_encoded_bytes());
+    format!("content-update-{key:x}.json")
+}
+
+pub(super) fn lock(config: &Path, root: &Path) -> io::Result<fs::File> {
     let file = fs::File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(config.join("content-update.lock"))?;
+        .open(config.join(name(root)).with_extension("lock"))?;
     file.try_lock()?;
     Ok(file)
 }
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Journal {
+    #[serde(default)]
+    pub task_id: String,
     pub instance: String,
     /// 仅用于核对隔离设置是否变化，恢复路径必须由实例目录重新解析。
     pub expected_root: PathBuf,
@@ -136,10 +145,11 @@ impl Journal {
         let mut tmp = NamedTempFile::new_in(config)?;
         serde_json::to_writer(&mut tmp, self)?;
         tmp.as_file().sync_all()?;
+        let path = config.join(name(&self.expected_root));
         if self.committed {
-            tmp.persist(config.join(NAME))
+            tmp.persist(path)
         } else {
-            tmp.persist_noclobber(config.join(NAME))
+            tmp.persist_noclobber(path)
         }
         .map_err(|e| e.error)?;
         Ok(())
@@ -175,25 +185,60 @@ impl Journal {
                 failures.join("，")
             )));
         }
-        fs::remove_file(config.join(NAME))
+        fs::remove_file(config.join(name(root)))
     }
 }
 
 pub(crate) fn recover(
     config: &Path,
-    resolve: impl FnOnce(&str) -> io::Result<PathBuf>,
+    resolve: impl Fn(&str) -> io::Result<PathBuf>,
+    mark: impl Fn(&str, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    if !config.join(NAME).try_exists()? {
-        return Ok(());
+    let config = config.canonicalize()?;
+    let mut failures = Vec::new();
+    for entry in fs::read_dir(&config)? {
+        let file = entry?.file_name();
+        let Some(filename) = file.to_str() else {
+            continue;
+        };
+        if filename != LEGACY
+            && !(filename.starts_with("content-update-") && filename.ends_with(".json"))
+        {
+            continue;
+        }
+        let result = (|| -> io::Result<()> {
+            let path = existing_child(&config, &file)?;
+            let first: Journal = serde_json::from_reader(fs::File::open(&path)?)?;
+            let _lock = lock(&config, &first.expected_root)?;
+            let target = config.join(name(&first.expected_root));
+            if filename == LEGACY {
+                rename_noclobber(&path, &target)?;
+            } else if path != target {
+                return Err(invalid());
+            }
+            // 等锁期间提交状态可能已变化，重新读取持久化结果。
+            let journal: Journal = serde_json::from_reader(fs::File::open(target)?)?;
+            if journal.expected_root != first.expected_root {
+                return Err(invalid());
+            }
+            if journal.committed && !journal.task_id.is_empty() {
+                mark(&journal.task_id, &journal.expected_root)?;
+            }
+            let root = resolve(&journal.instance)?;
+            if root != journal.expected_root {
+                return Err(invalid());
+            }
+            journal.finish(&config, &root)
+        })();
+        if let Err(e) = result {
+            failures.push(format!("{filename}：{e}"));
+        }
     }
-    let _lock = lock(config)?;
-    let path = existing_child(&config.canonicalize()?, OsStr::new(NAME))?;
-    let journal: Journal = serde_json::from_reader(fs::File::open(path)?)?;
-    let root = resolve(&journal.instance)?;
-    if root != journal.expected_root {
-        return Err(invalid());
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(io::Error::other(failures.join("，")))
     }
-    journal.finish(config, &root)
 }
 
 #[cfg(test)]
@@ -240,6 +285,7 @@ mod tests {
         let (asset, file) = prepare(&old);
         let (receipt, record) = prepare(&old_record);
         let mut journal = Journal {
+            task_id: "update-content-42".into(),
             instance,
             expected_root: version.canonicalize().unwrap(),
             committed: false,
@@ -272,17 +318,26 @@ mod tests {
             drop(open());
             assert_eq!(fs::read(&new).unwrap(), b"user");
             assert_eq!(fs::read(entry.asset.backup(&old).unwrap()).unwrap(), b"old");
-            assert!(config.join(NAME).exists());
+            assert!(config.join(name(&journal.expected_root)).exists());
             fs::remove_file(&new).unwrap();
         }
         if matches!(stop, Stop::Committed) {
             journal.committed = true;
             journal.save(&config).unwrap();
         }
-        assert!(recover(&config, |_| Ok(game.clone())).is_err());
-        assert!(config.join(NAME).exists());
+        let pending = config.join("pending-downloads");
+        fs::create_dir_all(&pending).unwrap();
+        let task = pending.join("update-content-42.json");
+        fs::write(
+            &task,
+            serde_json::json!({"Update":{"root":journal.expected_root}}).to_string(),
+        )
+        .unwrap();
+        assert!(recover(&config, |_| Ok(game.clone()), |_, _| Ok(())).is_err());
+        assert!(config.join(name(&journal.expected_root)).exists());
         drop(open());
         drop(open());
+        assert_eq!(task.with_extension("finished").exists(), journal.committed);
         let (asset, receipt, expected) = if journal.committed {
             (new, new_record, b"new")
         } else {
@@ -290,7 +345,7 @@ mod tests {
         };
         assert_eq!(fs::read(asset).unwrap(), expected);
         assert_eq!(fs::read(receipt).unwrap(), expected);
-        assert!(!config.join(NAME).exists());
+        assert!(!config.join(name(&journal.expected_root)).exists());
         assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
         assert_eq!(
             fs::read_dir(config.join("content-installs"))
@@ -298,6 +353,39 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn unrelated_roots_recover_independently_and_legacy_records_migrate() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().canonicalize().unwrap();
+        let make = |id: &str| Journal {
+            task_id: String::new(),
+            instance: id.into(),
+            expected_root: config.join(id),
+            committed: false,
+            entries: Vec::new(),
+        };
+        let a = make("a");
+        let b = make("b");
+        fs::write(config.join(LEGACY), serde_json::to_vec(&a).unwrap()).unwrap();
+        b.save(&config).unwrap();
+        let resolve = |id: &str| {
+            if id == "a" {
+                Err(invalid())
+            } else {
+                Ok(config.join(id))
+            }
+        };
+        assert!(recover(&config, resolve, |_, _| Ok(())).is_err());
+        assert!(config.join(name(&a.expected_root)).exists());
+        assert!(!config.join(name(&b.expected_root)).exists());
+        assert!(!config.join(LEGACY).exists());
+        let _guard = lock(&config, &a.expected_root).unwrap();
+        assert!(lock(&config, &a.expected_root).is_err());
+        let _other = lock(&config, &b.expected_root).unwrap();
+        b.save(&config).unwrap();
+        assert!(a.save(&config).is_err());
     }
 
     #[test]

@@ -142,7 +142,8 @@ pub(super) fn submit(
     Ok(accepted(&id))
 }
 
-fn execute(backend: &Backend, batch: &Batch, id: &str) -> Result<(), ApiError> {
+fn execute(backend: &Backend, batch: &Batch, ticket: &Ticket) -> Result<(), ApiError> {
+    let id = ticket.id.as_str();
     phase(backend, id, "downloading")?;
     let client =
         mod_sources::download_client().map_err(|e| error("NETWORK_ERROR", e.without_url()))?;
@@ -170,6 +171,8 @@ fn execute(backend: &Backend, batch: &Batch, id: &str) -> Result<(), ApiError> {
         &batch.target.root,
         &batch.changes,
         files,
+        id,
+        || ticket.mark_finished(),
     )
     .map_err(io_error)?;
     backend
@@ -181,7 +184,7 @@ fn execute(backend: &Backend, batch: &Batch, id: &str) -> Result<(), ApiError> {
 }
 
 pub(super) fn run(backend: &Backend, batch: Batch, ticket: Ticket) -> Vec<TaskInfo> {
-    let result = execute(backend, &batch, &ticket.id);
+    let result = execute(backend, &batch, &ticket);
     // 失败后必须重新预览；过期的覆盖计划不能作为普通下载自动重试。
     ticket.finish(result.is_ok(), result.is_err());
     let mut store = backend.mod_downloads.lock().unwrap();
