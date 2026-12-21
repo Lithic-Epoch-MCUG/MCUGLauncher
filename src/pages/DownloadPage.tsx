@@ -20,10 +20,9 @@ import SvgIcon from '../components/SvgIcon';
 import ContentDetail from './download/ContentDetail';
 import VanillaInstallPage from './download/VanillaInstallPage';
 import VanillaVersionList from './download/VanillaVersionList';
-import PackFilterPickers from './download/PackFilterPickers';
 import ContentCard from './download/ContentCard';
 import AddToInstanceDialog from './download/AddToInstanceDialog';
-import FilterPanel from './download/FilterPanel';
+import FilterPanel, { type ExtraFilterGroup } from './download/FilterPanel';
 import SearchRow from './download/SearchRow';
 import ActiveFilters from './download/ActiveFilters';
 import InstancePicker from './download/InstancePicker';
@@ -43,11 +42,25 @@ import {
     setCachedVanilla,
     setCachedVersions,
     setCategoryQuery,
-    setRememberedPackFilters,
     setRememberedPickInstanceId,
 } from './download/searchCache';
 import { formatDefaultInstanceName, LOADER_DEFS, SUPPORTED_LOADERS, versionAtLeast } from './download/loaders';
-import { isHiddenInModFilter, isModLoaderTag, MOD_CATEGORY_OPTIONS, MOD_LOADER_OPTIONS } from './download/modIcons';
+import {
+    DATAPACK_CATEGORY_OPTIONS,
+    isHiddenInModFilter,
+    isModLoaderTag,
+    MOD_CATEGORY_OPTIONS,
+    MOD_LOADER_OPTIONS,
+    MODPACK_CATEGORY_OPTIONS,
+    MODPACK_LOADER_OPTIONS,
+    RESOURCEPACK_CATEGORY_OPTIONS,
+    RESOURCEPACK_FEATURE_OPTIONS,
+    RESOURCEPACK_RESOLUTION_OPTIONS,
+    SHADER_CATEGORY_OPTIONS,
+    SHADER_FEATURE_OPTIONS,
+    SHADER_LOADER_OPTIONS,
+    SHADER_PERFORMANCE_OPTIONS,
+} from './download/modIcons';
 import datapackIcon from '../assets/icons/download/datapack.svg';
 import cubeIcon from '../assets/icons/ui/cube.svg';
 import gridIcon from '../assets/icons/ui/grid.svg';
@@ -115,16 +128,16 @@ function instanceLoaderKey(instance: InstanceInfo): string {
 }
 
 /**
- * 内容分区筛选：模组按实例加载器、光影包区分 Iris / OptiFine、整合包用右上角自选的版本 + 加载器，
- * 资源包 / 数据包不筛（与加载器无关）。
+ * 内容分区筛选：模组按实例版本 + 加载器、资源包 / 数据包按实例游戏版本、光影包区分 Iris / OptiFine、
+ * 整合包统一走筛选面板服务端筛选。
  */
 function contentFilter(
     category: string,
     instance?: InstanceInfo,
-    pack?: { game: string; loader: string },
 ): { game: string; loader: string } {
-    if (category === 'modpack') return { game: pack?.game ?? '', loader: pack?.loader ?? '' };
+    if (category === 'modpack') return { game: '', loader: '' };
     if (!instance) return { game: '', loader: '' };
+    if (category === 'resourcepack' || category === 'datapack') return { game: instance.minecraft, loader: '' };
     if (category !== 'mod' && category !== 'shader') return { game: '', loader: '' };
     const loader = instanceLoaderKey(instance);
     if (category === 'shader') {
@@ -215,12 +228,6 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
     /** 按哪个实例筛选内容：默认跟随主页启动实例，可在右上角切换 */
     const [pickInstanceId, setPickInstanceId] = useState(() => remembered.pickInstanceId);
     const [instanceOpen, setInstanceOpen] = useState(false);
-    /** 整合包分区的版本 / 加载器筛选，空串表示不限 */
-    const [packGame, setPackGame] = useState(() => remembered.packGame);
-    const [packLoader, setPackLoader] = useState(() => remembered.packLoader);
-    const [packGameOpen, setPackGameOpen] = useState(false);
-    const [packLoaderOpen, setPackLoaderOpen] = useState(false);
-    const packPickerRef = useRef<HTMLDivElement>(null);
     const [activeTags, setActiveTags] = useState<string[]>([]);
     const [excludedTags, setExcludedTags] = useState<string[]>([]);
     const [selectedGameVersions, setSelectedGameVersions] = useState<string[]>([]);
@@ -302,9 +309,6 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
         ].map((drawer) => ({ ...drawer, groups: groupVersions(drawer.items, wikiThemes, allReleases) }));
     }, [vanilla, vanillaQuery, wikiThemes]);
 
-    /** 整合包的版本下拉：只列正式版，按从新到旧 */
-    const releaseVersions = useMemo(() => vanilla.filter((item) => item.type === 'release'), [vanilla]);
-
     const currentInstance = instanceCatalog?.items.find((item) => item.id === overview?.selectedInstanceId);
     /** 当前用于筛选内容的实例：用户显式选「不选择实例」时为 undefined；未手动切过时跟随主页启动实例 */
     const contentInstance =
@@ -323,20 +327,35 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
     /** 运行环境类标签单独成组，其余标签归到“类别”。 */
     const ENV_TAGS = ['客户端', '服务端', '客户端或服务端', '通用'];
 
-    /** 构造发往后端的服务端筛选条件（仅模组分区生效：先筛选后出结果）。 */
-    const buildModSearchFilters = (
+    /** 全部内容分区（模组 / 整合包 / 资源包 / 光影包 / 数据包）统一走 Modrinth 服务端多条件筛选。 */
+    const isServerFilteredCategory = (targetCategory: string) =>
+        targetCategory === 'mod' ||
+        targetCategory === 'modpack' ||
+        targetCategory === 'resourcepack' ||
+        targetCategory === 'shader' ||
+        targetCategory === 'datapack';
+
+    /** 构造发往后端的服务端筛选条件（先筛选后出结果）。 */
+    const buildServerSearchFilters = (
         targetCategory: string,
         targetInstance: InstanceInfo | undefined,
         nextActiveTags: string[],
         nextExcludedTags: string[],
         nextGameVersions: string[],
     ): SearchContentFilters | undefined => {
-        if (targetCategory !== 'mod') return undefined;
-        const includeLoaders = targetInstance ? [] : nextActiveTags.filter((tag) => isModLoaderTag(tag));
-        const excludeLoaders = targetInstance ? [] : nextExcludedTags.filter((tag) => isModLoaderTag(tag));
+        if (!isServerFilteredCategory(targetCategory)) return undefined;
+        const scopedByInstance = targetCategory !== 'modpack' && Boolean(targetInstance);
+        const includeLoaders =
+            scopedByInstance || targetCategory === 'resourcepack' || targetCategory === 'datapack'
+                ? []
+                : nextActiveTags.filter((tag) => isModLoaderTag(tag));
+        const excludeLoaders =
+            scopedByInstance || targetCategory === 'resourcepack' || targetCategory === 'datapack'
+                ? []
+                : nextExcludedTags.filter((tag) => isModLoaderTag(tag));
         const includeCategories = nextActiveTags.filter((tag) => !isModLoaderTag(tag));
         const excludeCategories = nextExcludedTags.filter((tag) => !isModLoaderTag(tag));
-        const gameVersions = targetInstance ? [] : nextGameVersions;
+        const gameVersions = scopedByInstance ? [] : nextGameVersions;
         return {
             gameVersions: gameVersions.length > 0 ? gameVersions : undefined,
             loaders: includeLoaders.length > 0 ? includeLoaders : undefined,
@@ -347,7 +366,7 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
     };
 
     const tagCounts = useMemo((): [string, number | undefined][] => {
-        if (category === 'mod') return [];
+        if (isServerFilteredCategory(category)) return [];
         const counter = new Map<string, number>();
         results.forEach((item) =>
             item.tags.forEach((tag) => {
@@ -359,23 +378,68 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
     }, [results, category]);
 
     const envTags: [string, number | undefined][] =
-        category === 'mod' ? [] : tagCounts.filter(([tag]) => ENV_TAGS.includes(tag));
-    /** 模组分区：不选实例时展示完整预设加载器列表（含 BTA(Babric) 等），选了实例时隐藏加载器筛选。 */
+        isServerFilteredCategory(category) ? [] : tagCounts.filter(([tag]) => ENV_TAGS.includes(tag));
+    /** 模组 / 光影包（不选实例时）与整合包分区展示完整预设加载器列表；选了实例或资源包 / 数据包隐藏加载器筛选。 */
     const loaderTags: [string, number | undefined][] =
         category === 'mod'
             ? contentInstance
                 ? []
                 : MOD_LOADER_OPTIONS.map((tag) => [tag, undefined])
-            : tagCounts.filter(([tag]) => !ENV_TAGS.includes(tag) && isModLoaderTag(tag));
-    /** 模组分区：使用完整预设类别列表，由服务端先筛选再返回结果。 */
+            : category === 'modpack'
+                ? MODPACK_LOADER_OPTIONS.map((tag) => [tag, undefined])
+                : category === 'shader'
+                    ? contentInstance
+                        ? []
+                        : SHADER_LOADER_OPTIONS.map((tag) => [tag, undefined])
+                    : category === 'resourcepack' || category === 'datapack'
+                        ? []
+                        : tagCounts.filter(([tag]) => !ENV_TAGS.includes(tag) && isModLoaderTag(tag));
+    /** 各内容分区使用完整预设类别列表，由服务端先筛选再返回结果。 */
     const kindTags: [string, number | undefined][] =
         category === 'mod'
             ? MOD_CATEGORY_OPTIONS.map((tag) => [tag, undefined])
-            : tagCounts.filter(([tag]) => !ENV_TAGS.includes(tag) && !isModLoaderTag(tag));
+            : category === 'modpack'
+                ? MODPACK_CATEGORY_OPTIONS.map((tag) => [tag, undefined])
+                : category === 'resourcepack'
+                    ? RESOURCEPACK_CATEGORY_OPTIONS.map((tag) => [tag, undefined])
+                    : category === 'shader'
+                        ? SHADER_CATEGORY_OPTIONS.map((tag) => [tag, undefined])
+                        : category === 'datapack'
+                            ? DATAPACK_CATEGORY_OPTIONS.map((tag) => [tag, undefined])
+                            : tagCounts.filter(([tag]) => !ENV_TAGS.includes(tag) && !isModLoaderTag(tag));
+    /** 资源包与光影包的额外筛选分组，对齐 Modrinth 分类。 */
+    const extraFilterGroups: ExtraFilterGroup[] =
+        category === 'resourcepack'
+            ? [
+                  {
+                      title: '功能特点',
+                      entries: RESOURCEPACK_FEATURE_OPTIONS.map((tag) => [tag, undefined]),
+                      withIcons: true,
+                  },
+                  {
+                      title: '分辨率',
+                      entries: RESOURCEPACK_RESOLUTION_OPTIONS.map((tag) => [tag, undefined]),
+                      withIcons: false,
+                  },
+              ]
+            : category === 'shader'
+                ? [
+                      {
+                          title: '功能特点',
+                          entries: SHADER_FEATURE_OPTIONS.map((tag) => [tag, undefined]),
+                          withIcons: true,
+                      },
+                      {
+                          title: '性能要求',
+                          entries: SHADER_PERFORMANCE_OPTIONS.map((tag) => [tag, undefined]),
+                          withIcons: true,
+                      },
+                  ]
+                : [];
 
     const filteredResults = useMemo(() => {
         const keyword = railQuery.trim().toLowerCase();
-        const isServerFiltered = category === 'mod';
+        const isServerFiltered = isServerFilteredCategory(category);
         const includeLoaders = isServerFiltered ? [] : activeTags.filter((tag) => isModLoaderTag(tag));
         const includeOthers = isServerFiltered ? [] : activeTags.filter((tag) => !isModLoaderTag(tag));
         const localExcluded = isServerFiltered ? [] : excludedTags;
@@ -441,15 +505,15 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
         setExcludedTags(nextExcluded);
         setActiveTags(nextActive);
         setPageIndex(0);
-        if (category === 'mod') {
-            const nextFilters = buildModSearchFilters(
-                'mod',
+        if (isServerFilteredCategory(category)) {
+            const nextFilters = buildServerSearchFilters(
+                category,
                 contentInstance,
                 nextActive,
                 nextExcluded,
                 selectedGameVersions,
             );
-            void search('mod', query, undefined, false, false, nextFilters);
+            void search(category, query, undefined, false, false, nextFilters);
         }
     };
 
@@ -461,15 +525,15 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
         setActiveTags(nextActive);
         setExcludedTags(nextExcluded);
         setPageIndex(0);
-        if (category === 'mod') {
-            const nextFilters = buildModSearchFilters(
-                'mod',
+        if (isServerFilteredCategory(category)) {
+            const nextFilters = buildServerSearchFilters(
+                category,
                 contentInstance,
                 nextActive,
                 nextExcluded,
                 selectedGameVersions,
             );
-            void search('mod', query, undefined, false, false, nextFilters);
+            void search(category, query, undefined, false, false, nextFilters);
         }
     };
 
@@ -479,9 +543,15 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
             : [...selectedGameVersions, version];
         setSelectedGameVersions(nextVersions);
         setPageIndex(0);
-        if (category === 'mod' && !contentInstance) {
-            const nextFilters = buildModSearchFilters('mod', undefined, activeTags, excludedTags, nextVersions);
-            void search('mod', query, undefined, false, false, nextFilters);
+        if (category === 'modpack' || (isServerFilteredCategory(category) && !contentInstance)) {
+            const nextFilters = buildServerSearchFilters(
+                category,
+                category === 'modpack' ? undefined : contentInstance,
+                activeTags,
+                excludedTags,
+                nextVersions,
+            );
+            void search(category, query, undefined, false, false, nextFilters);
         }
     };
 
@@ -491,9 +561,9 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
         setSelectedGameVersions([]);
         setRailQuery('');
         setPageIndex(0);
-        if (category === 'mod') {
-            const nextFilters = buildModSearchFilters('mod', contentInstance, [], [], []);
-            void search('mod', query, undefined, false, false, nextFilters);
+        if (isServerFilteredCategory(category)) {
+            const nextFilters = buildServerSearchFilters(category, contentInstance, [], [], []);
+            void search(category, query, undefined, false, false, nextFilters);
         }
     };
 
@@ -529,33 +599,15 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
             setSelectedGameVersions(nextVersions);
         }
         if (!CONTENT_SECTIONS.includes(section)) return;
-        const nextFilters = buildModSearchFilters(section, next, nextActive, nextExcluded, nextVersions);
+        const nextFilters = buildServerSearchFilters(section, next, nextActive, nextExcluded, nextVersions);
         void search(
             section,
             query,
-            contentFilter(section, next, { game: packGame, loader: packLoader }),
+            contentFilter(section, next),
             false,
             false,
             nextFilters,
         );
-    };
-
-    /** 整合包分区：选游戏版本后按「版本 + 当前加载器」查缓存或重搜 */
-    const choosePackGame = (game: string) => {
-        setPackGameOpen(false);
-        setPackGame(game);
-        setRememberedPackFilters(game, packLoader);
-        if (section !== 'modpack') return;
-        void search('modpack', query, contentFilter('modpack', contentInstance, { game, loader: packLoader }), false);
-    };
-
-    /** 整合包分区：选加载器后按「当前版本 + 加载器」查缓存或重搜 */
-    const choosePackLoader = (loader: string) => {
-        setPackLoaderOpen(false);
-        setPackLoader(loader);
-        setRememberedPackFilters(packGame, loader);
-        if (section !== 'modpack') return;
-        void search('modpack', query, contentFilter('modpack', contentInstance, { game: packGame, loader }), false);
     };
 
     /** SplitPage 换好内容后调用：恢复该分区自己的搜索词并优先命中缓存，条件未变不自动刷新。 */
@@ -567,7 +619,7 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
         setExcludedTags([]);
         setSelectedGameVersions([]);
         setRailQuery('');
-        const emptyFilters = buildModSearchFilters(shown, contentInstance, [], [], []);
+        const emptyFilters = buildServerSearchFilters(shown, contentInstance, [], [], []);
         // 左栏切换已经由 SplitPage 完成了整栏淡出，切到新分区时跳过旧列表的延后退场动画
         void search(shown, nextQuery, undefined, false, true, emptyFilters);
     };
@@ -580,11 +632,11 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
         skipExit = false,
         filtersOverride?: SearchContentFilters,
     ) => {
-        const filter = preset ?? contentFilter(nextCategory, contentInstance, { game: packGame, loader: packLoader });
+        const filter = preset ?? contentFilter(nextCategory, contentInstance);
         const serverFilters =
             filtersOverride !== undefined
                 ? filtersOverride
-                : buildModSearchFilters(nextCategory, contentInstance, activeTags, excludedTags, selectedGameVersions);
+                : buildServerSearchFilters(nextCategory, contentInstance, activeTags, excludedTags, selectedGameVersions);
         const cacheKey = makeSearchCacheKey(nextCategory, nextQuery, filter.game, filter.loader, serverFilters);
         setCategoryQuery(nextCategory, nextQuery);
 
@@ -668,27 +720,6 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
         };
     }, [filterOpen]);
 
-    // 整合包的两个下拉：点外面或按 Esc 收起
-    useEffect(() => {
-        if (!packGameOpen && !packLoaderOpen) return;
-        const close = () => {
-            setPackGameOpen(false);
-            setPackLoaderOpen(false);
-        };
-        const onDown = (event: MouseEvent) => {
-            if (packPickerRef.current && !packPickerRef.current.contains(event.target as Node)) close();
-        };
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') close();
-        };
-        window.addEventListener('mousedown', onDown);
-        window.addEventListener('keydown', onKey);
-        return () => {
-            window.removeEventListener('mousedown', onDown);
-            window.removeEventListener('keydown', onKey);
-        };
-    }, [packGameOpen, packLoaderOpen]);
-
     const loadDetail = async (item: ContentItem, force = false) => {
         const seq = ++detailReqSeq.current;
         if (!force) {
@@ -737,16 +768,20 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
 
     const loadVersions = async (item: ContentItem, force = false) => {
         const seq = ++versionReqSeq.current;
-        const filter = contentFilter(category, contentInstance, { game: packGame, loader: packLoader });
+        const filter = contentFilter(category, contentInstance);
         const cacheKey = makeVersionsCacheKey(item.id, filter.game, filter.loader);
         const applyResult = (result: ResourceVersionsInfo) => {
             setVersions(result);
             setVersionId(result.items[0]?.id ?? '');
-            if (contentInstance) {
+            if (contentInstance && category !== 'modpack') {
+                const compatScope =
+                    category === 'resourcepack' || category === 'datapack'
+                        ? result.game
+                        : `${result.game} · ${result.loader}`;
                 setVersionsHint(
                     result.items.length > 0
-                        ? `仅显示兼容 ${result.game} · ${result.loader} 的版本，共 ${result.items.length} 个`
-                        : `未找到兼容 ${result.game} · ${result.loader} 的版本。`,
+                        ? `仅显示兼容 ${compatScope} 的版本，共 ${result.items.length} 个`
+                        : `未找到兼容 ${compatScope} 的版本。`,
                 );
             } else {
                 setVersionsHint(
@@ -1100,6 +1135,11 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
                     // 渲染跟着 shown 走：淡出的那 130ms 里仍然是旧分区的内容
                     const tab = shown === 'vanilla' ? 'vanilla' : 'search';
                     const viewCategory = CONTENT_SECTIONS.includes(shown as SectionKey) ? shown : 'mod';
+                    const showGameVersions = viewCategory === 'modpack' || !contentInstance;
+                    const activeFilterCount =
+                        activeTags.length +
+                        excludedTags.length +
+                        (showGameVersions ? selectedGameVersions.length : 0);
                     return (
                         <>
                             {tab === 'search' ? (
@@ -1117,7 +1157,7 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
                                             <ContentDetail
                                                 item={selected}
                                                 categoryLabel={t(CATEGORY_LABELS[viewCategory] ?? 'download.list')}
-                                                scopedInstance={contentInstance}
+                                                scopedInstance={viewCategory === 'modpack' ? undefined : contentInstance}
                                                 detail={detail}
                                                 detailLoading={detailLoading}
                                                 detailError={detailError}
@@ -1171,26 +1211,7 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
 
                                                     <span className="spacer" />
 
-                                                    {viewCategory === 'modpack' ? (
-                                                        <PackFilterPickers
-                                                            game={packGame}
-                                                            loader={packLoader}
-                                                            gameOpen={packGameOpen}
-                                                            loaderOpen={packLoaderOpen}
-                                                            onToggleGame={() => {
-                                                                setPackLoaderOpen(false);
-                                                                setPackGameOpen((current) => !current);
-                                                            }}
-                                                            onToggleLoader={() => {
-                                                                setPackGameOpen(false);
-                                                                setPackLoaderOpen((current) => !current);
-                                                            }}
-                                                            onPickGame={choosePackGame}
-                                                            onPickLoader={choosePackLoader}
-                                                            versions={releaseVersions.map((item) => item.id)}
-                                                            rootRef={packPickerRef}
-                                                        />
-                                                    ) : (
+                                                    {viewCategory !== 'modpack' ? (
                                                         <button
                                                             type="button"
                                                             className="dl-instance"
@@ -1211,7 +1232,7 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
                                                                 </span>
                                                             </span>
                                                         </button>
-                                                    )}
+                                                    ) : null}
 
                                                     <button
                                                         type="button"
@@ -1234,25 +1255,20 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
                                                         open={filterOpen}
                                                         onToggle={() => setFilterOpen((current) => !current)}
                                                         onClose={() => setFilterOpen(false)}
-                                                        activeCount={
-                                                            activeTags.length +
-                                                            excludedTags.length +
-                                                            (viewCategory === 'mod' && !contentInstance
-                                                                ? selectedGameVersions.length
-                                                                : 0)
-                                                        }
+                                                        activeCount={activeFilterCount}
                                                         railQuery={railQuery}
                                                         onRailQueryChange={(value) => {
                                                             setRailQuery(value);
                                                             setPageIndex(0);
                                                         }}
-                                                        showGameVersions={viewCategory === 'mod' && !contentInstance}
+                                                        showGameVersions={showGameVersions}
                                                         vanillaVersions={vanilla}
                                                         selectedGameVersions={selectedGameVersions}
                                                         onToggleGameVersion={toggleGameVersion}
                                                         envTags={envTags}
                                                         loaderTags={loaderTags}
                                                         kindTags={kindTags}
+                                                        extraGroups={extraFilterGroups}
                                                         activeTags={activeTags}
                                                         excludedTags={excludedTags}
                                                         onToggleTag={toggleTag}
@@ -1276,18 +1292,9 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
                                                     onSubmit={() => void search(viewCategory, query, undefined, true)}
                                                 />
 
-                                                {activeTags.length +
-                                                    excludedTags.length +
-                                                    (viewCategory === 'mod' && !contentInstance
-                                                        ? selectedGameVersions.length
-                                                        : 0) >
-                                                0 ? (
+                                                {activeFilterCount > 0 ? (
                                                     <ActiveFilters
-                                                        gameVersions={
-                                                            viewCategory === 'mod' && !contentInstance
-                                                                ? selectedGameVersions
-                                                                : []
-                                                        }
+                                                        gameVersions={showGameVersions ? selectedGameVersions : []}
                                                         tags={activeTags}
                                                         excludedTags={excludedTags}
                                                         onRemoveGameVersion={toggleGameVersion}
@@ -1444,9 +1451,11 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
                     hint={
                         category === 'mod'
                             ? '选择实例后仅显示兼容该实例游戏版本与加载器的模组；不选择实例时按版本与加载器分类浏览。'
-                            : category === 'shader'
-                                ? '光影包按实例区分 Iris / OptiFine 来源。'
-                                : '资源包与数据包与加载器无关，不按实例筛选。'
+                            : category === 'resourcepack'
+                                ? '选择实例后仅显示兼容该实例游戏版本的资源包；不选择实例时可在筛选器中按游戏版本浏览。'
+                                : category === 'shader'
+                                    ? '选择实例后按实例游戏版本与 Iris / OptiFine 筛选光影包；不选择实例时可在筛选器中按游戏版本与加载器浏览。'
+                                    : '选择实例后仅显示兼容该实例游戏版本的数据包；不选择实例时可在筛选器中按游戏版本浏览。'
                     }
                     instances={instanceCatalog?.items ?? []}
                     activeId={contentInstance?.id ?? ''}

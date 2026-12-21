@@ -369,7 +369,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     }
     setUpdatePreview(null);
     notify("正在解析更新及必需依赖…");
-    const preview = await previewUpdatesCommand(updates.checkId);
+    const preview = await previewUpdatesCommand(updates.checkId, selectedUpdates);
     setUpdatePreview(preview);
   };
 

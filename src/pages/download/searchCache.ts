@@ -16,8 +16,6 @@ const detailCache = new Map<string, ContentDetailInfo>();
 const queryByCategory = new Map<string, string>();
 let vanillaCache: VanillaVersionInfo[] | null = null;
 let rememberedPickInstanceId = '';
-let rememberedPackGame = '';
-let rememberedPackLoader = '';
 
 function normalizeList(list?: string[]): string {
     if (!list || list.length === 0) return '';
@@ -118,21 +116,12 @@ export function setCachedVanilla(items: VanillaVersionInfo[]): void {
 
 export function getRememberedDownloadFilters(): {
     pickInstanceId: string;
-    packGame: string;
-    packLoader: string;
 } {
     return {
         pickInstanceId: rememberedPickInstanceId,
-        packGame: rememberedPackGame,
-        packLoader: rememberedPackLoader,
     };
 }
 
 export function setRememberedPickInstanceId(id: string): void {
     rememberedPickInstanceId = id;
-}
-
-export function setRememberedPackFilters(game: string, loader: string): void {
-    rememberedPackGame = game;
-    rememberedPackLoader = loader;
 }

@@ -27,7 +27,7 @@ export const exportInstance = (instanceId: string, path: string, servers = false
 export const checkUpdates = (instanceId: string) => call<ContentUpdatesInfo>("check_updates", { instanceId });
 
 /** 为所选项目生成更新预览。 */
-export const previewUpdates = (checkId: string, projects: string[] = []) =>
+export const previewUpdates = (checkId: string, projects?: string[]) =>
   call<ContentUpdatePreviewInfo>("preview_updates", { checkId, projects });
 
 /** 按预览结果把更新加入队列。 */

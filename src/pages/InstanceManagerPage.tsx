@@ -1,19 +1,31 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { pickFolder } from "../api/commands/pathPicker";
 import { saveSettings } from "../api/commands/settings";
 import { selectInstance as selectInstanceCommand } from "../api/commands/state";
 import FadeScrollbar from "../components/FadeScrollbar";
 import SvgIcon from "../components/SvgIcon";
+import chevronDownIcon from "../assets/icons/ui/chevron-down.svg";
 import closeIcon from "../assets/icons/ui/close.svg";
 import cubeIcon from "../assets/icons/ui/cube.svg";
+import editIcon from "../assets/icons/ui/edit.svg";
 import gearIcon from "../assets/icons/ui/gear.svg";
 import { useFadeSwap } from "../shell/fade";
+import {
+  defaultRootName,
+  loadGameRootAliases,
+  normalizeRootKey,
+  orderGameRoots,
+  resolveGameRootName,
+  saveGameRootAlias,
+} from "../shell/gameRootPrefs";
 import { useNavigation } from "../shell/navigation";
 import { useToast } from "../shell/toast";
 import { useLauncher } from "../state/launcher";
 import type { InstanceInfo } from "../types/launcher";
 import InstancesPage from "./InstancesPage";
-import GameDirectoryList from "./instances/GameDirectoryList";
-import { getPinnedInstanceTabs, setPinnedInstanceTabs } from "./instanceTabs";
+import { getPinnedInstanceTabs, setPinnedInstanceTabs, type PinnedInstanceTab } from "./instanceTabs";
+import "../components/SectionNav.css";
+import "../components/SplitPage.css";
 import "./InstanceManagerPage.css";
 
 function validInstances(items: InstanceInfo[]): InstanceInfo[] {
@@ -21,37 +33,123 @@ function validInstances(items: InstanceInfo[]): InstanceInfo[] {
 }
 
 /**
- * 实例管理器：点击主页实例卡进入的左右栏页面。
- * 从游戏目录进入当前目录的实例清单，也可通过固定标签打开实例设置。
+ * 实例管理器：左栏提供「游戏目录」下拉选择与按目录分组的实例设置标签下拉栏，
+ * 右栏展示当前目录的实例清单或所选实例的详细设置。
  */
 interface InstanceManagerPageProps {
-  /** 进入页面时直接展开设置的实例；不传则显示游戏目录。 */
+  /** 进入页面时直接展开设置的实例；不传则显示当前游戏目录的实例列表。 */
   initialInstanceId?: string;
 }
 
 export default function InstanceManagerPage({ initialInstanceId }: InstanceManagerPageProps) {
-  const { instances: instanceCatalog, overview, settings, resourceVersions, refreshState, refreshSettingsResources } = useLauncher();
+  const { instances: instanceCatalog, overview, settings, resourceVersions, refreshState, refreshSettingsResources } =
+    useLauncher();
   const { notify } = useToast();
   const { goHome } = useNavigation();
-  const instances = instanceCatalog ? validInstances(instanceCatalog.items) : [];
+  const instances = useMemo(
+    () => (instanceCatalog ? validInstances(instanceCatalog.items) : []),
+    [instanceCatalog],
+  );
   const currentId = overview?.selectedInstanceId ?? "";
+  const activeRoot = settings?.root ?? "";
+  const activeRootKey = normalizeRootKey(activeRoot);
 
-  /** 固定到左栏的实例 id，顺序即标签顺序；重新进入页面时从模块级 store 恢复 */
-  const [pinned, setPinned] = useState<string[]>(() => {
+  /** 去重并固定顺序后的游戏目录列表，切换选中目录时不改变其位置 */
+  const gameRoots = useMemo(
+    () => orderGameRoots([...(settings?.gameRoots ?? []), activeRoot]),
+    [settings?.gameRoots, activeRoot],
+  );
+  /** 游戏目录自定义名称映射 */
+  const [rootAliases, setRootAliases] = useState<Record<string, string>>(() => loadGameRootAliases());
+  const [renamingRoot, setRenamingRoot] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const skipBlurCommitRef = useRef(false);
+
+  useEffect(() => {
+    setRenamingRoot(false);
+  }, [activeRootKey]);
+
+  const startRenameRoot = () => {
+    if (!activeRoot) return;
+    skipBlurCommitRef.current = false;
+    setRenameDraft(resolveGameRootName(activeRoot, rootAliases));
+    setRenamingRoot(true);
+  };
+
+  const commitRenameRoot = () => {
+    skipBlurCommitRef.current = true;
+    if (!activeRoot) {
+      setRenamingRoot(false);
+      return;
+    }
+    const trimmed = renameDraft.trim();
+    const isDefault = trimmed === defaultRootName(activeRoot);
+    const next = saveGameRootAlias(activeRoot, isDefault ? "" : trimmed);
+    setRootAliases(next);
+    setRenamingRoot(false);
+  };
+
+  const cancelRenameRoot = () => {
+    skipBlurCommitRef.current = true;
+    setRenamingRoot(false);
+  };
+
+  /** 固定到左栏的实例标签，跨目录保留；重新进入页面时从模块级 store 恢复 */
+  const [pinned, setPinned] = useState<PinnedInstanceTab[]>(() => {
     const stored = [...getPinnedInstanceTabs()];
-    if (!initialInstanceId || stored.includes(initialInstanceId)) return stored;
-    return [...stored, initialInstanceId];
+    if (!initialInstanceId) return stored;
+    if (stored.some((tab) => tab.id === initialInstanceId)) return stored;
+    const found = instances.find((entry) => entry.id === initialInstanceId);
+    return [
+      ...stored,
+      {
+        id: initialInstanceId,
+        displayName: found?.displayName ?? initialInstanceId,
+        root: activeRoot,
+      },
+    ];
   });
+
+  /** 当前目录实例列表刷新后，同步更新同目录已固定标签的显示名（兼容改名与初始补全） */
+  useEffect(() => {
+    if (instances.length === 0) return;
+    setPinned((current) => {
+      let changed = false;
+      const next = current.map((tab) => {
+        const matched = instances.find((entry) => entry.id === tab.id);
+        if (!matched) return tab;
+        const nextRoot = tab.root || activeRoot;
+        if (tab.displayName === matched.displayName && tab.root === nextRoot) return tab;
+        changed = true;
+        return { ...tab, displayName: matched.displayName, root: nextRoot };
+      });
+      return changed ? next : current;
+    });
+  }, [instances, activeRoot]);
+
   /** 离开页面后仍保留已打开的标签，下次进入继续显示 */
   useEffect(() => {
     setPinnedInstanceTabs(pinned);
   }, [pinned]);
+
+  /** 左栏「游戏目录」下拉开关（默认展开，方便直接切目录） */
+  const [rootsOpen, setRootsOpen] = useState(true);
+  /** 左栏各目录「实例设置标签页」下拉开关；未记录的目录默认展开当前目录 */
+  const [pinnedGroupOpen, setPinnedGroupOpen] = useState<Record<string, boolean>>({});
+  /** 切换目录时，自动展开新选中目录对应的实例设置标签页栏 */
+  useEffect(() => {
+    if (!activeRootKey) return;
+    setPinnedGroupOpen((current) => (current[activeRootKey] ? current : { ...current, [activeRootKey]: true }));
+  }, [activeRootKey]);
+
   /** 正在播放移除动画的标签；动画结束后才真正从 pinned 里移除 */
   const [closing, setClosing] = useState<string[]>([]);
   const closingTimers = useRef<number[]>([]);
   /** 正在切换启动实例的 id，切换期间禁用列表避免连点 */
   const [switching, setSwitching] = useState("");
   const [switchingRoot, setSwitchingRoot] = useState(false);
+  /** 切换游戏目录时驱动右栏先淡出、新目录数据就绪后再淡入 */
+  const [rootFading, setRootFading] = useState(false);
 
   useEffect(
     () => () => {
@@ -59,34 +157,86 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
     },
     [],
   );
-  const [active, setActive] = useState<string>(initialInstanceId ?? "roots");
+
+  const [active, setActive] = useState<string>(initialInstanceId ?? "all");
   /** 右栏内容跟随 fade 后的 shown，切换才有淡出淡入 */
   const { shown, out } = useFadeSwap(active);
+  const contentOut = out || rootFading;
   const contentRef = useRef<HTMLDivElement>(null);
-  const isListView = shown === "roots" || shown === "all";
+  const isListView = shown === "all";
 
   useLayoutEffect(() => {
     contentRef.current?.scrollTo({ top: 0 });
-  }, [shown]);
+  }, [shown, activeRootKey]);
 
-  const openGameRoot = async (path: string) => {
+  /** 切换游戏目录：先等旧内容完全淡出，再刷新前端目录与实例列表，渲染就绪后平滑淡入 */
+  const openGameRoot = async (path: string, targetActive = "all") => {
     if (switchingRoot) return;
+    if (normalizeRootKey(path) === activeRootKey) {
+      setActive(targetActive);
+      return;
+    }
     setSwitchingRoot(true);
+    setRootFading(true);
     try {
-      const result = await saveSettings({ root: path }, resourceVersions.settings?.revision ?? 0);
+      const fadeOutDone = new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 140);
+      });
+      // 后端保存配置与淡出并行，但必须等淡出结束后再刷新状态，避免淡出途中内容突然跳变
+      const [result] = await Promise.all([
+        saveSettings({ root: path }, resourceVersions.settings?.revision ?? 0),
+        fadeOutDone,
+      ]);
       await refreshSettingsResources(result.changed);
-      setActive("all");
+      setActive(targetActive);
+      await new Promise<void>((resolve) => {
+        window.requestAnimationFrame(() => resolve());
+      });
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error));
     } finally {
+      setRootFading(false);
       setSwitchingRoot(false);
     }
   };
 
-  /** 把「全部实例」里的某一项固定到左栏并打开它的设置 */
+  /** 添加新游戏目录并立即切换到该目录 */
+  const addGameDirectory = async () => {
+    try {
+      const path = await pickFolder({ title: "选择游戏目录" });
+      if (path) await openGameRoot(path, "all");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "无法打开目录选择器。");
+    }
+  };
+
+  /** 把实例固定到左栏（归入当前目录分组）并打开它的设置 */
   const openInstance = (id: string) => {
-    setPinned((current) => (current.includes(id) ? current : [...current, id]));
+    const found = instances.find((entry) => entry.id === id);
+    setPinned((current) => {
+      if (current.some((tab) => tab.id === id)) return current;
+      return [
+        ...current,
+        {
+          id,
+          displayName: found?.displayName ?? id,
+          root: activeRoot,
+        },
+      ];
+    });
+    if (activeRootKey) {
+      setPinnedGroupOpen((current) => ({ ...current, [activeRootKey]: true }));
+    }
     setActive(id);
+  };
+
+  /** 点击左栏已固定的实例标签：若属于其它游戏目录，先切回该目录再打开设置 */
+  const selectPinnedTab = async (tab: PinnedInstanceTab) => {
+    if (tab.root && normalizeRootKey(tab.root) !== activeRootKey) {
+      await openGameRoot(tab.root, tab.id);
+      return;
+    }
+    setActive(tab.id);
   };
 
   /** 点实例框本身：切换启动页的当前实例，并退回启动页 */
@@ -108,13 +258,13 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
     }
   };
 
-  /** × 取消固定：标签先播移除动画，结束后才真正移除；当前页立即回「全部实例」 */
+  /** × 取消固定：标签先播移除动画，结束后才真正移除；当前页立即回当前目录实例列表 */
   const unpin = (id: string) => {
     if (closing.includes(id)) return;
     setActive((current) => (current === id ? "all" : current));
     setClosing((current) => (current.includes(id) ? current : [...current, id]));
     const timer = window.setTimeout(() => {
-      setPinned((current) => current.filter((entry) => entry !== id));
+      setPinned((current) => current.filter((entry) => entry.id !== id));
       setClosing((current) => current.filter((entry) => entry !== id));
     }, 200);
     closingTimers.current.push(timer);
@@ -122,9 +272,29 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
 
   /** 右栏实例设置内部切换了实例（下拉）：保持固定列表与右栏一致 */
   const handleInnerSelect = (id: string) => {
-    setPinned((current) => (current.includes(id) ? current : [...current, id]));
-    setActive(id);
+    openInstance(id);
   };
+
+  /** 按目录分组已打开的实例设置标签页，当前选中的游戏目录始终优先排在最前 */
+  const pinnedGroups = useMemo(() => {
+    const map = new Map<string, { key: string; root: string; tabs: PinnedInstanceTab[] }>();
+    for (const tab of pinned) {
+      const key = normalizeRootKey(tab.root);
+      const existing = map.get(key);
+      if (existing) {
+        existing.tabs.push(tab);
+      } else {
+        map.set(key, { key, root: tab.root, tabs: [tab] });
+      }
+    }
+    const groups = [...map.values()];
+    groups.sort((a, b) => {
+      const aActive = a.key === activeRootKey ? 0 : 1;
+      const bActive = b.key === activeRootKey ? 0 : 1;
+      return aActive - bActive;
+    });
+    return groups;
+  }, [pinned, activeRootKey]);
 
   const current = instances.find((item) => item.id === currentId);
 
@@ -132,61 +302,131 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
     <div className="extras split-page">
       <aside className="extras-nav">
         <nav className="section-nav" aria-label="实例管理">
-          <div className="section-group">
+          {/* 统一后的「游戏目录」下拉框：点击展开具体目录，点击目录在右栏显示该目录实例列表 */}
+          <div className="section-group im-dropdown-group">
             <button
               type="button"
-              className={`section-item${active === "roots" ? " selected" : ""}`}
-              onClick={() => setActive("roots")}
+              className={`section-item im-dropdown-head${active === "all" && !rootsOpen ? " selected" : ""}`}
+              aria-expanded={rootsOpen}
+              onClick={() => setRootsOpen((open) => !open)}
             >
               <span className="section-label">游戏目录</span>
+              <span className={`im-dropdown-caret${rootsOpen ? " is-open" : ""}`} aria-hidden="true">
+                <SvgIcon src={chevronDownIcon} />
+              </span>
             </button>
-            <button
-              type="button"
-              className={`section-item${active === "all" ? " selected" : ""}`}
-              onClick={() => setActive("all")}
-            >
-              <span className="section-label">目录内实例</span>
-            </button>
+
+            <div className={`im-dropdown-collapse${rootsOpen ? " is-open" : ""}`} aria-hidden={!rootsOpen}>
+              <div className="im-dropdown-inner">
+                <div className="im-dropdown-list">
+                  {gameRoots.length === 0 ? (
+                    <span className="im-dropdown-empty">暂无游戏目录</span>
+                  ) : (
+                    gameRoots.map((path) => {
+                      const isCurrentRoot = normalizeRootKey(path) === activeRootKey;
+                      const isSelected = isCurrentRoot && active === "all";
+                      return (
+                        <button
+                          key={path}
+                          type="button"
+                          className={`section-item im-dir-item${isSelected ? " selected" : ""}${
+                            isCurrentRoot && !isSelected ? " is-active-root" : ""
+                          }`}
+                          disabled={switchingRoot}
+                          data-tip={path}
+                          data-tip-side="right"
+                          onClick={() => void openGameRoot(path, "all")}
+                        >
+                          <span className="section-label">{resolveGameRootName(path, rootAliases)}</span>
+                          {isCurrentRoot ? <span className="im-root-dot" aria-hidden="true" /> : null}
+                        </button>
+                      );
+                    })
+                  )}
+                  <button
+                    type="button"
+                    className="section-item im-dir-add"
+                    disabled={switchingRoot || !settings}
+                    onClick={() => void addGameDirectory()}
+                  >
+                    <span className="section-label">+ 添加游戏目录</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* 固定的实例标签；为空时不渲染分组，第一个标签加入时随分组一起淡入 */}
-          {pinned.length > 0 ? (
-            <div className="section-group im-pinned-group">
-              {pinned.map((id) => {
-                const item = instances.find((entry) => entry.id === id);
-                if (!item) return null;
-                const isClosing = closing.includes(id);
-                return (
-                  <div
-                    key={id}
-                    className={`section-item im-tab${active === id && !isClosing ? " selected" : ""}${
-                      isClosing ? " is-closing" : ""
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      className="im-tab-main"
-                      data-tip={item.displayName}
-                      data-tip-side="right"
-                      onClick={() => setActive(id)}
-                    >
-                      <span className="section-label">{item.displayName}</span>
-                    </button>
-                    {isClosing ? null : (
-                      <button
-                        type="button"
-                        className="im-close"
-                        aria-label={`取消固定 ${item.displayName}`}
-                        onClick={() => unpin(id)}
-                      >
-                        <SvgIcon src={closeIcon} />
-                      </button>
-                    )}
+          {/* 按目录分组的实例设置标签页下拉栏：当前目录优先显示，切目录不消失 */}
+          {pinnedGroups.map((group) => {
+            const isCurrentRootGroup = group.key === activeRootKey;
+            const isOpen = pinnedGroupOpen[group.key] ?? isCurrentRootGroup;
+            const groupTitle = group.root ? resolveGameRootName(group.root, rootAliases) : "实例设置";
+            return (
+              <div
+                key={group.key || "__default__"}
+                className={`section-group im-pinned-group${isCurrentRootGroup ? " is-current-root" : ""}`}
+              >
+                <button
+                  type="button"
+                  className="section-item im-dropdown-head im-pinned-head"
+                  aria-expanded={isOpen}
+                  data-tip={group.root || undefined}
+                  data-tip-side="right"
+                  onClick={() =>
+                    setPinnedGroupOpen((current) => ({
+                      ...current,
+                      [group.key]: !isOpen,
+                    }))
+                  }
+                >
+                  <span className="section-label">{groupTitle}</span>
+                  <span className="im-dropdown-count">{group.tabs.length}</span>
+                  <span className={`im-dropdown-caret${isOpen ? " is-open" : ""}`} aria-hidden="true">
+                    <SvgIcon src={chevronDownIcon} />
+                  </span>
+                </button>
+
+                <div className={`im-dropdown-collapse${isOpen ? " is-open" : ""}`} aria-hidden={!isOpen}>
+                  <div className="im-dropdown-inner">
+                    <div className="im-dropdown-list">
+                      {group.tabs.map((tab) => {
+                        const isClosing = closing.includes(tab.id);
+                        return (
+                          <div
+                            key={tab.id}
+                            className={`section-item im-tab${active === tab.id && !isClosing ? " selected" : ""}${
+                              isClosing ? " is-closing" : ""
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              className="im-tab-main"
+                              disabled={switchingRoot}
+                              data-tip={tab.displayName}
+                              data-tip-side="right"
+                              onClick={() => void selectPinnedTab(tab)}
+                            >
+                              <span className="section-label">{tab.displayName}</span>
+                            </button>
+                            {isClosing ? null : (
+                              <button
+                                type="button"
+                                className="im-close"
+                                aria-label={`取消固定 ${tab.displayName}`}
+                                onClick={() => unpin(tab.id)}
+                              >
+                                <SvgIcon src={closeIcon} />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                );
-              })}
-            </div>
-          ) : null}
+                </div>
+              </div>
+            );
+          })}
         </nav>
       </aside>
 
@@ -194,19 +434,59 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
         <div className="fade-scroll-shell">
           <div
             ref={contentRef}
-            className={`split-content${out ? " is-out" : ""}${isListView ? " fade-scroll-target im-scroll" : ""}`}
+            className={`split-content${contentOut ? " is-out" : ""}${isListView ? " fade-scroll-target im-scroll" : ""}`}
           >
-            {shown === "roots" ? (
-              <GameDirectoryList
-                roots={settings?.gameRoots ?? []}
-                activeRoot={settings?.root ?? ""}
-                pending={switchingRoot || !settings}
-                onOpen={(path) => void openGameRoot(path)}
-              />
-            ) : shown === "all" ? (
+            {shown === "all" ? (
               <div className="im-all">
-                <h1 className="page-title">目录内实例</h1>
-                {settings?.root ? <p className="muted im-directory-path">{settings.root}</p> : null}
+                <div className="im-directory-header">
+                  <div className="im-directory-title-row">
+                    {renamingRoot && activeRoot ? (
+                      <input
+                        type="text"
+                        className="page-title im-directory-rename-input"
+                        value={renameDraft}
+                        placeholder={defaultRootName(activeRoot)}
+                        aria-label="重命名游戏目录"
+                        autoFocus
+                        onFocus={(event) => event.currentTarget.select()}
+                        onChange={(event) => setRenameDraft(event.target.value)}
+                        onBlur={() => {
+                          if (skipBlurCommitRef.current) {
+                            skipBlurCommitRef.current = false;
+                            return;
+                          }
+                          commitRenameRoot();
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            commitRenameRoot();
+                          } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            cancelRenameRoot();
+                          }
+                        }}
+                      />
+                    ) : (
+                      <h1 className="page-title">
+                        {activeRoot ? resolveGameRootName(activeRoot, rootAliases) : "游戏目录"}
+                      </h1>
+                    )}
+                  </div>
+                  {activeRoot && !renamingRoot ? (
+                    <button
+                      type="button"
+                      className="im-rename-btn"
+                      aria-label="重命名目录"
+                      data-tip="重命名"
+                      data-tip-side="left"
+                      onClick={startRenameRoot}
+                    >
+                      <SvgIcon src={editIcon} />
+                    </button>
+                  ) : null}
+                </div>
+                {activeRoot ? <p className="muted im-directory-path">{activeRoot}</p> : null}
                 <p className="muted">
                   {instances.length === 0
                     ? "当前游戏目录中未找到已安装实例。"
@@ -255,7 +535,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
               <InstancesPage selectedId={shown} onSelectInstance={handleInnerSelect} />
             )}
           </div>
-          {isListView ? <FadeScrollbar targetRef={contentRef} hidden={out} /> : null}
+          {isListView ? <FadeScrollbar targetRef={contentRef} /> : null}
         </div>
       </div>
     </div>

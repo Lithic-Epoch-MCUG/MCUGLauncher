@@ -1,7 +1,9 @@
 import babricIcon from '../../assets/icons/loaders/babric.svg';
 import btaBabricIcon from '../../assets/icons/loaders/bta-babric.svg';
+import canvasIcon from '../../assets/icons/loaders/canvas.svg';
 import fabricIcon from '../../assets/icons/loaders/fabric.svg';
 import forgeIcon from '../../assets/icons/loaders/forge.svg';
+import irisIcon from '../../assets/icons/loaders/iris.svg';
 import javaAgentIcon from '../../assets/icons/loaders/java-agent.svg';
 import legacyFabricIcon from '../../assets/icons/loaders/legacy-fabric.svg';
 import liteloaderIcon from '../../assets/icons/loaders/liteloader.svg';
@@ -12,25 +14,64 @@ import optifineIcon from '../../assets/icons/loaders/optifine.svg';
 import ornitheIcon from '../../assets/icons/loaders/ornithe.svg';
 import quiltIcon from '../../assets/icons/loaders/quilt.svg';
 import riftIcon from '../../assets/icons/loaders/rift.svg';
+import vanillaShaderIcon from '../../assets/icons/loaders/vanilla-shader.svg';
 
 import adventureIcon from '../../assets/icons/categories/adventure.svg';
+import atmosphereIcon from '../../assets/icons/categories/atmosphere.svg';
+import audioIcon from '../../assets/icons/categories/audio.svg';
+import blocksIcon from '../../assets/icons/categories/blocks.svg';
+import bloomIcon from '../../assets/icons/categories/bloom.svg';
+import cartoonIcon from '../../assets/icons/categories/cartoon.svg';
+import challengingIcon from '../../assets/icons/categories/challenging.svg';
+import coloredLightingIcon from '../../assets/icons/categories/colored-lighting.svg';
+import combatIcon from '../../assets/icons/categories/combat.svg';
+import coreShadersIcon from '../../assets/icons/categories/core-shaders.svg';
 import cursedIcon from '../../assets/icons/categories/cursed.svg';
 import decorationIcon from '../../assets/icons/categories/decoration.svg';
 import economyIcon from '../../assets/icons/categories/economy.svg';
+import entitiesIcon from '../../assets/icons/categories/entities.svg';
+import environmentIcon from '../../assets/icons/categories/environment.svg';
 import equipmentIcon from '../../assets/icons/categories/equipment.svg';
+import fantasyIcon from '../../assets/icons/categories/fantasy.svg';
+import foliageIcon from '../../assets/icons/categories/foliage.svg';
+import fontsIcon from '../../assets/icons/categories/fonts.svg';
 import foodIcon from '../../assets/icons/categories/food.svg';
 import gameMechanicsIcon from '../../assets/icons/categories/game-mechanics.svg';
+import guiIcon from '../../assets/icons/categories/gui.svg';
+import itemsIcon from '../../assets/icons/categories/items.svg';
+import kitchenSinkIcon from '../../assets/icons/categories/kitchen-sink.svg';
 import libraryIcon from '../../assets/icons/categories/library.svg';
+import lightweightIcon from '../../assets/icons/categories/lightweight.svg';
+import localeIcon from '../../assets/icons/categories/locale.svg';
 import magicIcon from '../../assets/icons/categories/magic.svg';
 import managementIcon from '../../assets/icons/categories/management.svg';
 import minigameIcon from '../../assets/icons/categories/minigame.svg';
 import mobsIcon from '../../assets/icons/categories/mobs.svg';
+import moddedIcon from '../../assets/icons/categories/modded.svg';
+import modelsIcon from '../../assets/icons/categories/models.svg';
+import multiplayerIcon from '../../assets/icons/categories/multiplayer.svg';
 import optimizationIcon from '../../assets/icons/categories/optimization.svg';
+import pathTracingIcon from '../../assets/icons/categories/path-tracing.svg';
+import pbrIcon from '../../assets/icons/categories/pbr.svg';
+import perfHighIcon from '../../assets/icons/categories/perf-high.svg';
+import perfLowIcon from '../../assets/icons/categories/perf-low.svg';
+import perfMediumIcon from '../../assets/icons/categories/perf-medium.svg';
+import potatoIcon from '../../assets/icons/categories/potato.svg';
+import questsIcon from '../../assets/icons/categories/quests.svg';
+import realisticIcon from '../../assets/icons/categories/realistic.svg';
+import reflectionsIcon from '../../assets/icons/categories/reflections.svg';
+import screenshotIcon from '../../assets/icons/categories/screenshot.svg';
+import semiRealisticIcon from '../../assets/icons/categories/semi-realistic.svg';
+import shadowsIcon from '../../assets/icons/categories/shadows.svg';
+import simplisticIcon from '../../assets/icons/categories/simplistic.svg';
 import socialIcon from '../../assets/icons/categories/social.svg';
 import storageIcon from '../../assets/icons/categories/storage.svg';
 import technologyIcon from '../../assets/icons/categories/technology.svg';
+import themedIcon from '../../assets/icons/categories/themed.svg';
 import transportationIcon from '../../assets/icons/categories/transportation.svg';
+import tweaksIcon from '../../assets/icons/categories/tweaks.svg';
 import utilityIcon from '../../assets/icons/categories/utility.svg';
+import vanillaLikeIcon from '../../assets/icons/categories/vanilla-like.svg';
 import worldgenIcon from '../../assets/icons/categories/worldgen.svg';
 
 export interface ModIconMeta {
@@ -57,47 +98,126 @@ const LOADER_ICONS: Record<string, ModIconMeta> = {
     quilt: { src: quiltIcon, color: '#8b5fbf' },
     rift: { src: riftIcon, color: '#4c5560' },
     optifine: { src: optifineIcon, color: '#4c5560' },
+    canvas: { src: canvasIcon, color: '#4c5560' },
+    iris: { src: irisIcon, color: '#4c5560' },
+    vanilla: { src: vanillaShaderIcon, color: '#4c5560' },
 };
 
 const CATEGORY_ICONS: Record<string, string> = {
     storage: storageIcon,
-    存储: storageIcon,
+    '存储': storageIcon,
     worldgen: worldgenIcon,
-    地形: worldgenIcon,
+    '地形': worldgenIcon,
     management: managementIcon,
-    管理: managementIcon,
+    '管理': managementIcon,
     'game-mechanics': gameMechanicsIcon,
-    机制: gameMechanicsIcon,
+    '机制': gameMechanicsIcon,
     transportation: transportationIcon,
-    交通: transportationIcon,
+    '交通': transportationIcon,
     economy: economyIcon,
-    经济: economyIcon,
+    '经济': economyIcon,
     technology: technologyIcon,
-    科技: technologyIcon,
+    '科技': technologyIcon,
     library: libraryIcon,
-    库: libraryIcon,
+    '库': libraryIcon,
     adventure: adventureIcon,
-    冒险: adventureIcon,
+    '冒险': adventureIcon,
     magic: magicIcon,
-    魔法: magicIcon,
+    '魔法': magicIcon,
     social: socialIcon,
-    社交: socialIcon,
+    '社交': socialIcon,
     mobs: mobsIcon,
-    生物: mobsIcon,
+    '生物': mobsIcon,
     utility: utilityIcon,
-    实用: utilityIcon,
+    '实用': utilityIcon,
     food: foodIcon,
-    食物: foodIcon,
+    '食物': foodIcon,
     minigame: minigameIcon,
-    小游戏: minigameIcon,
+    '小游戏': minigameIcon,
     cursed: cursedIcon,
-    阴间: cursedIcon,
+    '阴间': cursedIcon,
     optimization: optimizationIcon,
-    优化: optimizationIcon,
+    '优化': optimizationIcon,
     equipment: equipmentIcon,
-    装备: equipmentIcon,
+    '装备': equipmentIcon,
     decoration: decorationIcon,
-    装饰: decorationIcon,
+    '装饰': decorationIcon,
+    challenging: challengingIcon,
+    '挑战': challengingIcon,
+    combat: combatIcon,
+    '战斗': combatIcon,
+    'kitchen-sink': kitchenSinkIcon,
+    '大杂烩': kitchenSinkIcon,
+    lightweight: lightweightIcon,
+    '轻量': lightweightIcon,
+    multiplayer: multiplayerIcon,
+    '多人': multiplayerIcon,
+    quests: questsIcon,
+    '任务': questsIcon,
+    simplistic: simplisticIcon,
+    '极简风格': simplisticIcon,
+    modded: moddedIcon,
+    '模组适配': moddedIcon,
+    tweaks: tweaksIcon,
+    '微调': tweaksIcon,
+    realistic: realisticIcon,
+    '写实风格': realisticIcon,
+    'vanilla-like': vanillaLikeIcon,
+    '原版风格': vanillaLikeIcon,
+    themed: themedIcon,
+    '主题风格': themedIcon,
+    locale: localeIcon,
+    '本地化': localeIcon,
+    blocks: blocksIcon,
+    '方块': blocksIcon,
+    'core-shaders': coreShadersIcon,
+    '核心着色器': coreShadersIcon,
+    environment: environmentIcon,
+    '环境': environmentIcon,
+    models: modelsIcon,
+    '模型': modelsIcon,
+    entities: entitiesIcon,
+    '实体': entitiesIcon,
+    items: itemsIcon,
+    '物品': itemsIcon,
+    audio: audioIcon,
+    '音频': audioIcon,
+    fonts: fontsIcon,
+    '字体': fontsIcon,
+    gui: guiIcon,
+    GUI: guiIcon,
+    'semi-realistic': semiRealisticIcon,
+    '半写实风格': semiRealisticIcon,
+    cartoon: cartoonIcon,
+    '卡通': cartoonIcon,
+    fantasy: fantasyIcon,
+    '奇幻': fantasyIcon,
+    'colored-lighting': coloredLightingIcon,
+    '彩色光照': coloredLightingIcon,
+    atmosphere: atmosphereIcon,
+    '大气效果': atmosphereIcon,
+    reflections: reflectionsIcon,
+    '反射': reflectionsIcon,
+    bloom: bloomIcon,
+    '泛光': bloomIcon,
+    'path-tracing': pathTracingIcon,
+    '路径追踪': pathTracingIcon,
+    shadows: shadowsIcon,
+    '阴影': shadowsIcon,
+    foliage: foliageIcon,
+    '植被': foliageIcon,
+    pbr: pbrIcon,
+    PBR: pbrIcon,
+    potato: potatoIcon,
+    '土豆': potatoIcon,
+    low: perfLowIcon,
+    '低': perfLowIcon,
+    medium: perfMediumIcon,
+    '中': perfMediumIcon,
+    high: perfHighIcon,
+    '高': perfHighIcon,
+    screenshot: screenshotIcon,
+    '仅供截图': screenshotIcon,
 };
 
 /** 查找加载器对应的 SVG 图标与品牌色（支持 Modrinth slug 与显示名）。 */
@@ -147,7 +267,7 @@ const LOADER_LABELS: Record<string, string> = {
     sponge: 'Sponge',
     iris: 'Iris',
     canvas: 'Canvas',
-    vanilla: 'Vanilla',
+    vanilla: '原版着色器',
     minecraft: 'Minecraft',
     datapack: 'Datapack',
 };
@@ -179,13 +299,13 @@ const CATEGORY_LABELS: Record<string, string> = {
     lightweight: '轻量',
     multiplayer: '多人',
     quests: '任务',
-    realistic: '写实',
-    simplistic: '简约',
-    themed: '主题',
+    realistic: '写实风格',
+    simplistic: '极简风格',
+    themed: '主题风格',
     tweaks: '微调',
     'vanilla-like': '原版风格',
     fantasy: '奇幻',
-    atmosphere: '氛围',
+    atmosphere: '大气效果',
     bloom: '泛光',
     cartoon: '卡通',
     'colored-lighting': '彩色光照',
@@ -194,23 +314,31 @@ const CATEGORY_LABELS: Record<string, string> = {
     pbr: 'PBR',
     reflections: '反射',
     shadows: '阴影',
-    'semi-realistic': '半写实',
-    high: '高画质',
-    medium: '中画质',
-    low: '低画质',
-    potato: '极低配',
-    screenshot: '截图',
+    'semi-realistic': '半写实风格',
+    high: '高',
+    medium: '中',
+    low: '低',
+    potato: '土豆',
+    screenshot: '仅供截图',
     audio: '音频',
     blocks: '方块',
     'core-shaders': '核心着色器',
     entities: '实体',
     environment: '环境',
     fonts: '字体',
-    gui: '界面',
+    gui: 'GUI',
     items: '物品',
     locale: '本地化',
     models: '模型',
-    modded: '模组',
+    modded: '模组适配',
+    '8x-': '8x 或更低',
+    '16x': '16x',
+    '32x': '32x',
+    '48x': '48x',
+    '64x': '64x',
+    '128x': '128x',
+    '256x': '256x',
+    '512x+': '512x 或更高',
 };
 
 /** 仅在模组筛选栏中隐藏的非模组平台标签（服务端插件平台 + Datapack）；具体模组卡片与详情仍保留展示 */
@@ -276,6 +404,131 @@ export const MOD_CATEGORY_OPTIONS: readonly string[] = [
     'utility',
     'economy',
     'cursed',
+];
+
+/** 整合包筛选栏完整的预设加载器列表（Modrinth 官方整合包加载器）。 */
+export const MODPACK_LOADER_OPTIONS: readonly string[] = [
+    'fabric',
+    'forge',
+    'neoforge',
+    'quilt',
+];
+
+/** 整合包筛选栏完整的预设类别列表（Modrinth 官方 10 个整合包类别）。 */
+export const MODPACK_CATEGORY_OPTIONS: readonly string[] = [
+    'optimization',
+    'adventure',
+    'technology',
+    'magic',
+    'quests',
+    'combat',
+    'challenging',
+    'lightweight',
+    'kitchen-sink',
+    'multiplayer',
+];
+
+/** 资源包筛选栏预设类别列表（与 Modrinth 资源包「类别」分组对齐）。 */
+export const RESOURCEPACK_CATEGORY_OPTIONS: readonly string[] = [
+    'simplistic',
+    'modded',
+    'utility',
+    'tweaks',
+    'realistic',
+    'cursed',
+    'vanilla-like',
+    'combat',
+    'themed',
+    'decoration',
+];
+
+/** 资源包筛选栏预设功能特点列表（与 Modrinth 资源包「功能特点」分组对齐）。 */
+export const RESOURCEPACK_FEATURE_OPTIONS: readonly string[] = [
+    'locale',
+    'blocks',
+    'core-shaders',
+    'environment',
+    'models',
+    'entities',
+    'items',
+    'audio',
+    'equipment',
+    'fonts',
+    'gui',
+];
+
+/** 资源包筛选栏预设分辨率列表（与 Modrinth 资源包「分辨率」分组对齐）。 */
+export const RESOURCEPACK_RESOLUTION_OPTIONS: readonly string[] = [
+    '8x-',
+    '16x',
+    '32x',
+    '48x',
+    '64x',
+    '128x',
+    '256x',
+    '512x+',
+];
+
+/** 光影包筛选栏预设加载器列表（与 Modrinth 光影包「加载器」分组对齐）。 */
+export const SHADER_LOADER_OPTIONS: readonly string[] = [
+    'canvas',
+    'iris',
+    'optifine',
+    'vanilla',
+];
+
+/** 光影包筛选栏预设类别列表（与 Modrinth 光影包「类别」分组对齐）。 */
+export const SHADER_CATEGORY_OPTIONS: readonly string[] = [
+    'semi-realistic',
+    'cartoon',
+    'fantasy',
+    'realistic',
+    'cursed',
+    'vanilla-like',
+];
+
+/** 光影包筛选栏预设功能特点列表（与 Modrinth 光影包「功能特点」分组对齐）。 */
+export const SHADER_FEATURE_OPTIONS: readonly string[] = [
+    'colored-lighting',
+    'atmosphere',
+    'reflections',
+    'bloom',
+    'path-tracing',
+    'shadows',
+    'foliage',
+    'pbr',
+];
+
+/** 光影包筛选栏预设性能要求列表（与 Modrinth 光影包「性能要求」分组对齐）。 */
+export const SHADER_PERFORMANCE_OPTIONS: readonly string[] = [
+    'potato',
+    'low',
+    'medium',
+    'high',
+    'screenshot',
+];
+
+/** 数据包筛选栏预设类别列表（与 Modrinth 数据包「类别」分组对齐）。 */
+export const DATAPACK_CATEGORY_OPTIONS: readonly string[] = [
+    'storage',
+    'worldgen',
+    'management',
+    'game-mechanics',
+    'transportation',
+    'economy',
+    'technology',
+    'library',
+    'adventure',
+    'magic',
+    'social',
+    'mobs',
+    'utility',
+    'food',
+    'minigame',
+    'cursed',
+    'optimization',
+    'equipment',
+    'decoration',
 ];
 
 /** 格式化标签显示文案：加载器保留英文规范名称，其余类别标签显示中文。 */

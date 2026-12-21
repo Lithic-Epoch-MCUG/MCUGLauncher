@@ -59,7 +59,12 @@ impl Project {
             .categories
             .iter()
             .filter(|category| match kind {
-                ContentKind::Shader => matches!(category.as_str(), "iris" | "optifine" | "vanilla"),
+                ContentKind::Shader => {
+                    matches!(
+                        category.as_str(),
+                        "canvas" | "iris" | "optifine" | "vanilla"
+                    )
+                }
                 ContentKind::Datapack => category.as_str() == "datapack",
                 ContentKind::Resourcepack => category.as_str() == "minecraft",
                 _ => MOD_LOADERS.contains(&category.as_str()),
@@ -127,9 +132,10 @@ fn search_url(query: &str, filters: &SearchFilters) -> Url {
         );
     }
 
+    let skip_vanilla = filters.kind != ContentKind::Shader;
     let mut loaders = Vec::new();
     for l in &filters.loaders {
-        push_unique_normalized(&mut loaders, l, true, true);
+        push_unique_normalized(&mut loaders, l, true, skip_vanilla);
     }
     if !loaders.is_empty() {
         facets.push(
@@ -142,7 +148,7 @@ fn search_url(query: &str, filters: &SearchFilters) -> Url {
 
     let mut excluded_loaders = Vec::new();
     for l in &filters.excluded_loaders {
-        push_unique_normalized(&mut excluded_loaders, l, true, true);
+        push_unique_normalized(&mut excluded_loaders, l, true, skip_vanilla);
     }
     for l in excluded_loaders {
         facets.push(vec![format!("categories!={l}")]);
@@ -337,6 +343,126 @@ mod tests {
                 ["categories:bta-babric", "categories:fabric"],
                 ["categories!=forge"],
                 ["categories:optimization"],
+                ["categories!=cursed"]
+            ])
+        );
+    }
+
+    #[test]
+    fn search_supports_modpack_versions_loaders_categories_and_exclusions() {
+        let url = search_url(
+            "opti",
+            &SearchFilters {
+                kind: ContentKind::Modpack,
+                game_versions: vec!["1.21.1".into(), "1.20.1".into()],
+                loaders: vec!["fabric".into(), "neoforge".into()],
+                excluded_loaders: vec!["forge".into()],
+                categories: vec!["optimization".into(), "lightweight".into()],
+                excluded_categories: vec!["kitchen-sink".into()],
+            },
+        );
+        let params: std::collections::HashMap<_, _> = url.query_pairs().collect();
+        assert_eq!(params["query"], "opti");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&params["facets"]).unwrap(),
+            serde_json::json!([
+                ["project_type:modpack"],
+                ["versions:1.21.1", "versions:1.20.1"],
+                ["categories:fabric", "categories:neoforge"],
+                ["categories!=forge"],
+                ["categories:optimization"],
+                ["categories:lightweight"],
+                ["categories!=kitchen-sink"]
+            ])
+        );
+    }
+
+    #[test]
+    fn search_supports_resourcepack_versions_categories_features_and_resolutions() {
+        let url = search_url(
+            "fresh",
+            &SearchFilters {
+                kind: ContentKind::Resourcepack,
+                game_versions: vec!["1.21.1".into()],
+                loaders: vec![],
+                excluded_loaders: vec![],
+                categories: vec!["vanilla-like".into(), "core-shaders".into(), "16x".into()],
+                excluded_categories: vec!["512x+".into(), "cursed".into()],
+            },
+        );
+        let params: std::collections::HashMap<_, _> = url.query_pairs().collect();
+        assert_eq!(params["query"], "fresh");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&params["facets"]).unwrap(),
+            serde_json::json!([
+                ["project_type:resourcepack"],
+                ["versions:1.21.1"],
+                ["categories:vanilla-like"],
+                ["categories:core-shaders"],
+                ["categories:16x"],
+                ["categories!=512x+"],
+                ["categories!=cursed"]
+            ])
+        );
+    }
+
+    #[test]
+    fn search_supports_shader_vanilla_loader_categories_features_and_performance() {
+        let url = search_url(
+            "complementary",
+            &SearchFilters {
+                kind: ContentKind::Shader,
+                game_versions: vec!["1.21.1".into()],
+                loaders: vec!["iris".into(), "vanilla".into()],
+                excluded_loaders: vec!["optifine".into()],
+                categories: vec![
+                    "semi-realistic".into(),
+                    "colored-lighting".into(),
+                    "potato".into(),
+                ],
+                excluded_categories: vec!["path-tracing".into(), "screenshot".into()],
+            },
+        );
+        let params: std::collections::HashMap<_, _> = url.query_pairs().collect();
+        assert_eq!(params["query"], "complementary");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&params["facets"]).unwrap(),
+            serde_json::json!([
+                ["project_type:shader"],
+                ["versions:1.21.1"],
+                ["categories:iris", "categories:vanilla"],
+                ["categories!=optifine"],
+                ["categories:semi-realistic"],
+                ["categories:colored-lighting"],
+                ["categories:potato"],
+                ["categories!=path-tracing"],
+                ["categories!=screenshot"]
+            ])
+        );
+    }
+
+    #[test]
+    fn search_supports_datapack_versions_categories_and_exclusions() {
+        let url = search_url(
+            "terralith",
+            &SearchFilters {
+                kind: ContentKind::Datapack,
+                game_versions: vec!["1.21.1".into()],
+                loaders: vec![],
+                excluded_loaders: vec![],
+                categories: vec!["worldgen".into(), "game-mechanics".into()],
+                excluded_categories: vec!["cursed".into()],
+            },
+        );
+        let params: std::collections::HashMap<_, _> = url.query_pairs().collect();
+        assert_eq!(params["query"], "terralith");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&params["facets"]).unwrap(),
+            serde_json::json!([
+                ["project_type:datapack"],
+                ["versions:1.21.1"],
+                ["categories:worldgen"],
+                ["categories:game-mechanics"],
                 ["categories!=cursed"]
             ])
         );

@@ -187,6 +187,12 @@ function GameVersionFilterGroup({ versions, selected, onToggle }: GameVersionFil
     );
 }
 
+export interface ExtraFilterGroup {
+    title: string;
+    entries: [string, number | undefined][];
+    withIcons?: boolean;
+}
+
 interface FilterPanelProps {
     open: boolean;
     onToggle: () => void;
@@ -195,7 +201,7 @@ interface FilterPanelProps {
     activeCount: number;
     railQuery: string;
     onRailQueryChange: (value: string) => void;
-    /** 是否展示游戏版本筛选区块（仅模组分区且未选择实例时开启） */
+    /** 是否展示游戏版本筛选区块（模组 / 资源包 / 光影包 / 数据包未选择实例时，以及整合包分区开启） */
     showGameVersions?: boolean;
     vanillaVersions?: VanillaVersionInfo[];
     selectedGameVersions?: string[];
@@ -203,6 +209,7 @@ interface FilterPanelProps {
     envTags: [string, number | undefined][];
     loaderTags: [string, number | undefined][];
     kindTags: [string, number | undefined][];
+    extraGroups?: ExtraFilterGroup[];
     activeTags: string[];
     excludedTags: string[];
     onToggleTag: (tag: string) => void;
@@ -226,6 +233,7 @@ export default function FilterPanel({
     envTags,
     loaderTags,
     kindTags,
+    extraGroups = [],
     activeTags,
     excludedTags,
     onToggleTag,
@@ -296,6 +304,20 @@ export default function FilterPanel({
                                 withIcons
                             />
                         ) : null}
+                        {extraGroups.map((group) =>
+                            group.entries.length > 0 ? (
+                                <FilterRowGroup
+                                    key={group.title}
+                                    title={group.title}
+                                    entries={group.entries}
+                                    included={activeTags}
+                                    excluded={excludedTags}
+                                    onToggleInclude={onToggleTag}
+                                    onToggleExclude={onToggleExcludeTag}
+                                    withIcons={group.withIcons}
+                                />
+                            ) : null,
+                        )}
                     </div>
 
                     <div className="dl-filter-foot">
