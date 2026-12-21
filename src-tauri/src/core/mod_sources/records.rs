@@ -124,13 +124,18 @@ pub(crate) fn save(
     path: &Path,
     version: &ModVersion,
 ) -> io::Result<()> {
+    ensure_directory(config)?;
+    prepare(config, instance, path, version)?
+        .persist(location(config, path)?)
+        .map_err(|e| e.error)?;
+    Ok(())
+}
+
+pub(super) fn ensure_directory(config: &Path) -> io::Result<()> {
     match fs::create_dir(config.join(DIR)) {
         Err(err) if err.kind() != io::ErrorKind::AlreadyExists => return Err(err),
         _ => {}
     }
-    prepare(config, instance, path, version)?
-        .persist(location(config, path)?)
-        .map_err(|e| e.error)?;
     Ok(())
 }
 

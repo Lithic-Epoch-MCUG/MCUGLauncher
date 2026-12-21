@@ -1,0 +1,239 @@
+use super::*;
+use crate::core::{
+    instance_mods::dependencies::Inventory,
+    mod_sources::{ModFile, download_client, records, updates},
+};
+use std::io::Write;
+use tempfile::NamedTempFile;
+
+fn jar(name: &str, body: &str) -> Vec<u8> {
+    let mut z = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+    z.start_file(name, zip::write::SimpleFileOptions::default())
+        .unwrap();
+    z.write_all(body.as_bytes()).unwrap();
+    z.finish().unwrap().into_inner()
+}
+
+fn version(id: &str, deps: &[&str], bytes: &[u8]) -> ModVersion {
+    ModVersion {
+        kind: ContentKind::Mod,
+        project_id: format!("modrinth:{id}"),
+        id: format!("modrinth:{id}1"),
+        name: id.into(),
+        game_versions: vec!["1.20.1".into()],
+        loaders: vec!["fabric".into()],
+        version_type: "release".into(),
+        published: None,
+        required: deps
+            .iter()
+            .map(|p| Required::Modrinth {
+                project: Some(p.to_string()),
+                version: None,
+            })
+            .collect(),
+        file: ModFile {
+            filename: format!("{id}.jar"),
+            url: "https://cdn.modrinth.com/test".parse().unwrap(),
+            size: bytes.len() as u64,
+            sha1: format!("{:x}", Sha1::digest(bytes)),
+        },
+    }
+}
+
+#[test]
+fn graph_deduplicates_cycles_and_checks_renamed_installs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::create_dir(root.join("mods")).unwrap();
+    fs::write(root.join("mods/renamed.jar"), b"b").unwrap();
+    let mut main = version("a", &["b", "c"], b"a");
+    let mut calls = 0;
+    let plan = build(&root, &main, "1.20.1", "fabric", |dep| {
+        calls += 1;
+        Ok(vec![match dep.project().unwrap().as_str() {
+            "modrinth:b" => version("b", &["c", "d"], b"b"),
+            "modrinth:c" => version("c", &["a", "d"], b"c"),
+            _ => version("d", &[], b"d"),
+        }])
+    })
+    .unwrap();
+    assert_eq!((calls, plan.present.len(), plan.missing.len()), (3, 1, 2));
+    main.required = vec![Required::Modrinth {
+        project: Some("a".into()),
+        version: Some("other".into()),
+    }];
+    assert!(build(&root, &main, "1.20.1", "fabric", |_| unreachable!()).is_err());
+    main.required = vec![Required::CurseForge(1)];
+    assert!(
+        build(&root, &main, "1.20.1", "forge", |_| Ok(vec![version(
+            "b",
+            &[],
+            b"b"
+        )]))
+        .is_err()
+    );
+}
+
+#[test]
+fn checks_client_requirements_and_disabled_mods() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let dir = root.join("mods");
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("a.jar"),
+        jar(
+            "fabric.mod.json",
+            r#"{"id":"a","depends":{"minecraft":"*","b":">=2"},"suggests":{"extra":"*"}}"#,
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("b.jar.disabled"),
+        jar("fabric.mod.json", r#"{"id":"b","version":"1.0"}"#),
+    )
+    .unwrap();
+    let scan = || {
+        Inventory::scan(&root, "fabric")
+            .unwrap()
+            .problems()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(scan(), ["a 需要已停用的 b"]);
+    fs::rename(dir.join("b.jar.disabled"), dir.join("b.jar")).unwrap();
+    assert_eq!(scan().len(), 1);
+    assert!(scan()[0].contains("当前为 1.0"));
+    fs::write(dir.join("q.jar"),jar("quilt.mod.json",r#"{"quilt_loader":{"id":"q","depends":["missing",{"id":"optional","optional":true}]}}"#)).unwrap();
+    assert!(
+        Inventory::scan(&root, "quilt")
+            .unwrap()
+            .problems()
+            .any(|p| p == "q 缺少依赖 missing")
+    );
+    for (loader, name, required) in [
+        ("forge", "mods.toml", "mandatory=true"),
+        ("neoforge", "neoforge.mods.toml", "type='required'"),
+    ] {
+        let body = format!(
+            "[[mods]]\nmodId='m'\n[[dependencies.m]]\nmodId='lib'\n{required}\n[[dependencies.m]]\nmodId='server'\n{required}\nside='SERVER'"
+        );
+        fs::write(dir.join("m.jar"), jar(&format!("META-INF/{name}"), &body)).unwrap();
+        assert_eq!(
+            Inventory::scan(&root, loader)
+                .unwrap()
+                .problems()
+                .collect::<Vec<_>>(),
+            ["m 缺少依赖 lib"]
+        );
+    }
+}
+
+#[test]
+fn bundled_alias_satisfies_requirement_and_missing_dependency_blocks_publish() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let dir = root.join("mods");
+    fs::create_dir(&dir).unwrap();
+    let child = jar(
+        "fabric.mod.json",
+        r#"{"id":"lib","version":"2.1","provides":["api"]}"#,
+    );
+    let mut bundle = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+    bundle
+        .start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    bundle
+        .write_all(
+            br#"{"id":"bundle","jars":[{"file":"lib.jar"}],"depends":{"api":[">=2","0.1"]}}"#,
+        )
+        .unwrap();
+    bundle
+        .start_file("lib.jar", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    bundle.write_all(&child).unwrap();
+    let original = bundle.finish().unwrap().into_inner();
+    fs::write(dir.join("bundle.jar"), &original).unwrap();
+    let local = Inventory::scan(&root, "fabric").unwrap();
+    assert!(local.problems().next().is_none());
+    for requirement in ["missing", "api"] {
+        let bytes = jar(
+            "fabric.mod.json",
+            &format!(r#"{{"id":"addon","depends":{{"{requirement}":">=3"}}}}"#),
+        );
+        let mut plan = Plan::default();
+        plan.missing.push(version("addon", &[], &bytes));
+        let mut file = NamedTempFile::new_in(&dir).unwrap();
+        file.write_all(&bytes).unwrap();
+        let err = commit(&root, "test", &root, "fabric", &plan, vec![file]).unwrap_err();
+        assert!(err.to_string().contains(requirement));
+        assert!(!dir.join("addon.jar").exists());
+        assert_eq!(fs::read(dir.join("bundle.jar")).unwrap(), original);
+    }
+}
+
+#[test]
+fn rollback_when_second_destination_collides() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let dir = root.join("mods");
+    fs::create_dir(&dir).unwrap();
+    let bytes = jar("fabric.mod.json", "{}");
+    let mut plan = Plan::default();
+    let mut files = vec![];
+    for _ in 0..2 {
+        plan.missing.push(version("same", &[], &bytes));
+        let mut f = NamedTempFile::new_in(&dir).unwrap();
+        f.write_all(&bytes).unwrap();
+        files.push(f);
+    }
+    assert!(commit(&root, "test", &root, "fabric", &plan, files).is_err());
+    assert!(!dir.join("same.jar").exists());
+    assert!(records::list(&root, "test").unwrap().is_empty());
+}
+
+#[test]
+#[ignore = "需要访问 Modrinth API 和 CDN"]
+fn live_mod_dependencies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::create_dir(root.join("mods")).unwrap();
+    let client = super::super::client().unwrap();
+    let game = "1.20.1";
+    let main = task::block_on(modrinth::versions(
+        &client,
+        "reeses-sodium-options",
+        game,
+        "fabric",
+        ContentKind::Mod,
+    ))
+    .unwrap()
+    .remove(0);
+    let mut plan = resolve(&root, &main, game, "fabric").unwrap();
+    assert!(
+        plan.missing
+            .iter()
+            .any(|v| v.project_id == "modrinth:AANobbMI")
+    );
+    plan.missing.push(main.clone());
+    for v in &plan.missing {
+        println!("{}", v.file.filename)
+    }
+    let files = updates::stage_versions(
+        &download_client().unwrap(),
+        &root,
+        &plan.missing.iter().collect::<Vec<_>>(),
+        |_| Ok(()),
+    )
+    .unwrap();
+    commit(&root, "demo", &root, "fabric", &plan, files).unwrap();
+    assert_eq!(
+        records::list(&root, "demo").unwrap().len(),
+        plan.missing.len()
+    );
+    assert!(
+        resolve(&root, &main, game, "fabric")
+            .unwrap()
+            .missing
+            .is_empty()
+    );
+}

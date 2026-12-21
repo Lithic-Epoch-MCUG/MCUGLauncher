@@ -68,7 +68,7 @@ pub(crate) fn check() -> io::Result<()> {
     }
 }
 
-pub(super) fn block_on<T>(future: impl Future<Output = T>) -> T {
+pub(crate) fn block_on<T>(future: impl Future<Output = T>) -> T {
     // All transfer threads share one stable network reactor for pooled connections.
     // block_on still polls the transfer on the caller, preserving its task probe.
     RUNTIME

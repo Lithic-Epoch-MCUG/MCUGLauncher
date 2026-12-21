@@ -19,7 +19,16 @@ struct Project {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct Relation {
+    relation_type: u32,
+    mod_id: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct File {
+    #[serde(default)]
+    dependencies: Vec<Relation>,
     id: u32,
     mod_id: u32,
     file_date: String,
@@ -111,6 +120,16 @@ async fn updates_at(
     Ok(versions)
 }
 
+pub(super) async fn required_versions(
+    client: &Client,
+    key: HeaderValue,
+    id: u32,
+    game: &str,
+    loader: &str,
+) -> Result<Vec<ModVersion>, reqwest::Error> {
+    project_versions(API, client, key, id, game, loader).await
+}
+
 async fn project_versions(
     api: &str,
     client: &Client,
@@ -187,6 +206,12 @@ fn select_versions(files: Vec<File>, project_id: u32, game: &str, loader: &str) 
             Some(ModVersion {
                 kind: super::ContentKind::Mod,
                 project_id: format!("curseforge:{project_id}"),
+                required: file
+                    .dependencies
+                    .into_iter()
+                    .filter(|r| r.relation_type == 3)
+                    .map(|r| super::dependencies::Required::CurseForge(r.mod_id))
+                    .collect(),
                 published: super::published(&file.file_date),
                 id: format!("curseforge:{}", file.id),
                 name: file.display_name,
@@ -210,6 +235,7 @@ fn matches_numeric_project_loader_and_publication_date() {
     let file = |project, loader| {
         serde_json::from_value::<File>(serde_json::json!({
             "modId":project,"id":202,"displayName":"Example","fileName":"demo.jar",
+            "dependencies":[{"modId":9,"relationType":3},{"modId":5,"relationType":2}],
             "fileDate":"2025-01-01T00:00:00.000Z","fileLength":12,"releaseType":2,
             "downloadUrl":"https://edge.forgecdn.net/files/202/demo.jar",
             "hashes":[{"value":"a".repeat(40),"algo":1}],"gameVersions":["1.20.1",loader],
@@ -225,6 +251,10 @@ fn matches_numeric_project_loader_and_publication_date() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].project_id, "curseforge:1");
     assert_eq!(rows[0].id, "curseforge:202");
+    assert!(matches!(
+        rows[0].required.as_slice(),
+        [super::dependencies::Required::CurseForge(9)]
+    ));
     assert_eq!(rows[0].version_type, "beta");
     assert!(rows[0].published.is_some());
 }

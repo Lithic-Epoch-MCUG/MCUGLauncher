@@ -1,5 +1,6 @@
 //! Instance mod storage shared by management and downloads.
 
+pub(crate) mod dependencies;
 mod files;
 mod metadata;
 mod scan;

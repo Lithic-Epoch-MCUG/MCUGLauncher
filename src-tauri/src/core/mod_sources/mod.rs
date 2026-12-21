@@ -2,6 +2,7 @@
 
 pub(crate) mod archive;
 pub mod curseforge;
+pub(crate) mod dependencies;
 pub mod mcmod;
 pub mod modrinth;
 pub(crate) mod modrinth_search;
@@ -54,6 +55,8 @@ pub(crate) struct ModFile {
 pub(crate) struct ModVersion {
     pub kind: ContentKind,
     pub project_id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required: Vec<dependencies::Required>,
     pub id: String,
     pub name: String,
     pub file: ModFile,

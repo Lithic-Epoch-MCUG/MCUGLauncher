@@ -42,6 +42,7 @@ struct LaunchRequest {
     session_id: String,
     task_id: String,
     instance: PathBuf,
+    loader: String,
     name: String,
     settings: LaunchSettings,
     player: LaunchPlayer,
@@ -202,6 +203,7 @@ fn start_launch(
         session_id: session_id.clone(),
         task_id: task_id.clone(),
         instance: PathBuf::from(path),
+        loader: instance.loader.to_ascii_lowercase(),
         name: instance.name.clone(),
         settings: {
             let mut settings =
@@ -313,6 +315,27 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             .map(PathBuf::from)
             .collect();
         super::download_recovery::bind_task(app, request.task_id.clone());
+        if request.loader != "vanilla" {
+            use crate::core::instance_mods::{dependencies::Inventory, game_dir};
+            match game_dir(&request.instance)
+                .and_then(|root| Inventory::scan(&root, &request.loader))
+            {
+                Ok(local) => {
+                    for message in local.problems().take(20) {
+                        backend
+                            .data
+                            .lock()
+                            .unwrap()
+                            .log(&format!("模组依赖检查：{message}"));
+                    }
+                }
+                Err(e) => backend
+                    .data
+                    .lock()
+                    .unwrap()
+                    .log(&format!("模组依赖检查失败：{e}")),
+            }
+        }
         let java = backend.java_cache.select(
             backend.config_dir(),
             &request.settings.java,

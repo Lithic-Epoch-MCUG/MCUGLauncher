@@ -2,7 +2,7 @@
 mod journal;
 mod transaction;
 pub(crate) use journal::recover;
-pub(crate) use transaction::{commit, stage};
+pub(crate) use transaction::{commit, stage, stage_versions};
 
 use super::{
     ContentKind, ModVersion, curseforge, curseforge_key, modrinth,
@@ -177,6 +177,7 @@ mod tests {
             name: n.to_string(),
             game_versions: vec!["1.20.1".into()],
             loaders: vec!["fabric".into()],
+            required: vec![],
             published: Some(OffsetDateTime::UNIX_EPOCH + time::Duration::days(n.into())),
             version_type: "release".into(),
             file: ModFile {

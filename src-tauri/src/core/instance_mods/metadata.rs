@@ -4,8 +4,8 @@ use base64::Engine;
 use serde::Deserialize;
 use zip::ZipArchive;
 
-const MAX_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
-const MAX_METADATA_BYTES: u64 = 256 * 1024;
+pub(super) const MAX_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
+pub(super) const MAX_METADATA_BYTES: u64 = 256 * 1024;
 const MAX_ICON_BYTES: u64 = 512 * 1024;
 
 pub(super) struct Metadata {
@@ -290,7 +290,11 @@ fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
     None
 }
 
-fn entry(archive: &mut ZipArchive<File>, name: &str, max_bytes: u64) -> Option<Vec<u8>> {
+pub(super) fn entry<R: Read + std::io::Seek>(
+    archive: &mut ZipArchive<R>,
+    name: &str,
+    max_bytes: u64,
+) -> Option<Vec<u8>> {
     let file = archive.by_name(name).ok()?;
     if file.size() > max_bytes {
         return None;
