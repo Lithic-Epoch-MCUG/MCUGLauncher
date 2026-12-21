@@ -60,6 +60,67 @@ fn quilt_can_use_a_fabric_dependency_but_not_the_reverse() {
 }
 
 #[test]
+fn late_pin_replaces_floating_version_and_discards_obsolete_children() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::create_dir(root.join("mods")).unwrap();
+    for order in [["b", "c"], ["c", "b"]] {
+        let main = version("a", &order, b"a");
+        let plan = build(&root, &main, "1.20.1", "fabric", |dep| {
+            let mut item = match dep.project().unwrap().as_str() {
+                "modrinth:b" => version("b", &["d"], b"b"),
+                "modrinth:c" => version("c", &["e"], b"c"),
+                "modrinth:e" => version("e", &["d"], b"e"),
+                "modrinth:d" if dep.pin().is_some() => version("d", &["needed"], b"d"),
+                "modrinth:d" => version("d", &["obsolete"], b"d2"),
+                "modrinth:needed" => version("needed", &[], b"lib"),
+                _ => return Ok(vec![]),
+            };
+            if item.name == "e" {
+                item.required = vec![Required::Modrinth {
+                    project: Some("d".into()),
+                    version: Some("d1".into()),
+                }];
+            } else if item.name == "d" && dep.pin().is_none() {
+                item.id = "modrinth:d2".into()
+            }
+            Ok(vec![item])
+        })
+        .unwrap();
+        let mut ids: Vec<_> = plan.missing.iter().map(|v| v.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(
+            ids,
+            [
+                "modrinth:b1",
+                "modrinth:c1",
+                "modrinth:d1",
+                "modrinth:e1",
+                "modrinth:needed1"
+            ]
+        );
+    }
+}
+
+#[test]
+fn incompatible_pins_are_not_silently_relaxed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::create_dir(root.join("mods")).unwrap();
+    let mut main = version("a", &[], b"a");
+    main.required = ["b1", "b2"]
+        .map(|id| Required::Modrinth {
+            project: Some("b".into()),
+            version: Some(id.into()),
+        })
+        .into();
+    let result = build(&root, &main, "1.20.1", "fabric", |_| {
+        Ok(vec![version("b", &[], b"b")])
+    });
+    assert!(result.err().unwrap().to_string().contains("冲突"));
+}
+
+#[test]
 fn graph_deduplicates_cycles_and_checks_renamed_installs() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
@@ -191,7 +252,7 @@ fn bundled_alias_satisfies_requirement_and_missing_dependency_blocks_publish() {
 }
 
 #[test]
-fn rollback_when_second_destination_collides() {
+fn reject_duplicate_destinations_before_publishing() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     let dir = root.join("mods");
@@ -208,6 +269,38 @@ fn rollback_when_second_destination_collides() {
     assert!(commit(&root, "test", &root, "fabric", &plan, files).is_err());
     assert!(!dir.join("same.jar").exists());
     assert!(records::list(&root, "test").unwrap().is_empty());
+}
+
+#[test]
+fn failed_second_jar_restores_first_receipt_and_removes_new_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let dir = root.join("mods");
+    fs::create_dir(&dir).unwrap();
+    let bytes = jar("fabric.mod.json", "{}");
+    let old = version("first", &[], b"removed");
+    records::save(&root, "test", &dir.join("first.jar"), &old).unwrap();
+    let mut plan = Plan::default();
+    let mut files = Vec::new();
+    for name in ["first", "second"] {
+        let mut file = NamedTempFile::new_in(&dir).unwrap();
+        file.write_all(&bytes).unwrap();
+        plan.missing.push(version(name, &[], &bytes));
+        files.push(file);
+    }
+    // 模拟暂存完成后第二个文件被改动，提交时的哈希复查必须触发整批回滚。
+    files[1].write_all(b"changed").unwrap();
+    assert!(commit(&root, "test", &root, "fabric", &plan, files).is_err());
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    let restored = records::list(&root, "test").unwrap();
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].sha1, old.file.sha1);
+    assert!(
+        !fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .any(|f| f.path().extension().is_some_and(|ext| ext == "json"))
+    );
 }
 
 #[test]

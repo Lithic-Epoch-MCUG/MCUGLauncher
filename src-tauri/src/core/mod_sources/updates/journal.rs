@@ -21,7 +21,7 @@ fn name(root: &Path) -> String {
     format!("content-update-{key:x}.json")
 }
 
-pub(super) fn lock(config: &Path, root: &Path) -> io::Result<fs::File> {
+pub(in crate::core::mod_sources) fn lock(config: &Path, root: &Path) -> io::Result<fs::File> {
     let file = fs::File::options()
         .create(true)
         .truncate(false)
@@ -32,7 +32,7 @@ pub(super) fn lock(config: &Path, root: &Path) -> io::Result<fs::File> {
 }
 
 #[derive(Serialize, Deserialize)]
-pub(super) struct Journal {
+pub(in crate::core::mod_sources) struct Journal {
     #[serde(default)]
     pub task_id: String,
     pub instance: String,
@@ -43,7 +43,7 @@ pub(super) struct Journal {
 }
 
 #[derive(Serialize, Deserialize)]
-pub(super) struct Entry {
+pub(in crate::core::mod_sources) struct Entry {
     pub kind: ContentKind,
     pub before: String,
     pub after: String,
@@ -52,7 +52,9 @@ pub(super) struct Entry {
 }
 
 #[derive(Serialize, Deserialize)]
-pub(super) struct Swap {
+pub(in crate::core::mod_sources) struct Swap {
+    #[serde(default)]
+    created: bool,
     backup: String,
     temporary: String,
     old_hash: String,
@@ -81,6 +83,7 @@ impl Swap {
     pub fn new(file: &NamedTempFile, old_hash: String, new_hash: String) -> io::Result<Self> {
         file.as_file().sync_all()?;
         Ok(Self {
+            created: false,
             backup: uuid::Uuid::new_v4().to_string(),
             temporary: file
                 .path()
@@ -93,6 +96,13 @@ impl Swap {
         })
     }
 
+    /// 新增文件没有旧版本。临时文件仍在表示尚未发布，不能删除同名的外部文件。
+    pub fn create(file: &NamedTempFile, hash: String) -> io::Result<Self> {
+        let mut swap = Self::new(file, hash.clone(), hash)?;
+        swap.created = true;
+        Ok(swap)
+    }
+
     fn backup(&self, old: &Path) -> io::Result<PathBuf> {
         let id = uuid::Uuid::parse_str(&self.backup).map_err(|_| invalid())?;
         Ok(old.with_file_name(format!(".mcugl-update-{id}.bak")))
@@ -103,6 +113,11 @@ impl Swap {
             return Err(invalid());
         }
         verify(file.path(), &self.new_hash)?;
+        if self.created {
+            let (handle, temp) = file.keep().map_err(|e| e.error)?;
+            drop(handle);
+            return rename_noclobber(&temp, new);
+        }
         let backup = self.backup(old)?;
         rename_noclobber(old, &backup)?;
         if let Err(e) = verify(&backup, &self.old_hash) {
@@ -115,7 +130,11 @@ impl Swap {
 
     fn finish(&self, old: &Path, new: &Path, committed: bool) -> io::Result<()> {
         let backup = self.backup(old)?;
-        if backup.try_exists()? {
+        if self.created {
+            if old != new || self.old_hash != self.new_hash {
+                return Err(invalid());
+            }
+        } else if backup.try_exists()? {
             verify(&backup, &self.old_hash)?;
             if committed {
                 fs::remove_file(backup)?;
@@ -135,6 +154,9 @@ impl Swap {
         if temp.try_exists()? {
             verify(&temp, &self.new_hash)?;
             fs::remove_file(temp)?;
+        } else if self.created && !committed && new.try_exists()? {
+            verify(new, &self.new_hash)?;
+            fs::remove_file(new)?;
         }
         Ok(())
     }
@@ -386,6 +408,86 @@ mod tests {
         let _other = lock(&config, &b.expected_root).unwrap();
         b.save(&config).unwrap();
         assert!(a.save(&config).is_err());
+    }
+
+    #[test]
+    fn reopening_backend_recovers_new_mods_and_preserves_user_changes() {
+        for stop in [
+            Stop::Backup,
+            Stop::Asset,
+            Stop::Both,
+            Stop::Committed,
+            Stop::Edited,
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let config = tmp.path().join("config");
+            let game = tmp.path().join("game");
+            let version = game.join("versions/demo");
+            fs::create_dir_all(version.join("mods")).unwrap();
+            fs::write(version.join("demo.json"), r#"{"id":"demo"}"#).unwrap();
+            let open = || Backend::open(config.clone(), || Ok(game.clone())).unwrap();
+            let backend = open();
+            let instance = backend.data.lock().unwrap().state.instances[0].id.clone();
+            drop(backend);
+            records::ensure_directory(&config).unwrap();
+            let root = version.canonicalize().unwrap();
+            let asset = root.join("mods/new.jar");
+            let receipt = records::location(&config, &asset).unwrap();
+            let prepare = |path: &Path| {
+                let mut temp = NamedTempFile::new_in(path.parent().unwrap()).unwrap();
+                temp.write_all(b"new").unwrap();
+                let swap = Swap::create(&temp, format!("{:x}", Sha1::digest(b"new"))).unwrap();
+                (swap, temp)
+            };
+            let (jar, file) = prepare(&asset);
+            let (record, metadata) = prepare(&receipt);
+            let mut journal = Journal {
+                task_id: String::new(),
+                instance,
+                expected_root: root.clone(),
+                committed: false,
+                entries: vec![Entry {
+                    kind: ContentKind::Mod,
+                    before: "new.jar".into(),
+                    after: "new.jar".into(),
+                    asset: jar,
+                    receipt: record,
+                }],
+            };
+            journal.save(&config).unwrap();
+            let entry = &journal.entries[0];
+            if matches!(stop, Stop::Backup) {
+                file.keep().unwrap();
+                fs::write(&asset, b"external").unwrap();
+            } else {
+                entry.asset.publish(&asset, &asset, file).unwrap();
+            }
+            if matches!(stop, Stop::Both | Stop::Committed) {
+                entry.receipt.publish(&receipt, &receipt, metadata).unwrap();
+            } else {
+                metadata.keep().unwrap();
+            }
+            if matches!(stop, Stop::Committed) {
+                journal.committed = true;
+                journal.save(&config).unwrap();
+            }
+            if matches!(stop, Stop::Edited) {
+                fs::write(&asset, b"user").unwrap()
+            }
+            drop(open());
+            drop(open());
+            match stop {
+                Stop::Backup => assert_eq!(fs::read(asset).unwrap(), b"external"),
+                Stop::Edited => assert_eq!(fs::read(asset).unwrap(), b"user"),
+                Stop::Committed => assert_eq!(fs::read(asset).unwrap(), b"new"),
+                _ => assert!(!asset.exists()),
+            }
+            assert_eq!(receipt.exists(), journal.committed);
+            assert_eq!(
+                config.join(name(&root)).exists(),
+                matches!(stop, Stop::Edited)
+            );
+        }
     }
 
     #[test]

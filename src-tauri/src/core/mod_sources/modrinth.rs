@@ -364,6 +364,31 @@ pub(crate) async fn versions(
         .collect())
 }
 
+/// 安装和更新共享同一规则。更新时还须能核对原文件，不能只取新版本。
+pub(super) async fn mod_versions(
+    client: &Client,
+    project: &str,
+    game: &str,
+    loader: &str,
+    installed: Option<&str>,
+) -> Result<Vec<ModVersion>, reqwest::Error> {
+    let native = versions(client, project, game, loader, ContentKind::Mod).await?;
+    if loader == "quilt"
+        && (native.is_empty() || installed.is_some_and(|id| !native.iter().any(|v| v.id == id)))
+    {
+        return versions(client, project, game, "fabric", ContentKind::Mod).await;
+    }
+    Ok(native)
+}
+
+pub(super) fn compatible_mod(version: &ModVersion, game: &str, loader: &str) -> bool {
+    version.compatible(game, loader)
+        || (loader == "quilt"
+            && version.kind == ContentKind::Mod
+            && version.project_id.starts_with(PROJECT_PREFIX)
+            && version.compatible(game, "fabric"))
+}
+
 pub(super) async fn pinned(client: &Client, id: &str) -> Result<Vec<ModVersion>, reqwest::Error> {
     let version = client
         .get(format!("https://api.modrinth.com/v2/version/{id}"))

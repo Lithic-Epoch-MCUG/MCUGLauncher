@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Required {
     Modrinth {
         project: Option<String>,
@@ -52,15 +52,7 @@ impl Required {
             Self::Modrinth {
                 project: Some(p),
                 version: None,
-            } if valid(p) => {
-                let native = modrinth::versions(client, p, game, loader, ContentKind::Mod).await;
-                // Quilt 可加载 Fabric 模组。仅在没有原生候选时回退，网络错误不能视作空结果。
-                if loader == "quilt" && matches!(&native,Ok(rows) if rows.is_empty()) {
-                    modrinth::versions(client, p, game, "fabric", ContentKind::Mod).await
-                } else {
-                    native
-                }
-            }
+            } if valid(p) => modrinth::mod_versions(client, p, game, loader, None).await,
             Self::CurseForge(id) if *id > 0 => {
                 let key = curseforge_key()
                     .ok_or_else(|| io::Error::other("缺少 CurseForge API 密钥，无法查询依赖。"))?;
@@ -123,10 +115,56 @@ fn build(
     mut fetch: impl FnMut(&Required) -> io::Result<Vec<ModVersion>>,
 ) -> io::Result<Plan> {
     let files = local_files(root)?;
+    let mut cache = HashMap::new();
+    let mut pins = HashMap::new();
+    // 迟到的固定版本可能替换已展开的候选。每轮从主模组重新遍历，
+    // 只保留仍可达的约束和文件；缓存查询，限制循环约束和网络开销。
+    for _ in 0..=64 {
+        let mut lookup = |dep: &Required| {
+            if let Some(found) = cache.get(dep) {
+                return Ok(Clone::clone(found));
+            }
+            if cache.len() >= 64 {
+                return Err(io::Error::other("需要查询的模组依赖超过 64 个。"));
+            }
+            let rows = fetch(dep).map_err(|e| {
+                io::Error::new(e.kind(), format!("查询依赖 {} 失败：{e}", dep.label()))
+            })?;
+            let found = choose(dep, rows, &files, game, loader)?;
+            cache.insert(dep.clone(), found.clone());
+            Ok(found)
+        };
+        let mut next = HashMap::new();
+        let result = visit(main, &pins, &mut next, &mut lookup);
+        if pins == next {
+            return result;
+        }
+        task::wait()?;
+        pins = next;
+    }
+    Err(io::Error::other("依赖版本约束无法稳定，请检查循环依赖。"))
+}
+
+type Selection = (ModVersion, Option<PathBuf>);
+
+impl Required {
+    fn label(&self) -> String {
+        self.project()
+            .or_else(|| self.pin())
+            .unwrap_or_else(|| "未知项目".into())
+    }
+}
+
+fn visit(
+    main: &ModVersion,
+    pins: &HashMap<String, Required>,
+    next: &mut HashMap<String, Required>,
+    lookup: &mut impl FnMut(&Required) -> io::Result<Option<Selection>>,
+) -> io::Result<Plan> {
     let mut chosen = HashMap::from([(main.project_id.clone(), main.id.clone())]);
     let mut plan = Plan::default();
     let mut queue = VecDeque::from(main.required.clone());
-    let mut requests = 0;
+    let mut failure = None;
     while !queue.is_empty() {
         task::wait()?;
         if queue.len() > 512 {
@@ -139,72 +177,78 @@ fn build(
         if let Some(p) = &project
             && let Some(id) = chosen.get(p)
         {
-            if pin.as_ref().is_some_and(|v| v != id) {
-                return Err(io::Error::other(format!("依赖 {p} 的指定版本冲突。")));
-            }
-            continue;
-        }
-        if project.is_none()
-            && pin
-                .as_ref()
-                .is_some_and(|v| chosen.values().any(|id| id == v))
-        {
-            continue;
-        }
-        requests += 1;
-        if requests > 64 {
-            return Err(io::Error::other("需要查询的模组依赖超过 64 个。"));
-        }
-        let label = project
-            .as_ref()
-            .or(pin.as_ref())
-            .map_or("未知项目", String::as_str);
-        let mut candidates = fetch(&dep)
-            .map_err(|e| io::Error::new(e.kind(), format!("查询依赖 {label} 失败：{e}")))?
-            .into_iter()
-            .filter(|v| {
-                v.kind == ContentKind::Mod
-                    && (v.compatible(game, loader)
-                        || (loader == "quilt"
-                            && matches!(dep, Required::Modrinth { .. })
-                            && v.compatible(game, "fabric")))
-                    && project.as_ref().is_none_or(|p| p == &v.project_id)
-                    && pin.as_ref().is_none_or(|id| id == &v.id)
-            })
-            .collect::<Vec<_>>();
-        candidates.sort_by_key(|v| std::cmp::Reverse((v.version_type == "release", v.published)));
-        let mut existing = None;
-        'versions: for v in &candidates {
-            for path in files.get(&v.file.size).into_iter().flatten() {
-                let mut hash = Sha1::new();
-                io::copy(&mut fs::File::open(path)?, &mut hash)?;
-                if format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&v.file.sha1) {
-                    existing = Some((path.clone(), v.clone()));
-                    break 'versions;
+            if let Some(requested) = pin {
+                if requested != *id {
+                    failure = Some(format!("依赖 {p} 的指定版本冲突。"));
+                }
+                if p != &main.project_id {
+                    next.entry(p.clone()).or_insert(dep);
                 }
             }
+            continue;
         }
-        let version = existing
-            .as_ref()
-            .map(|(_, v)| v)
-            .or(candidates.first())
-            .ok_or_else(|| {
-                io::Error::other(format!(
-                    "依赖 {label} 没有适用于 {game} / {loader} 的文件。"
-                ))
-            })?;
-        if let Some(old) = chosen.insert(version.project_id.clone(), version.id.clone()) {
-            if old != version.id {
-                return Err(io::Error::other(format!("依赖 {label} 版本冲突。")));
+        let query = if pin.is_none() {
+            project.as_ref().and_then(|p| pins.get(p)).unwrap_or(&dep)
+        } else {
+            &dep
+        };
+        let Some((v, path)) = lookup(query)? else {
+            failure = Some(format!(
+                "依赖 {} 没有适用于当前游戏版本和加载器的文件。",
+                dep.label()
+            ));
+            continue;
+        };
+        if pin.is_some() && v.project_id != main.project_id {
+            next.entry(v.project_id.clone()).or_insert(dep);
+        }
+        if let Some(old) = chosen.get(&v.project_id) {
+            if old != &v.id {
+                failure = Some(format!("依赖 {} 版本冲突。", v.project_id))
             }
             continue;
         }
-        queue.extend(version.required.iter().cloned());
-        if let Some(found) = existing {
-            plan.present.push(found)
+        chosen.insert(v.project_id.clone(), v.id.clone());
+        queue.extend(v.required.iter().cloned());
+        if let Some(path) = path {
+            plan.present.push((path, v))
         } else {
-            plan.missing.push(version.clone())
+            plan.missing.push(v)
         }
     }
+    if let Some(message) = failure {
+        return Err(io::Error::other(message));
+    }
     Ok(plan)
+}
+
+fn choose(
+    dep: &Required,
+    rows: Vec<ModVersion>,
+    files: &HashMap<u64, Vec<PathBuf>>,
+    game: &str,
+    loader: &str,
+) -> io::Result<Option<Selection>> {
+    let project = dep.project();
+    let pin = dep.pin();
+    let mut candidates = rows
+        .into_iter()
+        .filter(|v| {
+            v.kind == ContentKind::Mod
+                && modrinth::compatible_mod(v, game, loader)
+                && project.as_ref().is_none_or(|p| p == &v.project_id)
+                && pin.as_ref().is_none_or(|id| id == &v.id)
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|v| std::cmp::Reverse((v.version_type == "release", v.published)));
+    for v in &candidates {
+        for path in files.get(&v.file.size).into_iter().flatten() {
+            let mut hash = Sha1::new();
+            io::copy(&mut fs::File::open(path)?, &mut hash)?;
+            if format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&v.file.sha1) {
+                return Ok(Some((v.clone(), Some(path.clone()))));
+            }
+        }
+    }
+    Ok(candidates.into_iter().next().map(|v| (v, None)))
 }

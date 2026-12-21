@@ -102,6 +102,10 @@ fn live_launch_with_dependencies() -> io::Result<()> {
     assert_eq!(installed.len(), plan.missing.len());
     for entry in installed {
         entry.verify(&target)?;
+        if loader == "quilt" {
+            task::block_on(updates::lookup(&client, &entry, game, loader))
+                .map_err(io::Error::other)?;
+        }
     }
     assert!(
         Inventory::scan(&target, loader)?
