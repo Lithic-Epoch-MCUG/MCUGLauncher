@@ -21,6 +21,8 @@ struct Project {
 #[serde(rename_all = "camelCase")]
 struct File {
     id: u32,
+    mod_id: u32,
+    file_date: String,
     display_name: String,
     file_name: String,
     file_length: u64,
@@ -62,8 +64,18 @@ pub(super) async fn versions(
     let Some(project) = projects.data.first() else {
         return Ok(Vec::new());
     };
+    project_versions(client, key, project.id, game, loader).await
+}
+
+pub(super) async fn project_versions(
+    client: &Client,
+    key: HeaderValue,
+    project_id: u32,
+    game: &str,
+    loader: &str,
+) -> Result<Vec<ModVersion>, reqwest::Error> {
     let mut url =
-        Url::parse(&format!("{API}/mods/{}/files", project.id)).expect("numeric project ID");
+        Url::parse(&format!("{API}/mods/{project_id}/files")).expect("numeric project ID");
     url.query_pairs_mut().append_pair("pageSize", "50");
     if !game.is_empty() {
         url.query_pairs_mut().append_pair("gameVersion", game);
@@ -90,9 +102,13 @@ pub(super) async fn versions(
         .error_for_status()?
         .json::<Response<Vec<File>>>()
         .await?;
-    Ok(files
-        .data
+    Ok(select_versions(files.data, project_id, game, loader))
+}
+
+fn select_versions(files: Vec<File>, project_id: u32, game: &str, loader: &str) -> Vec<ModVersion> {
+    files
         .into_iter()
+        .filter(|file| file.mod_id == project_id)
         .filter_map(|file| {
             let url = Url::parse(&file.download_url?).ok()?;
             let sha1 = file.hashes.into_iter().find(|hash| hash.algo == 1)?.value;
@@ -125,7 +141,8 @@ pub(super) async fn versions(
             };
             Some(ModVersion {
                 kind: super::ContentKind::Mod,
-                project_id: format!("curseforge:{}", project.id),
+                project_id: format!("curseforge:{project_id}"),
+                published: super::published(&file.file_date),
                 id: format!("curseforge:{}", file.id),
                 name: file.display_name,
                 file: ModFile {
@@ -140,5 +157,29 @@ pub(super) async fn versions(
             })
         })
         .filter(|version| version.compatible(game, loader))
-        .collect())
+        .collect()
+}
+
+#[test]
+fn matches_numeric_project_loader_and_publication_date() {
+    let file = |project, loader| {
+        serde_json::from_value::<File>(serde_json::json!({
+            "modId":project,"id":202,"displayName":"Example","fileName":"demo.jar",
+            "fileDate":"2025-01-01T00:00:00.000Z","fileLength":12,"releaseType":2,
+            "downloadUrl":"https://edge.forgecdn.net/files/202/demo.jar",
+            "hashes":[{"value":"a".repeat(40),"algo":1}],"gameVersions":["1.20.1",loader],
+        }))
+        .unwrap()
+    };
+    let rows = select_versions(
+        vec![file(1, "Forge"), file(1, "Fabric"), file(2, "Fabric")],
+        1,
+        "1.20.1",
+        "fabric",
+    );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].project_id, "curseforge:1");
+    assert_eq!(rows[0].id, "curseforge:202");
+    assert_eq!(rows[0].version_type, "beta");
+    assert!(rows[0].published.is_some());
 }

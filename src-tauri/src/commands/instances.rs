@@ -3,6 +3,8 @@
 //! 所有已安装实例操作使用稳定 `instanceId`；危险操作先生成绑定修订号的计划，
 //! 执行阶段必须再次校验计划有效期和目标修订号。
 
+pub(super) mod updates;
+
 use super::{
     instance_mods::registered_instance_path,
     maintenance::{failure, run},
@@ -218,30 +220,33 @@ pub async fn export_instance(
 
 /// 检查实例中由启动器管理的内容更新。
 #[tauri::command]
-#[allow(unused_variables)]
-pub fn check_updates(
-    backend: State<'_, Backend>,
+pub async fn check_updates(
+    app: AppHandle,
     instance_id: String,
 ) -> Result<ContentUpdatesInfo, ApiError> {
-    Err(ApiError::unsupported("check_updates"))
+    updates::check(app, instance_id).await
 }
 
 /// 为所选项目生成更新预览。
 #[tauri::command]
-#[allow(unused_variables)]
-pub fn preview_updates(
-    backend: State<'_, Backend>,
+pub async fn preview_updates(
+    app: AppHandle,
     check_id: String,
     projects: Option<Vec<String>>,
 ) -> Result<ContentUpdatePreviewInfo, ApiError> {
-    Err(ApiError::unsupported("preview_updates"))
+    updates::blocking(app, move |backend| {
+        updates::preview(backend, &check_id, projects)
+    })
+    .await
 }
 
 /// 按预览结果把更新加入队列。
 #[tauri::command]
-#[allow(unused_variables)]
-pub fn apply_updates(plan_id: String) -> Result<SavedInfo, ApiError> {
-    Err(ApiError::unsupported("apply_updates"))
+pub async fn apply_updates(app: AppHandle, plan_id: String) -> Result<SavedInfo, ApiError> {
+    updates::blocking(app.clone(), move |backend| {
+        updates::apply(backend, app, &plan_id)
+    })
+    .await
 }
 
 /// 读取实例启动设置与继承状态。

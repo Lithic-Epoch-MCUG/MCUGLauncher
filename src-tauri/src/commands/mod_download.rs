@@ -35,10 +35,23 @@ const TOKEN_LIFETIME: Duration = Duration::from_secs(600);
 #[derive(Default)]
 pub(crate) struct ModDownloadState {
     plans: HashMap<String, (Instant, Vec<ModVersion>)>,
-    active: HashMap<PathBuf, String>,
+    pub(super) active: HashMap<PathBuf, String>,
+    pub(super) updates: super::instances::updates::UpdateState,
 }
 
 impl ModDownloadState {
+    pub(super) fn busy(&self, destination: &Path) -> Option<&String> {
+        self.active.iter().find_map(|(active, task_id)| {
+            (active == destination
+                || (active.parent() == destination.parent()
+                    && active
+                        .file_name()
+                        .zip(destination.file_name())
+                        .is_some_and(|(left, right)| same_filename(left, right))))
+            .then_some(task_id)
+        })
+    }
+
     pub(super) fn remember(&mut self, versions: Vec<ModVersion>) -> String {
         let token = generated_id("mod-versions");
         let now = Instant::now();
@@ -157,15 +170,7 @@ pub(super) fn submit_content(
                 recover_existing,
             )
         };
-    if let Some((_, task_id)) = store.active.iter().find(|(active, _)| {
-        *active == &destination
-            || (instance.is_some()
-                && active.parent() == destination.parent()
-                && active
-                    .file_name()
-                    .zip(destination.file_name())
-                    .is_some_and(|(left, right)| same_filename(left, right)))
-    }) {
+    if let Some(task_id) = store.busy(&destination) {
         return Err(error("BUSY", format!("此文件已有下载任务（{task_id}）。")));
     }
     if recovery.as_ref().is_some_and(|t| t.target != destination) {
@@ -497,7 +502,7 @@ fn stage_and_publish(
     Ok(())
 }
 
-fn phase(backend: &Backend, task_id: &str, phase: &str) -> Result<(), ApiError> {
+pub(super) fn phase(backend: &Backend, task_id: &str, phase: &str) -> Result<(), ApiError> {
     loop {
         let mut data = backend.data.lock().unwrap();
         let task = data
@@ -522,13 +527,13 @@ fn phase(backend: &Backend, task_id: &str, phase: &str) -> Result<(), ApiError> 
     }
 }
 
-fn timestamp() -> String {
+pub(super) fn timestamp() -> String {
     time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default()
 }
 
-fn io_error(failure: io::Error) -> ApiError {
+pub(super) fn io_error(failure: io::Error) -> ApiError {
     let code = match failure.kind() {
         io::ErrorKind::AlreadyExists => "CONFLICT",
         io::ErrorKind::InvalidData => "INTEGRITY_ERROR",
@@ -760,6 +765,7 @@ mod tests {
             game_versions: vec!["1.21.4".into()],
             loaders: vec!["Fabric".into()],
             version_type: "release".into(),
+            published: None,
         }
     }
 
@@ -854,6 +860,7 @@ mod tests {
             game_versions: vec!["1.21.4".into()],
             loaders: vec!["fabric".into()],
             version_type: "release".into(),
+            published: None,
         };
         let destination = directory.path().join("mod.jar");
         fs::write(&destination, b"old").unwrap();
@@ -925,6 +932,7 @@ mod tests {
             game_versions: vec!["1.21.4".into()],
             loaders: vec!["fabric".into()],
             version_type: "release".into(),
+            published: None,
         };
         let install =
             || stage_and_publish(&backend, "task", &destination, &version, Some(&root), false);

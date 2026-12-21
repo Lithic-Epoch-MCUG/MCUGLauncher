@@ -22,6 +22,8 @@ const DIR: &str = "pending-downloads";
 pub(super) const RETRY_PHASE: &str = "recoveryFailed";
 #[derive(Serialize, Deserialize)]
 pub(super) enum Job {
+    /// 更新计划绑定当前进程的实例修订号。只记录中断，不在重启后重放覆盖操作。
+    Update { root: PathBuf },
     Version {
         root: PathBuf,
         request: VersionInstall,
@@ -41,12 +43,13 @@ pub(super) enum Job {
 impl Job {
     fn target(&self) -> &Path {
         match self {
-            Self::Version { root, .. } => root,
+            Self::Version { root, .. } | Self::Update { root } => root,
             Self::Content { destination, .. } | Self::Pack { destination, .. } => destination,
         }
     }
     fn prefix(&self) -> &str {
         match self {
+            Self::Update { .. } => "update-content",
             Self::Version { .. } => "install-version",
             Self::Content { version, .. } => version.kind.task().0,
             Self::Pack { .. } => "install-pack",
@@ -54,6 +57,7 @@ impl Job {
     }
     fn task_kind(&self) -> &str {
         match self {
+            Self::Update { .. } => "updateContent",
             Self::Version {
                 request: VersionInstall::Vanilla { .. },
                 ..
@@ -65,6 +69,7 @@ impl Job {
     }
     fn task_name(&self) -> String {
         match self {
+            Self::Update { .. } => "更新实例内容".into(),
             Self::Version { request, .. } => format!("安装 {}", request.profile()),
             Self::Content { version, .. } => format!("下载 {}", version.name),
             Self::Pack { destination, .. } => format!(
@@ -85,6 +90,13 @@ impl Job {
     async fn resume(self, app: &AppHandle, ticket: Ticket) -> Result<(), ApiError> {
         let backend = app.state::<Backend>();
         match self {
+            Self::Update { .. } => {
+                ticket.finish(false, true);
+                return Err(download_error(
+                    "PLAN_EXPIRED",
+                    "更新中断，原计划已失效，请重新检查并预览。",
+                ));
+            }
             Self::Version { root, request } => {
                 if !root.is_dir() {
                     return Err(download_error(
@@ -441,6 +453,7 @@ async fn restore(app: &AppHandle, path: PathBuf) {
     let name = job.task_name();
     let kind = job.task_kind().to_owned();
     let cleanup_only = ticket.cancelled || ticket.finished;
+    let retryable = !cleanup_only && !matches!(job, Job::Update { .. });
     let result = if cleanup_only {
         ticket
             .finish_record(ticket.finished, ticket.cancelled)
@@ -467,13 +480,13 @@ async fn restore(app: &AppHandle, path: PathBuf) {
                 kind,
                 name,
                 status: "failed".into(),
-                phase: if cleanup_only { "failed" } else { RETRY_PHASE }.into(),
+                phase: if retryable { RETRY_PHASE } else { "failed" }.into(),
                 created_at: ts.clone(),
                 updated_at: ts,
                 error: Some(TaskInfoError {
                     code: error.code,
                     message: error.message,
-                    retryable: !cleanup_only,
+                    retryable,
                     field_errors: error.field_errors,
                 }),
                 ..Default::default()
@@ -532,6 +545,21 @@ mod tests {
                 instance_name: None,
             },
         }
+    }
+
+    #[test]
+    fn interrupted_update_does_not_persist_an_executable_plan() {
+        let config = tempfile::tempdir().unwrap();
+        let dir = directory(config.path(), true).unwrap();
+        let path = dir.join("update-content-42.json");
+        let owner = save(&path, &Job::Update { root: dir.clone() }).unwrap();
+        assert!(Ticket::load(path.clone()).is_err());
+        drop(owner);
+        let (ticket, job) = Ticket::load(path.clone()).unwrap();
+        assert!(matches!(job, Job::Update { .. }));
+        assert_eq!(job.task_kind(), "updateContent");
+        ticket.finish(false, true);
+        assert!(!path.exists());
     }
 
     #[test]
