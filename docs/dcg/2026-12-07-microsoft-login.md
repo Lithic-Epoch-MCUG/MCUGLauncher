@@ -4,7 +4,8 @@
 
 ## 已接通
 
-- 后端向 Microsoft `consumers` 端点申请设备码，使用公开客户端 ID `b2468fd2-7996-4f42-8857-5b65d834ef5c` 和 `XboxLive.signin offline_access`。优先返回 `verification_uri_complete`，缺少该字段时返回 `verification_uri`。弹窗同时提供设备码，支持在浏览器中手动粘贴。[Microsoft 设备码授权文档](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code)
+- 后端向 Microsoft `consumers` 端点申请设备码，使用 MCUGLauncher 自己的公开客户端 ID `4a46488c-21d2-4757-b405-0dfba248dff1` 和 `XboxLive.signin offline_access`。优先返回 `verification_uri_complete`，缺少该字段时返回 `verification_uri`。弹窗同时提供设备码，支持在浏览器中手动粘贴。[Microsoft 设备码授权文档](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code)
+- 在 Entra 的“身份验证 → 设置”中启用“允许公共客户端流”。设备码流程无需重定向 URI 或客户端机密。从 SJMCL 的客户端 ID 切换后，旧刷新令牌不能用于新客户端，已有用户需要重新登录 Microsoft 帐号。
 - 后端按服务端间隔轮询。授权待定继续等待，`slow_down` 后每次增加五秒，拒绝授权进入失败，设备码失效进入过期。取消会唤醒等待中的轮询，拦截后续令牌交换及账号提交。已发出的请求仍可能返回，HTTP 客户端设有超时。
 - OAuth access token 经 XBL（`d=` RPS ticket）、XSTS（`uhs`）及 `XBL3.0` identity token 换取 Minecraft access token。随后查 `entitlements/mcstore` 和 Java 档案。空权益提示购买或 Game Pass 到期，档案 404 提示先创建角色。
 - XSTS 将 `2148916227` 归为封禁，`2148916223` 与 SJMCL/PCL 使用的 `2148916233` 归为缺少 Xbox 档案，`2148916234` 归为未接受条款，`2148916235` 归为地区限制，`2148916238` 归为年龄或家庭限制。

@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use super::{Error, decode, send};
 
-const CLIENT_ID: &str = "b2468fd2-7996-4f42-8857-5b65d834ef5c";
+const CLIENT_ID: &str = "4a46488c-21d2-4757-b405-0dfba248dff1";
 const SCOPE: &str = "XboxLive.signin offline_access";
 const DEVICE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
 const TOKEN_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
