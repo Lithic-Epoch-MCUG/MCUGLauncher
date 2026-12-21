@@ -287,7 +287,16 @@ pub(crate) async fn project_detail(
 }
 
 #[derive(Deserialize)]
+struct Relation {
+    dependency_type: String,
+    project_id: Option<String>,
+    version_id: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct Version {
+    #[serde(default)]
+    dependencies: Vec<Relation>,
     project_id: String,
     #[serde(default)]
     date_published: String,
@@ -355,6 +364,42 @@ pub(crate) async fn versions(
         .collect())
 }
 
+/// 安装和更新共享同一规则。更新时还须能核对原文件，不能只取新版本。
+pub(super) async fn mod_versions(
+    client: &Client,
+    project: &str,
+    game: &str,
+    loader: &str,
+    installed: Option<&str>,
+) -> Result<Vec<ModVersion>, reqwest::Error> {
+    let native = versions(client, project, game, loader, ContentKind::Mod).await?;
+    if loader == "quilt"
+        && (native.is_empty() || installed.is_some_and(|id| !native.iter().any(|v| v.id == id)))
+    {
+        return versions(client, project, game, "fabric", ContentKind::Mod).await;
+    }
+    Ok(native)
+}
+
+pub(super) fn compatible_mod(version: &ModVersion, game: &str, loader: &str) -> bool {
+    version.compatible(game, loader)
+        || (loader == "quilt"
+            && version.kind == ContentKind::Mod
+            && version.project_id.starts_with(PROJECT_PREFIX)
+            && version.compatible(game, "fabric"))
+}
+
+pub(super) async fn pinned(client: &Client, id: &str) -> Result<Vec<ModVersion>, reqwest::Error> {
+    let version = client
+        .get(format!("https://api.modrinth.com/v2/version/{id}"))
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<Version>()
+        .await?;
+    Ok(select_versions(vec![version], ContentKind::Mod))
+}
+
 fn select_versions(versions: Vec<Version>, kind: ContentKind) -> Vec<ModVersion> {
     versions
         .into_iter()
@@ -388,6 +433,15 @@ fn select_versions(versions: Vec<Version>, kind: ContentKind) -> Vec<ModVersion>
             Some(ModVersion {
                 kind,
                 project_id: project_key(kind, &version.project_id),
+                required: version
+                    .dependencies
+                    .into_iter()
+                    .filter(|r| r.dependency_type == "required")
+                    .map(|r| super::dependencies::Required::Modrinth {
+                        project: r.project_id,
+                        version: r.version_id,
+                    })
+                    .collect(),
                 published: super::published(&version.date_published),
                 id: format!("{PROJECT_PREFIX}{}", version.id),
                 name: version.name,
@@ -411,6 +465,7 @@ mod tests {
     fn version(filename: &str, loader: &str) -> Version {
         serde_json::from_value(json!({
             "project_id":"demo","id":"abc", "name":"Example", "loaders":[loader],
+            "dependencies":[{"project_id":"a","dependency_type":"required","version_id":"b"},{"project_id":"c","dependency_type":"optional"}],
             "files":[{"filename":filename,"size":3,"primary":true,
             "hashes":{"sha1":"a".repeat(40)},"url":"https://cdn.modrinth.com/example"}]
         }))
@@ -446,6 +501,7 @@ mod tests {
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].kind, kind);
             assert_eq!(rows[0].file.filename, filename);
+            assert_eq!(rows[0].required.len(), 1);
         }
         assert!(
             select_versions(

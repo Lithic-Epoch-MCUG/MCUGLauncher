@@ -207,6 +207,17 @@ mod tests {
     }
 
     #[test]
+    fn launcher_versions_match_tauri_config() {
+        let tauri: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let npm: serde_json::Value =
+            serde_json::from_str(include_str!("../../../package.json")).unwrap();
+        let version = tauri["version"].as_str().expect("缺少 Tauri 发布版本");
+        assert_eq!(env!("CARGO_PKG_VERSION"), version, "Cargo 版本不一致");
+        assert_eq!(npm["version"], version, "根目录 npm 版本不一致");
+    }
+
+    #[test]
     fn methods_match_registered_commands() {
         let mut registered = registered_commands();
         registered.sort_unstable();

@@ -21,11 +21,25 @@ pub(crate) fn stage(
     changes: &[Change],
     progress: impl FnMut(usize) -> io::Result<()>,
 ) -> io::Result<Vec<NamedTempFile>> {
-    let files: Vec<_> = changes.iter().map(|_| OnceLock::new()).collect();
+    stage_versions(
+        client,
+        root,
+        &changes.iter().map(|c| &c.new).collect::<Vec<_>>(),
+        progress,
+    )
+}
+
+pub(crate) fn stage_versions(
+    client: &DownloadClient,
+    root: &Path,
+    versions: &[&super::super::ModVersion],
+    progress: impl FnMut(usize) -> io::Result<()>,
+) -> io::Result<Vec<NamedTempFile>> {
+    let files: Vec<_> = versions.iter().map(|_| OnceLock::new()).collect();
     transfer_files(
-        changes.len(),
+        versions.len(),
         |index| {
-            let version = &changes[index].new;
+            let version = versions[index];
             let file = &version.file;
             let staged = stage_install(
                 root,

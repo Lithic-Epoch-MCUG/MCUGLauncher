@@ -1,5 +1,6 @@
 //! 仅复用最近一次成功启动准备中验证过的大文件。缓存丢失或不可写不影响启动。
 use crate::core::file_download::{FileIntegrity, verify_file, verify_open_file};
+use crate::core::paths::file_identity as identity;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -86,62 +87,6 @@ impl VerifiedFiles {
             }
         }
     }
-}
-
-#[cfg(windows)]
-fn identity(file: &File, size: u64) -> Option<[u64; 5]> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandle,
-        GetFileInformationByHandleEx,
-    };
-    let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    let mut basic = FILE_BASIC_INFO::default();
-    let handle = file.as_raw_handle();
-    // SAFETY: 文件在两次查询期间保持打开，缓冲区类型和长度与信息类别一致。
-    let ok = unsafe {
-        GetFileInformationByHandle(handle, &mut info) != 0
-            && GetFileInformationByHandleEx(
-                handle,
-                FileBasicInfo,
-                (&mut basic as *mut FILE_BASIC_INFO).cast(),
-                size_of::<FILE_BASIC_INFO>() as u32,
-            ) != 0
-    };
-    let pair = |hi: u32, lo: u32| (u64::from(hi) << 32) | u64::from(lo);
-    let id = pair(info.nFileIndexHigh, info.nFileIndexLow);
-    if !ok
-        || id == 0
-        || basic.ChangeTime <= 0
-        || pair(info.nFileSizeHigh, info.nFileSizeLow) != size
-    {
-        return None;
-    }
-    Some([
-        info.dwVolumeSerialNumber.into(),
-        id,
-        basic.CreationTime as u64,
-        basic.LastWriteTime as u64,
-        basic.ChangeTime as u64,
-    ])
-}
-
-#[cfg(unix)]
-fn identity(file: &File, size: u64) -> Option<[u64; 5]> {
-    use std::os::unix::fs::MetadataExt;
-    let m = file.metadata().ok()?;
-    (m.is_file() && m.len() == size && m.ino() != 0).then_some([
-        m.dev(),
-        m.ino(),
-        m.mtime() as u64,
-        m.ctime() as u64,
-        ((m.mtime_nsec() as u64) << 32) | m.ctime_nsec() as u64,
-    ])
-}
-
-#[cfg(not(any(unix, windows)))]
-fn identity(_: &File, _: u64) -> Option<[u64; 5]> {
-    None
 }
 
 #[cfg(test)]

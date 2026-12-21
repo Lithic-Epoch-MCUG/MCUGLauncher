@@ -81,6 +81,7 @@ fn sample(project: &str, version: &str) -> ModVersion {
         id: format!("modrinth:{project}{version}"),
         name: version.into(),
         version_type: "release".into(),
+        required: vec![],
         published: None,
         game_versions: vec!["1.20.1".into()],
         loaders: vec!["fabric".into()],

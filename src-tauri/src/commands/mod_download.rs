@@ -331,20 +331,27 @@ fn run(
     ticket: Ticket,
 ) {
     let backend = app.state::<Backend>();
-    let result = stage_and_publish(
-        &backend,
-        task_id,
-        destination,
-        version,
-        instance.map(|(_, root)| root.as_path()),
-        recover_existing,
-    )
-    .and_then(|()| {
-        if let Some((id, _)) = instance {
-            save_install_record(backend.config_dir(), id, destination, version)?;
-        }
-        Ok(())
-    });
+    let result = if let Some((id, root)) = instance
+        && version.kind == ContentKind::Mod
+        && !recover_existing
+    {
+        install_mod(&backend, task_id, id, root, version)
+    } else {
+        stage_and_publish(
+            &backend,
+            task_id,
+            destination,
+            version,
+            instance.map(|(_, root)| root.as_path()),
+            recover_existing,
+        )
+        .and_then(|()| {
+            if let Some((id, _)) = instance {
+                save_install_record(backend.config_dir(), id, destination, version)?;
+            }
+            Ok(())
+        })
+    };
     let mut store = backend.mod_downloads.lock().unwrap();
     let mut data = backend.data.lock().unwrap();
     store.active.remove(destination);
@@ -400,6 +407,58 @@ fn run(
     drop(data);
     drop(store);
     super::emit(app, super::EVENT_TASKS, tasks);
+}
+
+fn install_mod(
+    backend: &Backend,
+    task_id: &str,
+    id: &str,
+    root: &Path,
+    version: &ModVersion,
+) -> Result<(), ApiError> {
+    use crate::core::mod_sources::{dependencies, updates};
+    phase(backend, task_id, "downloading")?;
+    let target = || {
+        let data = backend.data.lock().unwrap();
+        check_instance(&data, id, version)?;
+        let (dir, _) = resolve_instance(&data, id)?;
+        if mod_files::game_dir(&dir).map_err(io_error)? != root {
+            return Err(error("CONFLICT", "实例目录已变更。"));
+        }
+        let item = data
+            .state
+            .instances
+            .iter()
+            .find(|i| i.id == id)
+            .expect("已检查目标实例");
+        Ok((item.minecraft.clone(), item.loader.to_ascii_lowercase()))
+    };
+    let (game, loader) = target()?;
+    let mut plan = dependencies::resolve(root, version, &game, &loader).map_err(io_error)?;
+    plan.missing.push(version.clone());
+    let client = download_client().map_err(|e| error("NETWORK_ERROR", e.without_url()))?;
+    let files = updates::stage_versions(
+        &client,
+        root,
+        &plan.missing.iter().collect::<Vec<_>>(),
+        |_| crate::core::file_download::task::wait(),
+    )
+    .map_err(io_error)?;
+    phase(backend, task_id, "verifying")?;
+    // 暂停等待期间不能持有文件维护锁。
+    phase(backend, task_id, "committing")?;
+    let _guard = backend.begin_file_change()?;
+    if target()? != (game, loader.clone()) {
+        return Err(error("CONFLICT", "实例版本已变更。"));
+    }
+    dependencies::commit(backend.config_dir(), id, root, &loader, &plan, files)
+        .map_err(io_error)?;
+    backend
+        .data
+        .lock()
+        .unwrap()
+        .touch(StateResource::InstanceMods);
+    Ok(())
 }
 
 fn save_install_record(
@@ -765,6 +824,7 @@ mod tests {
             game_versions: vec!["1.21.4".into()],
             loaders: vec!["Fabric".into()],
             version_type: "release".into(),
+            required: vec![],
             published: None,
         }
     }
@@ -860,6 +920,7 @@ mod tests {
             game_versions: vec!["1.21.4".into()],
             loaders: vec!["fabric".into()],
             version_type: "release".into(),
+            required: vec![],
             published: None,
         };
         let destination = directory.path().join("mod.jar");
@@ -932,6 +993,7 @@ mod tests {
             game_versions: vec!["1.21.4".into()],
             loaders: vec!["fabric".into()],
             version_type: "release".into(),
+            required: vec![],
             published: None,
         };
         let install =

@@ -1,8 +1,8 @@
 //! 只更新有安装记录、平台仍能确认当前版本的实例资源。
-mod journal;
+pub(super) mod journal;
 mod transaction;
 pub(crate) use journal::recover;
-pub(crate) use transaction::{commit, stage};
+pub(crate) use transaction::{commit, stage, stage_versions};
 
 use super::{
     ContentKind, ModVersion, curseforge, curseforge_key, modrinth,
@@ -45,7 +45,9 @@ fn select(
 ) -> Result<Option<ModVersion>, String> {
     let kind = old.kind().map_err(|e| e.to_string())?;
     let compatible = |v: &&ModVersion| {
-        v.kind == kind && v.project_id == old.project_id && v.compatible(game, loader)
+        v.kind == kind
+            && v.project_id == old.project_id
+            && modrinth::compatible_mod(v, game, loader)
     };
     let current = versions
         .iter()
@@ -92,7 +94,11 @@ pub(crate) async fn lookup(
         && !id.is_empty()
         && id.bytes().all(|b| b.is_ascii_alphanumeric())
     {
-        modrinth::versions(client, id, game, loader, kind).await
+        if kind == ContentKind::Mod {
+            modrinth::mod_versions(client, id, game, loader, Some(&old.version_id)).await
+        } else {
+            modrinth::versions(client, id, game, loader, kind).await
+        }
     } else if kind == ContentKind::Mod
         && let Some(id) = old
             .project_id
@@ -177,6 +183,7 @@ mod tests {
             name: n.to_string(),
             game_versions: vec!["1.20.1".into()],
             loaders: vec!["fabric".into()],
+            required: vec![],
             published: Some(OffsetDateTime::UNIX_EPOCH + time::Duration::days(n.into())),
             version_type: "release".into(),
             file: ModFile {
@@ -186,6 +193,22 @@ mod tests {
                 url: "https://cdn.modrinth.com/test.jar".parse().unwrap(),
             },
         }
+    }
+
+    #[test]
+    fn quilt_can_update_a_fabric_dependency_without_switching_platforms() {
+        let config = tempfile::tempdir().unwrap();
+        records::save(config.path(), "demo", Path::new("mod-2.jar"), &version(2)).unwrap();
+        let old = records::list(config.path(), "demo").unwrap().pop().unwrap();
+        let rows = vec![version(2), version(3)];
+        assert_eq!(
+            select(&old, rows.clone(), "1.20.1", "quilt")
+                .unwrap()
+                .unwrap()
+                .id,
+            "modrinth:3"
+        );
+        assert!(select(&old, rows, "1.20.1", "forge").is_err());
     }
 
     #[test]
