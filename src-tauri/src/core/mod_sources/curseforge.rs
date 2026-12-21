@@ -64,10 +64,55 @@ pub(super) async fn versions(
     let Some(project) = projects.data.first() else {
         return Ok(Vec::new());
     };
-    project_versions(client, key, project.id, game, loader).await
+    project_versions(API, client, key, project.id, game, loader).await
 }
 
-pub(super) async fn project_versions(
+/// 首屏只有最近的候选版本。已安装版本不在首屏时，按文件 ID 单独取回比较基准。
+pub(super) async fn update_versions(
+    client: &Client,
+    key: HeaderValue,
+    project_id: u32,
+    installed: u32,
+    game: &str,
+    loader: &str,
+) -> Result<Vec<ModVersion>, reqwest::Error> {
+    updates_at(API, client, key, project_id, installed, game, loader).await
+}
+
+async fn updates_at(
+    api: &str,
+    client: &Client,
+    key: HeaderValue,
+    project_id: u32,
+    installed: u32,
+    game: &str,
+    loader: &str,
+) -> Result<Vec<ModVersion>, reqwest::Error> {
+    let mut versions = project_versions(api, client, key.clone(), project_id, game, loader).await?;
+    let current = format!("curseforge:{installed}");
+    if !versions.iter().any(|v| v.id == current) {
+        let response = client
+            .get(format!("{api}/mods/{project_id}/files/{installed}"))
+            .header("x-api-key", key)
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Response<File>>()
+            .await?;
+        if response.data.id == installed {
+            versions.extend(select_versions(
+                vec![response.data],
+                project_id,
+                game,
+                loader,
+            ));
+        }
+    }
+    Ok(versions)
+}
+
+async fn project_versions(
+    api: &str,
     client: &Client,
     key: HeaderValue,
     project_id: u32,
@@ -75,7 +120,7 @@ pub(super) async fn project_versions(
     loader: &str,
 ) -> Result<Vec<ModVersion>, reqwest::Error> {
     let mut url =
-        Url::parse(&format!("{API}/mods/{project_id}/files")).expect("numeric project ID");
+        Url::parse(&format!("{api}/mods/{project_id}/files")).expect("numeric project ID");
     url.query_pairs_mut().append_pair("pageSize", "50");
     if !game.is_empty() {
         url.query_pairs_mut().append_pair("gameVersion", game);
@@ -182,4 +227,65 @@ fn matches_numeric_project_loader_and_publication_date() {
     assert_eq!(rows[0].id, "curseforge:202");
     assert_eq!(rows[0].version_type, "beta");
     assert!(rows[0].published.is_some());
+}
+
+#[tokio::test]
+async fn retrieves_missing_installed_file_by_id_only_when_needed() {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let api = format!("http://{}", listener.local_addr().unwrap());
+    let mock = thread::spawn(move || {
+        let file = |id| {
+            serde_json::json!({
+                "modId":12,"id":id,"displayName":"Demo","fileName":"demo.jar",
+                "fileDate":"2025-01-01T00:00:00Z","fileLength":12,"releaseType":1,
+                "downloadUrl":"https://edge.forgecdn.net/files/demo.jar",
+                "hashes":[{"value":"a".repeat(40),"algo":1}],"gameVersions":["1.20.1","Fabric"]
+            })
+        };
+        for index in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0; 2048];
+            let n = stream.read(&mut buffer).unwrap();
+            let request = String::from_utf8_lossy(&buffer[..n]);
+            let data = if index == 1 {
+                assert!(request.starts_with("GET /mods/12/files/1 "));
+                file(1)
+            } else {
+                assert!(request.starts_with("GET /mods/12/files?pageSize=50"));
+                serde_json::Value::Array((2..=51).map(file).collect())
+            };
+            let body = serde_json::json!({"data":data}).to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+    let client = Client::builder().no_proxy().build().unwrap();
+    for (installed, count) in [(1, 51), (2, 50)] {
+        let rows = updates_at(
+            &api,
+            &client,
+            HeaderValue::from_static("test"),
+            12,
+            installed,
+            "1.20.1",
+            "fabric",
+        )
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), count);
+        assert!(
+            rows.iter()
+                .any(|v| v.id == format!("curseforge:{installed}"))
+        );
+    }
+    mock.join().unwrap();
 }

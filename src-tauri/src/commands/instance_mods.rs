@@ -34,7 +34,7 @@ pub(super) fn registered_instance_path(
     Ok(PathBuf::from(path))
 }
 
-pub(super) fn game_dir(data: &Data, instance_id: &str) -> Result<PathBuf, ApiError> {
+pub(crate) fn game_dir(data: &Data, instance_id: &str) -> Result<PathBuf, ApiError> {
     let path = registered_instance_path(data, instance_id)?;
     instance_mods::game_dir(&path).map_err(|failure| file_error("instanceId", failure))
 }

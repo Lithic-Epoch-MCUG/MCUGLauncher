@@ -1,5 +1,7 @@
 //! 只更新有安装记录、平台仍能确认当前版本的实例资源。
+mod journal;
 mod transaction;
+pub(crate) use journal::recover;
 pub(crate) use transaction::{commit, stage};
 
 use super::{
@@ -98,7 +100,12 @@ pub(crate) async fn lookup(
             .and_then(|id| id.parse::<u32>().ok())
     {
         let key = curseforge_key().ok_or("未配置 MCUG_CURSEFORGE_API_KEY。")?;
-        curseforge::project_versions(client, key, id, game, loader).await
+        let installed = old
+            .version_id
+            .strip_prefix("curseforge:")
+            .and_then(|id| id.parse::<u32>().ok())
+            .ok_or("CurseForge 文件编号无效。")?;
+        curseforge::update_versions(client, key, id, installed, game, loader).await
     } else {
         return Err("安装记录的来源或分类无效。".into());
     }

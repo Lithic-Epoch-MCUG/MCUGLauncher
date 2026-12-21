@@ -131,6 +131,12 @@ impl Backend {
             .as_deref()
             .is_some_and(|key| !key.is_empty());
         data.replace_instance_catalog(catalog);
+        if let Err(e) = crate::core::mod_sources::updates::recover(&config_dir, |id| {
+            crate::commands::instance_mods::game_dir(&data, id)
+                .map_err(|e| io::Error::other(e.message))
+        }) {
+            data.log(&format!("内容更新恢复失败，已保留恢复记录：{e}"));
+        }
         Ok(Self {
             data: Mutex::new(data),
             community_sync: Default::default(),
