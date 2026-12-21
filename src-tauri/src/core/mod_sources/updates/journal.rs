@@ -2,7 +2,7 @@
 use crate::core::{
     file_download::{FileIntegrity, verify_file},
     mod_sources::{ContentKind, records},
-    paths::{existing_child, rename_noclobber, validate_filename},
+    paths::{existing_child, file_identity, rename_noclobber, validate_filename},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -55,6 +55,8 @@ pub(in crate::core::mod_sources) struct Entry {
 pub(in crate::core::mod_sources) struct Swap {
     #[serde(default)]
     created: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_id: Option<[u64; 3]>,
     backup: String,
     temporary: String,
     old_hash: String,
@@ -84,6 +86,7 @@ impl Swap {
         file.as_file().sync_all()?;
         Ok(Self {
             created: false,
+            source_id: None,
             backup: uuid::Uuid::new_v4().to_string(),
             temporary: file
                 .path()
@@ -100,6 +103,7 @@ impl Swap {
     pub fn create(file: &NamedTempFile, hash: String) -> io::Result<Self> {
         let mut swap = Self::new(file, hash.clone(), hash)?;
         swap.created = true;
+        swap.source_id = source_id(file.as_file())?;
         Ok(swap)
     }
 
@@ -156,10 +160,29 @@ impl Swap {
             fs::remove_file(temp)?;
         } else if self.created && !committed && new.try_exists()? {
             verify(new, &self.new_hash)?;
-            fs::remove_file(new)?;
+            // 恢复日志可能在上次清理后残留。相同内容不能证明文件由本事务发布。
+            let expected = self.source_id.ok_or_else(invalid)?;
+            let actual = source_id(&fs::File::open(new)?)?.ok_or_else(invalid)?;
+            if actual == expected {
+                fs::remove_file(new)?;
+            }
         }
         Ok(())
     }
+}
+
+fn source_id(file: &fs::File) -> io::Result<Option<[u64; 3]>> {
+    let size = file.metadata()?.len();
+    Ok(
+        file_identity(file, size).map(|[device, index, stamp, _, extra]| {
+            // Unix 的 ctime 随 rename 改变，只取 mtime 的秒和纳秒。
+            #[cfg(unix)]
+            let stamp = stamp.wrapping_mul(1_000_000_000).wrapping_add(extra >> 32);
+            #[cfg(not(unix))]
+            let _ = extra;
+            [device, index, stamp]
+        }),
+    )
 }
 
 impl Journal {
@@ -458,7 +481,8 @@ mod tests {
             let entry = &journal.entries[0];
             if matches!(stop, Stop::Backup) {
                 file.keep().unwrap();
-                fs::write(&asset, b"external").unwrap();
+                // 尚未发布时用户放入与暂存内容完全相同的文件。
+                fs::write(&asset, b"new").unwrap();
             } else {
                 entry.asset.publish(&asset, &asset, file).unwrap();
             }
@@ -475,14 +499,26 @@ mod tests {
                 fs::write(&asset, b"user").unwrap()
             }
             drop(open());
+            if matches!(stop, Stop::Backup | Stop::Both) {
+                if matches!(stop, Stop::Both) {
+                    assert!(!asset.exists() && !receipt.exists());
+                    fs::write(&asset, b"new").unwrap();
+                    fs::write(&receipt, b"new").unwrap();
+                }
+                // 模拟清理完成但原日志仍存在，再次启动不得误删同内容文件。
+                journal.save(&config).unwrap();
+            }
             drop(open());
             match stop {
-                Stop::Backup => assert_eq!(fs::read(asset).unwrap(), b"external"),
+                Stop::Backup | Stop::Both => assert_eq!(fs::read(asset).unwrap(), b"new"),
                 Stop::Edited => assert_eq!(fs::read(asset).unwrap(), b"user"),
                 Stop::Committed => assert_eq!(fs::read(asset).unwrap(), b"new"),
                 _ => assert!(!asset.exists()),
             }
-            assert_eq!(receipt.exists(), journal.committed);
+            assert_eq!(
+                receipt.exists(),
+                journal.committed || matches!(stop, Stop::Both)
+            );
             assert_eq!(
                 config.join(name(&root)).exists(),
                 matches!(stop, Stop::Edited)

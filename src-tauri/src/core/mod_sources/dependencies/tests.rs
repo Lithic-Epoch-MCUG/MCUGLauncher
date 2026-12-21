@@ -69,11 +69,13 @@ fn late_pin_replaces_floating_version_and_discards_obsolete_children() {
         let plan = build(&root, &main, "1.20.1", "fabric", |dep| {
             let mut item = match dep.project().unwrap().as_str() {
                 "modrinth:b" => version("b", &["d"], b"b"),
-                "modrinth:c" => version("c", &["e"], b"c"),
+                "modrinth:c" => version("c", &["f"], b"c"),
+                "modrinth:f" => version("f", &["e"], b"f"),
                 "modrinth:e" => version("e", &["d"], b"e"),
                 "modrinth:d" if dep.pin().is_some() => version("d", &["needed"], b"d"),
                 "modrinth:d" => version("d", &["obsolete"], b"d2"),
                 "modrinth:needed" => version("needed", &[], b"lib"),
+                "modrinth:obsolete" => return Err(io::Error::other("obsolete 404")),
                 _ => return Ok(vec![]),
             };
             if item.name == "e" {
@@ -96,10 +98,52 @@ fn late_pin_replaces_floating_version_and_discards_obsolete_children() {
                 "modrinth:c1",
                 "modrinth:d1",
                 "modrinth:e1",
+                "modrinth:f1",
                 "modrinth:needed1"
             ]
         );
     }
+}
+
+#[test]
+fn required_query_failure_keeps_its_cause_and_is_not_retried() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::create_dir(root.join("mods")).unwrap();
+    let main = version("a", &["broken", "broken"], b"a");
+    let mut calls = 0;
+    let err = build(&root, &main, "1.20.1", "fabric", |_| {
+        calls += 1;
+        Err(io::Error::new(io::ErrorKind::TimedOut, "timeout"))
+    })
+    .err()
+    .unwrap();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    assert!(err.to_string().contains("modrinth:broken"));
+    assert_eq!(calls, 1);
+}
+
+#[test]
+fn cancellation_is_immediate_even_when_pins_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::create_dir(root.join("mods")).unwrap();
+    let mut main = version("a", &["cancel"], b"a");
+    main.required.push(Required::Modrinth {
+        project: Some("b".into()),
+        version: Some("b1".into()),
+    });
+    let mut calls = 0;
+    let result = build(&root, &main, "1.20.1", "fabric", |dep| {
+        calls += 1;
+        if dep.pin().is_some() {
+            Ok(vec![version("b", &[], b"b")])
+        } else {
+            Err(io::Error::from(io::ErrorKind::Interrupted))
+        }
+    });
+    assert_eq!(result.err().unwrap().kind(), io::ErrorKind::Interrupted);
+    assert_eq!(calls, 2);
 }
 
 #[test]

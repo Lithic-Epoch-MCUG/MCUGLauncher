@@ -116,6 +116,7 @@ fn build(
 ) -> io::Result<Plan> {
     let files = local_files(root)?;
     let mut cache = HashMap::new();
+    let mut errors = HashMap::new();
     let mut pins = HashMap::new();
     // 迟到的固定版本可能替换已展开的候选。每轮从主模组重新遍历，
     // 只保留仍可达的约束和文件；缓存查询，限制循环约束和网络开销。
@@ -124,20 +125,45 @@ fn build(
             if let Some(found) = cache.get(dep) {
                 return Ok(Clone::clone(found));
             }
-            if cache.len() >= 64 {
+            if errors.contains_key(dep) {
+                return Ok(None);
+            }
+            if cache.len() + errors.len() >= 64 {
                 return Err(io::Error::other("需要查询的模组依赖超过 64 个。"));
             }
-            let rows = fetch(dep).map_err(|e| {
-                io::Error::new(e.kind(), format!("查询依赖 {} 失败：{e}", dep.label()))
-            })?;
+            let rows = match fetch(dep) {
+                Ok(rows) => rows,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
+                Err(e) => {
+                    errors.insert(
+                        dep.clone(),
+                        io::Error::new(e.kind(), format!("查询依赖 {} 失败：{e}", dep.label())),
+                    );
+                    return Ok(None);
+                }
+            };
             let found = choose(dep, rows, &files, game, loader)?;
             cache.insert(dep.clone(), found.clone());
             Ok(found)
         };
         let mut next = HashMap::new();
-        let result = visit(main, &pins, &mut next, &mut lookup);
-        if pins == next {
-            return result;
+        let mut missing = None;
+        let result = visit(main, &pins, &mut next, &mut missing, &mut lookup);
+        if pins == next
+            || result
+                .as_ref()
+                .is_err_and(|e| e.kind() == io::ErrorKind::Interrupted)
+        {
+            let plan = result?;
+            if let Some(dep) = missing {
+                return Err(errors.remove(&dep).unwrap_or_else(|| {
+                    io::Error::other(format!(
+                        "依赖 {} 没有适用于当前游戏版本和加载器的文件。",
+                        dep.label()
+                    ))
+                }));
+            }
+            return Ok(plan);
         }
         task::wait()?;
         pins = next;
@@ -159,6 +185,7 @@ fn visit(
     main: &ModVersion,
     pins: &HashMap<String, Required>,
     next: &mut HashMap<String, Required>,
+    missing: &mut Option<Required>,
     lookup: &mut impl FnMut(&Required) -> io::Result<Option<Selection>>,
 ) -> io::Result<Plan> {
     let mut chosen = HashMap::from([(main.project_id.clone(), main.id.clone())]);
@@ -193,10 +220,8 @@ fn visit(
             &dep
         };
         let Some((v, path)) = lookup(query)? else {
-            failure = Some(format!(
-                "依赖 {} 没有适用于当前游戏版本和加载器的文件。",
-                dep.label()
-            ));
+            // 继续遍历其余分支，迟到的固定版本可能使当前查询不再需要。
+            missing.get_or_insert_with(|| query.clone());
             continue;
         };
         if pin.is_some() && v.project_id != main.project_id {
