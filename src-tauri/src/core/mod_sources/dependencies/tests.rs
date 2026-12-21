@@ -41,6 +41,25 @@ fn version(id: &str, deps: &[&str], bytes: &[u8]) -> ModVersion {
 }
 
 #[test]
+fn quilt_can_use_a_fabric_dependency_but_not_the_reverse() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::create_dir(root.join("mods")).unwrap();
+    let main = version("a", &["b"], b"a");
+    for (loader, provided, ok) in [
+        ("quilt", "fabric", true),
+        ("fabric", "quilt", false),
+        ("forge", "fabric", false),
+        ("neoforge", "forge", false),
+    ] {
+        let mut lib = version("b", &[], b"b");
+        lib.loaders = vec![provided.into()];
+        let result = build(&root, &main, "1.20.1", loader, |_| Ok(vec![lib.clone()]));
+        assert_eq!(result.is_ok(), ok);
+    }
+}
+
+#[test]
 fn graph_deduplicates_cycles_and_checks_renamed_installs() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();

@@ -52,7 +52,15 @@ impl Required {
             Self::Modrinth {
                 project: Some(p),
                 version: None,
-            } if valid(p) => modrinth::versions(client, p, game, loader, ContentKind::Mod).await,
+            } if valid(p) => {
+                let native = modrinth::versions(client, p, game, loader, ContentKind::Mod).await;
+                // Quilt 可加载 Fabric 模组。仅在没有原生候选时回退，网络错误不能视作空结果。
+                if loader == "quilt" && matches!(&native,Ok(rows) if rows.is_empty()) {
+                    modrinth::versions(client, p, game, "fabric", ContentKind::Mod).await
+                } else {
+                    native
+                }
+            }
             Self::CurseForge(id) if *id > 0 => {
                 let key = curseforge_key()
                     .ok_or_else(|| io::Error::other("缺少 CurseForge API 密钥，无法查询依赖。"))?;
@@ -156,7 +164,10 @@ fn build(
             .into_iter()
             .filter(|v| {
                 v.kind == ContentKind::Mod
-                    && v.compatible(game, loader)
+                    && (v.compatible(game, loader)
+                        || (loader == "quilt"
+                            && matches!(dep, Required::Modrinth { .. })
+                            && v.compatible(game, "fabric")))
                     && project.as_ref().is_none_or(|p| p == &v.project_id)
                     && pin.as_ref().is_none_or(|id| id == &v.id)
             })

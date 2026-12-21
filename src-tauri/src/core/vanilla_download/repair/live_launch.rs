@@ -1,5 +1,6 @@
 //! 使用本地原版文件创建一次性实例，不读取账号或复制用户游戏数据。
 use super::*;
+mod mod_dependencies;
 use crate::core::{
     game_launch::{LaunchLog, LaunchOptions, offline_profile, prepare_launch},
     java_runtime::JavaCache,
@@ -17,6 +18,16 @@ fn launch(
     version: &VersionProfile,
     java: &JavaRuntime,
     phase: &str,
+) -> io::Result<()> {
+    launch_checked(root, version, java, phase, |_| Ok(()))
+}
+
+fn launch_checked(
+    root: &Path,
+    version: &VersionProfile,
+    java: &JavaRuntime,
+    phase: &str,
+    check: impl Fn(&str) -> io::Result<()>,
 ) -> io::Result<()> {
     let start = Instant::now();
     prepare(root, version, java, root)?;
@@ -62,7 +73,7 @@ fn launch(
                 eprintln!("{phase}: 渲染和声音就绪 {:?}", started.elapsed());
                 thread::sleep(Duration::from_secs(10));
                 if child.try_wait()?.is_none() {
-                    return Ok(());
+                    return check(&String::from_utf8_lossy(&fs::read(&log)?));
                 }
             }
             thread::sleep(Duration::from_millis(500));
