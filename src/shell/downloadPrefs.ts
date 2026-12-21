@@ -60,9 +60,10 @@ export function pickPreferredVersion(
 export function filterVersionsForInstance(
   items: ResourceVersionInfo[],
   instance: Pick<InstanceInfo, "minecraft" | "loader">,
+  category: string = "mod",
 ): ResourceVersionInfo[] {
   const game = instance.minecraft.trim();
-  const rawLoader = instance.loader.trim().toLowerCase();
+  const rawLoader = instance.loader.trim().split(/[\s_/]+/)[0]?.toLowerCase() ?? "";
   const isVanilla = !rawLoader || rawLoader === "vanilla" || rawLoader === "原版";
 
   return items.filter((version) => {
@@ -70,6 +71,14 @@ export function filterVersionsForInstance(
     const lds = (version.loaders ?? []).map((entry) => entry.trim().toLowerCase());
     const gameOk = !game || gvs.length === 0 || gvs.includes(game);
     if (!gameOk) return false;
+    if (category === "resourcepack" || category === "datapack") {
+      return true;
+    }
+    if (category === "shader") {
+      if (lds.length === 0) return true;
+      const expected = rawLoader === "forge" || isVanilla ? "optifine" : "iris";
+      return lds.includes(expected) || lds.includes("iris") || lds.includes("optifine") || lds.includes("minecraft");
+    }
     if (lds.length === 0) return true;
     if (isVanilla) {
       return lds.includes("minecraft") || lds.includes("vanilla");

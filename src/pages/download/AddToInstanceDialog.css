@@ -7,8 +7,8 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgb(15 23 36 / 36%);
-  backdrop-filter: blur(4px);
+  background: rgb(15 23 42 / 38%);
+  backdrop-filter: blur(6px);
   animation: dl-qd-fade-in 170ms ease both;
 }
 
@@ -21,13 +21,10 @@
   flex-direction: column;
   width: min(468px, 100%);
   max-height: min(560px, calc(100vh - 48px));
-  border: 1px solid rgb(20 30 42 / 12%);
-  border-radius: 18px;
-  background: rgb(252 253 255 / 92%);
-  backdrop-filter: blur(22px) saturate(140%);
-  box-shadow:
-    0 20px 56px rgb(15 23 36 / 22%),
-    0 2px 8px rgb(15 23 36 / 8%);
+  border: 1px solid var(--app-line);
+  border-radius: var(--radius-panel);
+  background: var(--app-card);
+  box-shadow: var(--shadow-dialog);
   overflow: hidden;
   animation: dl-qd-pop-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }

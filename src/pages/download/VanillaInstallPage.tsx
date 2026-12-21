@@ -8,6 +8,8 @@ import { LOADER_CONFLICTS, LOADER_DEFS, type LoaderDef } from './loaders';
 
 export interface LoaderRow extends LoaderDef {
     versions: string[];
+    loading?: boolean;
+    failed?: boolean;
 }
 
 interface VanillaInstallPageProps {
@@ -70,7 +72,8 @@ export default function VanillaInstallPage({
 
             <div className="vn-drawers">
                 {rows.map((row) => {
-                    const empty = row.versions.length === 0;
+                    const rowLoading = Boolean(row.loading);
+                    const empty = !rowLoading && row.versions.length === 0;
                     const open = openPick === row.key;
                     const picked = pickLoader[row.key];
                     // 已选的其它加载器与本行冲突时，本行不可选，必须先取消那个加载器
@@ -78,11 +81,11 @@ export default function VanillaInstallPage({
                         (def) => pickLoader[def.key] && LOADER_CONFLICTS[row.key]?.includes(def.key)
                     );
                     const blocked = Boolean(conflict) && !picked;
-                    const locked = empty || blocked;
+                    const locked = rowLoading || empty || blocked;
                     return (
                         <section key={row.key} className={`vn-drawer${open ? ' open' : ''}`}>
                             <div
-                                className={`vn-head vd-loader-head${empty ? ' is-empty' : ''}${
+                                className={`vn-head vd-loader-head${empty || rowLoading ? ' is-empty' : ''}${
                                     blocked ? ' is-blocked' : ''
                                 }`}
                             >
@@ -97,9 +100,13 @@ export default function VanillaInstallPage({
                                     <span className={`vd-loader-value${blocked ? ' is-blocked' : ''}`}>
                                         {blocked
                                             ? `与 ${conflict?.label} 不兼容`
-                                            : empty
-                                              ? '无'
-                                              : (picked ?? '选择版本')}
+                                            : rowLoading
+                                              ? '加载中…'
+                                              : row.failed
+                                                ? '获取失败'
+                                                : empty
+                                                  ? '无'
+                                                  : (picked ?? '选择版本')}
                                     </span>
                                 </button>
                                 <span className="vd-loader-tail">

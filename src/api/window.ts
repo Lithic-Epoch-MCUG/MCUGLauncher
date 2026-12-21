@@ -107,4 +107,21 @@ export const appWindow = {
   minimize: () => run((win) => win.minimize()),
   toggleMaximize: () => run((win) => win.toggleMaximize()),
   close: () => run((win) => win.close()),
+  startDragging: () => run((win) => win.startDragging()),
+  isMaximized: async (): Promise<boolean> => {
+    if (!inTauri) return false;
+    try {
+      return await getCurrentWindow().isMaximized();
+    } catch {
+      return false;
+    }
+  },
+  onResized: async (handler: () => void): Promise<() => void> => {
+    if (!inTauri) return () => {};
+    try {
+      return await getCurrentWindow().onResized(handler);
+    } catch {
+      return () => {};
+    }
+  },
 };

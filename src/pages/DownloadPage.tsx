@@ -72,7 +72,7 @@ import resourcepackIcon from '../assets/icons/download/resourcepack.svg';
 import shaderIcon from '../assets/icons/download/shader.svg';
 import vanillaIcon from '../assets/icons/download/vanilla.svg';
 import { useLauncher } from '../state/launcher';
-import { useNavigation } from '../shell/navigation';
+import { useNavigation, type DownloadDetailTarget } from '../shell/navigation';
 import { useToast } from '../shell/toast';
 import { getPreferReleaseDownload, pickPreferredVersion } from '../shell/downloadPrefs';
 import { useI18n } from '../i18n';
@@ -170,7 +170,15 @@ function downloadWeight(value: string): number {
 }
 
 /** 下载页：原版安装与内容搜索。 */
-export default function DownloadPage({ onImportPack }: { onImportPack: () => void }) {
+export default function DownloadPage({
+    onImportPack,
+    initialDetail,
+    onInitialDetailConsumed,
+}: {
+    onImportPack: () => void;
+    initialDetail?: DownloadDetailTarget | null;
+    onInitialDetailConsumed?: () => void;
+}) {
     const { overview, instances: instanceCatalog, bookmarks, tasks, refreshState, refreshTasks } = useLauncher();
     const { notify } = useToast();
     const demo = isDemoMode();
@@ -251,6 +259,9 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
     const [pickLoader, setPickLoader] = useState<Record<string, string>>({});
     const [openPick, setOpenPick] = useState<string | null>(null);
     const [pickLoading, setPickLoading] = useState(false);
+    const [loadingLoaders, setLoadingLoaders] = useState<Record<string, boolean>>({});
+    const [failedLoaders, setFailedLoaders] = useState<Record<string, boolean>>({});
+    const vanillaPickSeq = useRef(0);
     /** 右栏切换：先向左/右滑出旧页，再从另一侧滑入新页 */
     const [slideOut, setSlideOut] = useState<null | 'left' | 'right'>(null);
     const [enterAnim, setEnterAnim] = useState<null | 'forward' | 'back'>(null);
@@ -899,14 +910,14 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
         setPrompt('download');
     };
 
-    /** 模组列表卡片点击「添加到实例」：已选实例时直接下载安装，未选实例时弹出兼容实例选择窗。 */
-    const handleAddModToInstance = async (item: ContentItem) => {
+    /** 模组 / 资源包 / 光影包列表卡片点击「添加到实例」：已选实例时直接下载安装，未选实例时弹出兼容实例选择窗。 */
+    const handleAddContentToInstance = async (item: ContentItem, itemCategory: string) => {
         if (!contentInstance) {
             setAddInstanceItem(item);
             return;
         }
-        const loader = instanceLoaderKey(contentInstance);
-        if (loader === 'vanilla') {
+        const filter = contentFilter(itemCategory, contentInstance);
+        if (itemCategory === 'mod' && filter.loader === 'vanilla') {
             notify(`实例「${contentInstance.displayName}」未安装模组加载器，无法添加模组。`);
             return;
         }
@@ -914,7 +925,8 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
 
         setCardAddStates((prev) => ({ ...prev, [item.id]: 'loading' }));
         try {
-            const game = contentInstance.minecraft;
+            const game = filter.game;
+            const loader = filter.loader;
             const cacheKey = makeVersionsCacheKey(item.id, game, loader);
             let versionResult = getCachedVersions(cacheKey);
             if (!versionResult) {
@@ -996,24 +1008,37 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
         [],
     );
 
-    /** 进入某个版本的安装页：拉取各加载器版本；默认不选加载器，直接装原版 */
+    /** 进入某个版本的安装页：逐个加载器独立并发拉取并流式展示，单个超时/失败不影响其它加载器 */
     const prepareVanillaDetail = async (item: VanillaVersionInfo) => {
+        const seq = ++vanillaPickSeq.current;
         setInstanceName('');
         setPickLoader({});
         setPickVersions({});
         setOpenPick(null);
         setPickLoading(true);
-        try {
-            const entries = await Promise.all(
-                SUPPORTED_LOADERS.map(
-                    async (loader) => [loader, (await listLoaders(item.id, loader)).versions] as const,
-                ),
-            );
-            const catalog = Object.fromEntries(entries) as Record<string, string[]>;
-            setPickVersions(catalog);
-        } finally {
-            setPickLoading(false);
-        }
+        const initialLoading: Record<string, boolean> = {};
+        for (const loader of SUPPORTED_LOADERS) initialLoading[loader] = true;
+        setLoadingLoaders(initialLoading);
+        setFailedLoaders({});
+
+        let remaining = SUPPORTED_LOADERS.length;
+        SUPPORTED_LOADERS.forEach((loader) => {
+            void listLoaders(item.id, loader)
+                .then((res) => {
+                    if (seq !== vanillaPickSeq.current) return;
+                    setPickVersions((prev) => ({ ...prev, [loader]: res.versions }));
+                })
+                .catch(() => {
+                    if (seq !== vanillaPickSeq.current) return;
+                    setFailedLoaders((prev) => ({ ...prev, [loader]: true }));
+                })
+                .finally(() => {
+                    if (seq !== vanillaPickSeq.current) return;
+                    setLoadingLoaders((prev) => ({ ...prev, [loader]: false }));
+                    remaining -= 1;
+                    if (remaining <= 0) setPickLoading(false);
+                });
+        });
     };
 
     /** 重新拉取 Mojang 版本清单与 MC Wiki 主题缓存 */
@@ -1051,7 +1076,7 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
         [vanillaPick, pickLoader],
     );
 
-    /** 安装页的加载器抽屉：常驻的必显示（无版本时显示「无」），非常驻的有版本才显示 */
+    /** 安装页的加载器抽屉：受支持的加载器固定占位（加载中显示「加载中…」），非常驻的有版本才显示 */
     const loaderRows = useMemo(() => {
         if (!vanillaPick) return [];
         return LOADER_DEFS.filter((def) => {
@@ -1060,8 +1085,27 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
                 return versionAtLeast(vanillaPick.id, def.since);
             }
             return (pickVersions[def.key]?.length ?? 0) > 0;
-        }).map((def) => ({ ...def, versions: pickVersions[def.key] ?? [] }));
-    }, [vanillaPick, pickVersions]);
+        }).map((def) => ({
+            ...def,
+            versions: pickVersions[def.key] ?? [],
+            loading: Boolean(loadingLoaders[def.key]),
+            failed: Boolean(failedLoaders[def.key]),
+        }));
+    }, [vanillaPick, pickVersions, loadingLoaders, failedLoaders]);
+
+    /** 从「发现 → 我的收藏」跳转过来时，自动切到对应分区并直接打开该项目详情。 */
+    useEffect(() => {
+        if (!initialDetail) return;
+        const targetSection = CONTENT_SECTIONS.includes(initialDetail.category as SectionKey)
+            ? (initialDetail.category as SectionKey)
+            : 'mod';
+        setSection(targetSection);
+        setSelected(initialDetail.item);
+        void loadDetail(initialDetail.item);
+        void loadVersions(initialDetail.item, false);
+        onInitialDetailConsumed?.();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [initialDetail]);
 
     const submitVanillaInstance = async () => {
         if (!vanillaPick) return;
@@ -1156,6 +1200,8 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
                                         {selected ? (
                                             <ContentDetail
                                                 item={selected}
+                                                category={viewCategory}
+                                                instances={instanceCatalog?.items ?? []}
                                                 categoryLabel={t(CATEGORY_LABELS[viewCategory] ?? 'download.list')}
                                                 scopedInstance={viewCategory === 'modpack' ? undefined : contentInstance}
                                                 detail={detail}
@@ -1184,6 +1230,7 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
                                                 onQuickDownload={(token, vid, mode) =>
                                                     void queueQuickDownload(token, vid, mode)
                                                 }
+                                                onInstallToInstance={handleDialogInstallToInstance}
                                                 onBack={closeContentDetail}
                                             />
                                         ) : (
@@ -1203,7 +1250,7 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
                                                                 setPageIndex(0);
                                                             }}
                                                         >
-                                                            <option value="relevance">Relevance</option>
+                                                            <option value="relevance">相关性</option>
                                                             <option value="downloads">下载量</option>
                                                             <option value="name">名称</option>
                                                         </AppSelect>
@@ -1330,13 +1377,17 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
                                                                 ) ?? false
                                                             }
                                                             onAddToInstance={
-                                                                viewCategory === 'mod'
-                                                                    ? () => void handleAddModToInstance(item)
+                                                                viewCategory === 'mod' ||
+                                                                viewCategory === 'resourcepack' ||
+                                                                viewCategory === 'shader'
+                                                                    ? () => void handleAddContentToInstance(item, viewCategory)
                                                                     : undefined
                                                             }
                                                             addState={cardAddStates[item.id] ?? 'idle'}
                                                             addTooltip={
-                                                                viewCategory === 'mod'
+                                                                viewCategory === 'mod' ||
+                                                                viewCategory === 'resourcepack' ||
+                                                                viewCategory === 'shader'
                                                                     ? contentInstance
                                                                         ? `直接下载并安装到「${contentInstance.displayName}」`
                                                                         : '选择兼容实例并下载安装'
@@ -1438,6 +1489,7 @@ export default function DownloadPage({ onImportPack }: { onImportPack: () => voi
             <AddToInstanceDialog
                 open={addInstanceItem !== null}
                 item={addInstanceItem}
+                category={category}
                 instances={instanceCatalog?.items ?? []}
                 onClose={() => setAddInstanceItem(null)}
                 onInstallToInstance={handleDialogInstallToInstance}

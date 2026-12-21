@@ -1,488 +1,390 @@
+/* 启动页：水平垂直居中的三件套（左头像悬停下拉、中实例点击下拉、右启动按钮）。 */
+
 .home {
-    position: relative;
-    height: 100%;
-    min-height: 0;
-    padding: 20px 3px 20px 20px;
-}
-
-/* ---------- 右下角启动区 ---------- */
-
-.home-launch {
-  position: absolute;
-  right: 3px;
-  bottom: 20px;
-  margin-right: 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  max-width: 500px;
-  z-index: 1; /* 压在水波之上 */
-}
-
-/* 居中：整栏贴页面中线，toast 与按钮行横向居中；控件顺序由 HomePage 重排 */
-.home-launch.is-centered {
-  right: auto;
-  left: 50%;
-  margin-right: 0;
-  align-items: center;
-  transform: translateX(-50%);
-}
-
-/* ---------- 启动时的水波与相邻卡片抖动 ---------- */
-
-.ripple-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-/* 圆心的空洞半径，随扩散一起变大：水波从圆心向外退去 */
-@property --ripple-hole {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 0%;
-}
-
-.ripple {
-  /* 水波扩散倍数：默认值用于静态校验，实际每个水波由 HomePage.tsx 按点击距离写入 */
-  --ripple-scale: 40;
-  position: absolute;
-  width: 20px;
-  height: 20px;
-  margin: -10px 0 0 -10px;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgb(34 140 255 / 0%) var(--ripple-hole),
-    rgb(34 140 255 / 30%) calc(var(--ripple-hole) + 18%),
-    rgb(34 140 255 / 0%) calc(var(--ripple-hole) + 38%)
-  );
-  opacity: 0;
-  transform: scale(0);
-  animation: ripple-spread 900ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
-}
-
-@keyframes ripple-spread {
-  0% {
-    opacity: 0.85;
-    transform: scale(0.2);
-    --ripple-hole: 0%;
-  }
-  55% {
-    opacity: 0.45;
-  }
-  100% {
-    opacity: 0;
-    transform: scale(var(--ripple-scale));
-    --ripple-hole: 30%;
-  }
-}
-
-/* 角色卡与实例卡跟随水波轻轻一顿 */
-.launch-row.is-bumping .player-card,
-.launch-row.is-bumping .btn.instance-card {
-  animation: card-bump 420ms cubic-bezier(0.3, 0.7, 0.4, 1);
-}
-
-@keyframes card-bump {
-  0% {
-    transform: none;
-  }
-  22% {
-    transform: translateY(-2px) scale(0.994);
-  }
-  54% {
-    transform: translateY(1px) scale(1.004);
-  }
-  78% {
-    transform: translateY(-0.5px);
-  }
-  100% {
-    transform: none;
-  }
-}
-
-/* 角色、实例、启动三个按钮同高并排，底边对齐 */
-.launch-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-}
-
-/* ---------- 角色卡（参照 SJMCL 主页的角色选择） ---------- */
-
-.player-card {
   position: relative;
   display: flex;
   align-items: center;
-  width: 200px;
-  height: 72px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-launch);
-  box-shadow: var(--shadow-card);
-  background-color: var(--app-glass);
-  background-image: var(--app-glass-grain);
-  background-size: 160px 160px;
-  backdrop-filter: var(--app-glass-blur);
+  justify-content: center;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  padding: 24px;
 }
 
-.player-card-main {
+.home-center-dock {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  max-width: 100%;
+}
+
+.home-toast-slot {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(460px, calc(100vw - 120px));
+  z-index: 15;
+}
+
+/* 三件套水平排布容器 */
+.home-launch-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ---------- 左侧：账户头像 + 悬停下拉 ---------- */
+
+.home-account-wrap {
+  position: relative;
+  flex: none;
+}
+
+.home-avatar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--app-line-2);
+  border-radius: 18px;
+  background: var(--app-card);
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    transform 100ms ease;
+}
+
+.home-avatar-btn:hover,
+.home-avatar-btn.is-open {
+  border-color: var(--app-accent);
+  background: var(--app-accent-wash);
+}
+
+.home-avatar-btn:active {
+  transform: scale(0.97);
+}
+
+.home-avatar-img {
+  display: block;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.home-account-avatar {
+  display: block;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  object-fit: cover;
+}
+
+/* ---------- 中间：实例选择 + 点击下拉 ---------- */
+
+.home-instance-wrap {
+  position: relative;
+  flex: none;
+}
+
+.home-instance-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 260px;
+  max-width: calc(100vw - 280px);
+  height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--app-line-2);
+  border-radius: 18px;
+  background: var(--app-card);
+  color: var(--app-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    transform 100ms ease;
+}
+
+.home-instance-btn:hover,
+.home-instance-btn.is-open {
+  border-color: var(--app-accent);
+  background: var(--app-accent-wash);
+}
+
+.home-instance-btn:active {
+  transform: scale(0.99);
+}
+
+.home-instance-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--app-accent-deep);
+}
+
+.home-instance-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.home-instance-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-instance-sub {
+  overflow: hidden;
+  color: var(--app-ink-3);
+  font-size: 11px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-instance-caret {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--app-ink-3);
+  transition: transform 160ms ease;
+}
+
+.home-instance-caret.is-open {
+  transform: rotate(180deg);
+}
+
+/* ---------- 右侧：启动按钮 ---------- */
+
+.home-play-btn {
+  flex: none;
+  height: 48px;
+  padding: 0 22px;
+  border-radius: 18px;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 8px;
+}
+
+.home-play-btn.is-launching {
+  background: var(--app-ink-2);
+}
+
+.home-play-btn.is-launching:hover {
+  background: var(--app-ink);
+}
+
+.home-play-btn.is-running {
+  background: var(--app-red);
+}
+
+.home-play-btn.is-running:hover {
+  background: #a33830;
+}
+
+.home-play-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* ---------- 统一下拉浮层（纯白 + 1px 细边 + 极轻定位投影） ---------- */
+
+.home-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  z-index: 25;
+  border: 1px solid var(--app-line);
+  border-radius: 18px;
+  background: var(--app-card);
+  box-shadow: var(--shadow-nav);
+  animation: home-drop-in 150ms cubic-bezier(0.22, 0.88, 0.3, 1) both;
+}
+
+.home-dropdown.is-closing {
+  pointer-events: none;
+  animation: home-drop-out 130ms ease-in both;
+}
+
+@keyframes home-drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+@keyframes home-drop-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.home-account-pop {
+  left: 0;
+  width: 224px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.home-account-info {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.player-card-avatar {
-  flex: none;
-  width: 38px;
-  height: 38px;
-  object-fit: contain;
-  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 16%));
-}
-
-.player-card-text {
+.home-account-meta {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
-.player-card-name {
+.home-account-name {
+  overflow: hidden;
+  color: var(--app-ink);
   font-size: 13px;
-  font-weight: 700;
-  color: var(--app-ink);
-  overflow: hidden;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.player-card-type {
-  font-size: 10px;
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.home-account-kind {
+  color: var(--app-ink-3);
+  font-size: 11px;
 }
 
-/* 卡片右上角的白色小方钮：角色卡与实例卡共用 */
-.btn.card-action {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  z-index: 2;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: #fff;
-  color: var(--app-ink-2);
+.home-account-switch {
+  width: 100%;
+  height: 32px;
+  font-size: 12px;
 }
 
-.btn.card-action:hover {
-  background: rgb(0 0 0 / 10%);
-  color: var(--app-ink);
-}
-
-.btn.card-action img {
-  width: 13px;
-  height: 13px;
-}
-
-/* 角色选择浮层：从角色卡上方展开，角色多时内部滚动 */
-.player-picker {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 10px);
-  z-index: 5;
+.home-instance-pop {
+  left: 0;
+  width: 100%;
+  min-width: 260px;
+  max-height: min(240px, calc(50vh - 76px));
+  padding: 6px;
   display: flex;
   flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.home-instance-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   gap: 2px;
-  width: 240px;
-  max-height: 216px;
   overflow-y: auto;
-  padding: 6px;
-  border: 0;
-  border-radius: 10px;
-  box-shadow: var(--shadow-dialog);
-  background-color: var(--app-glass-strong);
-  background-image: var(--app-glass-grain);
-  background-size: 160px 160px;
-  backdrop-filter: blur(32px) saturate(135%);
-  transform-origin: bottom right;
-  animation: player-picker-in 160ms cubic-bezier(0.22, 0.88, 0.3, 1) both;
 }
 
-.player-picker.is-closing {
-  animation: player-picker-out 140ms ease-in both;
-  pointer-events: none;
+.home-instance-empty {
+  padding: 12px 10px;
+  color: var(--app-ink-3);
+  font-size: 12px;
+  text-align: center;
 }
 
-@keyframes player-picker-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.97);
-  }
-}
-
-@keyframes player-picker-out {
-  to {
-    opacity: 0;
-    transform: translateY(4px) scale(0.98);
-  }
-}
-
-.player-picker-item {
+.home-instance-option {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 6px 8px;
+  padding: 6px 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
+  color: var(--app-ink);
+  font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background-color 110ms ease;
 }
 
-.player-picker-item:hover {
+.home-instance-option:hover {
+  background: rgb(15 23 42 / 5%);
+}
+
+.home-instance-option.is-selected {
   background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
 }
 
-.player-picker-item.selected {
-  background: var(--app-accent-tint);
-}
-
-.player-picker-radio {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid var(--app-line-2);
-  border-radius: 50%;
-}
-
-.player-picker-item.selected .player-picker-radio {
-  border-color: var(--app-accent);
-  background: var(--app-accent);
-  box-shadow: inset 0 0 0 2.5px var(--app-glass-strong);
-}
-
-.player-picker-avatar {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  object-fit: contain;
-  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 14%));
-}
-
-.player-picker-text {
+.home-instance-opt-text {
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
-.player-picker-name {
+.home-instance-opt-name {
+  overflow: hidden;
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--app-ink);
-}
-
-.player-picker-empty {
-  margin: 0;
-  padding: 8px;
-}
-
-/* 实例卡：与角色卡同尺寸，点整块切换实例 */
-.instance-block {
-  position: relative;
-  width: 200px;
-  height: 72px;
-}
-
-.btn.instance-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: 100%;
-  height: 100%;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-launch);
-  box-shadow: var(--shadow-card);
-  background-color: var(--app-glass);
-  background-image: var(--app-glass-grain);
-  background-size: 160px 160px;
-  backdrop-filter: var(--app-glass-blur);
-  transition: background-color 120ms linear;
-}
-
-.btn.instance-card:hover {
-  background-color: rgb(255 255 255 / 72%);
-  background-image: var(--app-glass-grain);
-  color: inherit;
-}
-
-.instance-card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--app-ink);
-}
-
-.instance-card-title.is-running {
-  color: #16804d;
-}
-
-.instance-card-title.is-launching {
-  color: var(--app-accent-dark);
-}
-
-.instance-card-title.is-stopping {
-  color: var(--app-ink-2);
-}
-
-.instance-card-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  flex: none;
-  animation: instance-dot-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes instance-dot-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(0.82);
-  }
-}
-
-.instance-card-sub {
-  max-width: 100%;
-  font-size: 10.5px;
-  color: var(--app-ink-3);
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 启动：圆角正方形、纯色亮蓝、仅图标（静止态淡泛光，悬停加强） */
-.btn.launch-square {
+.home-instance-opt-sub {
+  overflow: hidden;
+  color: var(--app-ink-3);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-instance-check {
   flex: none;
-  width: 72px;
-  height: 72px;
-  padding: 0;
-  border: 0;
-  border-radius: 20px;
-  color: #fff;
-  background: #228cff;
-  /* 静止态也保留一圈很淡的泛光，悬停时再明显加强 */
-  box-shadow: 0 0 15px rgb(34 140 255 / 32%);
-  transition: background-color 140ms linear, box-shadow 160ms ease-out, transform 160ms ease-out;
+  width: 14px;
+  height: 14px;
+  color: var(--app-accent-deep);
 }
 
-.btn.launch-square:not(:disabled):hover {
-  color: #fff;
-  background: #3d9bff;
-  box-shadow: 0 0 28px rgb(34 140 255 / 55%), 0 0 56px rgb(34 140 255 / 28%);
-  transform: scale(1.06);
+.home-instance-foot {
+  padding-top: 4px;
+  border-top: 1px solid var(--app-line);
 }
 
-.btn.launch-square:disabled {
-  /* 没有实例可启动时也要看起来是「实心按钮」：
-     默认 .btn:disabled 的 65% 透明 + .btn:hover 的白底会让它像玻璃，
-     所以这里显式盖回不透明底色，并让 hover 不改变外观。 */
-  background: #7fb2e0;
-  color: #f4f9ff;
-  opacity: 1;
-  box-shadow: none;
-  cursor: default;
-}
-
-.btn.launch-square:disabled:hover {
-  background: #7fb2e0;
-  transform: none;
-}
-
-.btn.launch-square img {
-  width: 30px;
+.home-instance-manage {
+  width: 100%;
   height: 30px;
+  font-size: 12px;
 }
 
-/* 启动中：图标换成 X，点击取消 */
-.btn.launch-square .launch-cancel-icon {
-  width: 30px;
-  height: 30px;
+.home-plugin-widgets {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  max-width: 680px;
 }
 
-/* 运行中：绿底示运行、悬停转红提示点击关闭，图标为圆角方块 */
-.btn.launch-square.is-running {
-  background: #1f9d63;
-  box-shadow: 0 0 15px rgb(31 157 99 / 32%);
-}
-
-.btn.launch-square.is-running:not(:disabled):hover {
-  background: #d94b43;
-  box-shadow: 0 0 28px rgb(217 75 67 / 48%), 0 0 52px rgb(217 75 67 / 24%);
-}
-
-.btn.launch-square .launch-stop-icon {
-  width: 24px;
-  height: 24px;
-}
-
-/* ---------- Markdown 公告 ---------- */
-
-.markdown {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 12px;
-    line-height: 1.7;
-    color: var(--app-ink);
-}
-
-.markdown h2 {
-    font-size: 18px;
-    font-weight: 700;
-}
-
-.markdown h3 {
-    font-size: 15px;
-    font-weight: 700;
-}
-
-.markdown h4 {
-    font-size: 13px;
-    font-weight: 700;
-}
-
-.markdown li {
-    margin-left: 18px;
-}
-
-.markdown blockquote {
-    margin: 0;
-    padding: 4px 10px;
-    border-left: 3px solid var(--app-accent-soft);
-    color: var(--app-ink-2);
-}
-
-.md-gap {
-    height: 4px;
+.home-plugin-widget-card {
+  min-width: 220px;
 }

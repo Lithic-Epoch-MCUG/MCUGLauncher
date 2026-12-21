@@ -28,8 +28,35 @@ const TASK_STATUS: Record<string, string> = {
   queued: "排队中",
   running: "进行中",
   paused: "已暂停",
+  cancelling: "正在取消",
   succeeded: "已完成",
   failed: "失败",
+  cancelled: "已取消",
+};
+
+const TASK_PHASE: Record<string, string> = {
+  waiting: "等待开始",
+  queued: "排队中",
+  running: "进行中",
+  paused: "已暂停",
+  manifest: "正在获取版本清单",
+  metadata: "正在读取版本信息",
+  assetIndex: "正在获取资源索引",
+  downloading: "正在下载文件",
+  installerDownload: "正在下载安装器",
+  preparingBase: "正在准备基础版本",
+  runningInstaller: "正在运行加载器安装程序",
+  publishingLibraries: "正在写入依赖库",
+  loaderProfile: "正在获取加载器配置",
+  readingPack: "正在解析整合包",
+  downloadingPack: "正在下载整合包文件",
+  extractingPack: "正在解压整合包",
+  verifying: "正在校验文件",
+  committing: "正在写入并收尾",
+  restoring: "正在读取下载记录",
+  recoveryFailed: "恢复失败，可重试",
+  succeeded: "已完成",
+  failed: "已失败",
   cancelled: "已取消",
 };
 
@@ -37,11 +64,34 @@ function statusText(value: string): string {
   return TASK_STATUS[value] ?? value;
 }
 
+function phaseText(phase: string): string {
+  return TASK_PHASE[phase] ?? phase;
+}
+
+function formatTaskError(message: string): string {
+  const reqwestMatch = message.match(/error sending request for url \(([^)]+)\)/i);
+  if (reqwestMatch) {
+    try {
+      const host = new URL(reqwestMatch[1]).host;
+      return `无法连接到 ${host}，请检查网络或代理设置后重试。`;
+    } catch {
+      return `网络请求失败，请检查网络或代理设置后重试。（${reqwestMatch[1]}）`;
+    }
+  }
+  if (/timed out|timeout/i.test(message)) {
+    return `网络请求超时，请检查网络或代理设置后重试。`;
+  }
+  return message;
+}
+
 function taskPercent(task: TaskInfo): number | null {
   const progress = task.progress;
   const total = progress?.total;
   if (!progress || total == null || total <= 0) return null;
-  return Math.min(100, Math.max(0, Math.round((progress.completed / total) * 100)));
+  const raw = Math.min(100, Math.max(0, Math.round((progress.completed / total) * 100)));
+  // 任务仍在进行中时避免出现“下载刚完但安装/校验尚未结束却显示 100%”的虚假完成感
+  if (task.status !== "succeeded" && raw >= 100) return 99;
+  return raw;
 }
 
 /**
@@ -256,6 +306,8 @@ export default function TopStatus() {
             <div className="top-status-list">
               {activeTasks.map((task) => {
                 const percent = taskPercent(task);
+                const isActive = task.status === "running" || task.status === "queued" || task.phase === "restoring";
+                const showIndeterminate = isActive && percent === null;
                 const actions = TASK_ACTIONS.filter((action) =>
                   task.allowedActions.includes(action.key)
                 );
@@ -266,15 +318,23 @@ export default function TopStatus() {
                       <span className="top-status-pill">{task.phase === "restoring" ? "正在恢复" : statusText(task.status)}</span>
                     </div>
                     <span className="top-status-meta">
-                      {task.phase === "recoveryFailed" ? "恢复失败，可重试" : task.phase === "restoring" ? "正在读取下载记录" : task.phase}
-                      {percent === null ? "" : ` · ${percent}%`}
+                      {phaseText(task.phase)}
+                      {percent === null
+                        ? ""
+                        : task.status === "running" && task.progress && task.progress.total != null && task.progress.completed >= task.progress.total
+                          ? " · 正在校验收尾…"
+                          : ` · ${percent}%`}
                     </span>
-                    {percent === null ? null : (
+                    {percent !== null ? (
                       <div className="top-status-track" aria-hidden="true">
                         <span className="top-status-fill" style={{ width: `${percent}%` }} />
                       </div>
-                    )}
-                    {task.error ? <p className="top-status-error">{task.error.message}</p> : null}
+                    ) : showIndeterminate ? (
+                      <div className="top-status-track" aria-hidden="true">
+                        <span className="top-status-fill is-indeterminate" />
+                      </div>
+                    ) : null}
+                    {task.error ? <p className="top-status-error">{formatTaskError(task.error.message)}</p> : null}
                     {actions.length > 0 ? (
                       <div className="top-status-actions">
                         {actions.map((action) => (

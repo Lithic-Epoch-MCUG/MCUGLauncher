@@ -17,6 +17,7 @@ import { getCachedVersions, makeVersionsCacheKey, setCachedVersions } from './se
 interface AddToInstanceDialogProps {
     open: boolean;
     item: ContentItem | null;
+    category?: string;
     instances: InstanceInfo[];
     onClose: () => void;
     onInstallToInstance: (
@@ -46,6 +47,7 @@ function channelLabel(channel: 'release' | 'beta' | 'alpha'): string {
 export default function AddToInstanceDialog({
     open,
     item,
+    category = 'mod',
     instances,
     onClose,
     onInstallToInstance,
@@ -122,13 +124,14 @@ export default function AddToInstanceDialog({
         return () => window.removeEventListener('keydown', onKey);
     }, [open, onClose]);
 
-    // 过滤出兼容当前模组的实例，并计算每个实例对应的默认版本
+    // 过滤出兼容当前资源的实例，并计算每个实例对应的默认版本
     const compatibleEntries = useMemo<CompatibleInstanceEntry[]>(() => {
         const allItems = versions?.items ?? [];
         if (allItems.length === 0) return [];
         const list: CompatibleInstanceEntry[] = [];
         for (const inst of instances) {
-            const matched = filterVersionsForInstance(allItems, inst);
+            if (!inst.name || inst.isPlaceholder) continue;
+            const matched = filterVersionsForInstance(allItems, inst, category);
             if (matched.length === 0) continue;
             const picked = pickPreferredVersion(matched, preferRelease);
             if (!picked) continue;
@@ -139,7 +142,7 @@ export default function AddToInstanceDialog({
             });
         }
         return list;
-    }, [instances, versions, preferRelease]);
+    }, [instances, versions, preferRelease, category]);
 
     // 按搜索词过滤兼容实例
     const visibleEntries = useMemo(() => {
@@ -263,7 +266,7 @@ export default function AddToInstanceDialog({
                         ) : instances.length === 0 ? (
                             <p className="dl-ai-empty">当前游戏目录还没有可用的实例。</p>
                         ) : compatibleEntries.length === 0 ? (
-                            <p className="dl-ai-empty">没有兼容此模组的实例。</p>
+                            <p className="dl-ai-empty">没有兼容此资源的实例。</p>
                         ) : visibleEntries.length === 0 ? (
                             <p className="dl-ai-empty">没有匹配「{query}」的兼容实例。</p>
                         ) : (

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pickFolder } from "../api/commands/pathPicker";
-import { saveSettings } from "../api/commands/settings";
+import { removeGameRoot, saveSettings } from "../api/commands/settings";
 import { selectInstance as selectInstanceCommand } from "../api/commands/state";
 import FadeScrollbar from "../components/FadeScrollbar";
 import SvgIcon from "../components/SvgIcon";
@@ -9,6 +9,7 @@ import closeIcon from "../assets/icons/ui/close.svg";
 import cubeIcon from "../assets/icons/ui/cube.svg";
 import editIcon from "../assets/icons/ui/edit.svg";
 import gearIcon from "../assets/icons/ui/gear.svg";
+import trashIcon from "../assets/icons/ui/trash.svg";
 import { useFadeSwap } from "../shell/fade";
 import {
   defaultRootName,
@@ -63,10 +64,13 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
   const [rootAliases, setRootAliases] = useState<Record<string, string>>(() => loadGameRootAliases());
   const [renamingRoot, setRenamingRoot] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
+  const [confirmRemoveRoot, setConfirmRemoveRoot] = useState(false);
+  const [removingRoot, setRemovingRoot] = useState(false);
   const skipBlurCommitRef = useRef(false);
 
   useEffect(() => {
     setRenamingRoot(false);
+    setConfirmRemoveRoot(false);
   }, [activeRootKey]);
 
   const startRenameRoot = () => {
@@ -207,6 +211,28 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
       if (path) await openGameRoot(path, "all");
     } catch (error) {
       notify(error instanceof Error ? error.message : "无法打开目录选择器。");
+    }
+  };
+
+  /** 从已登记列表移除当前游戏目录（不删除磁盘文件） */
+  const handleRemoveActiveRoot = async () => {
+    if (!activeRoot || removingRoot || gameRoots.length <= 1) return;
+    if (!confirmRemoveRoot) {
+      setConfirmRemoveRoot(true);
+      return;
+    }
+    setRemovingRoot(true);
+    try {
+      const result = await removeGameRoot(activeRoot, resourceVersions.settings?.revision ?? 0);
+      setPinned((current) => current.filter((tab) => normalizeRootKey(tab.root) !== activeRootKey));
+      await refreshSettingsResources(result.changed);
+      setActive("all");
+      setConfirmRemoveRoot(false);
+      notify("已从列表移除该游戏目录（不会删除磁盘上的文件）。");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRemovingRoot(false);
     }
   };
 
@@ -474,16 +500,52 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                     )}
                   </div>
                   {activeRoot && !renamingRoot ? (
-                    <button
-                      type="button"
-                      className="im-rename-btn"
-                      aria-label="重命名目录"
-                      data-tip="重命名"
-                      data-tip-side="left"
-                      onClick={startRenameRoot}
-                    >
-                      <SvgIcon src={editIcon} />
-                    </button>
+                    <div className="im-directory-actions">
+                      <button
+                        type="button"
+                        className="im-rename-btn"
+                        aria-label="重命名目录"
+                        data-tip="重命名"
+                        data-tip-side="left"
+                        onClick={startRenameRoot}
+                      >
+                        <SvgIcon src={editIcon} />
+                      </button>
+                      {gameRoots.length > 1 ? (
+                        confirmRemoveRoot ? (
+                          <div className="im-remove-confirm">
+                            <button
+                              type="button"
+                              className="btn ghost im-remove-confirm-btn is-danger"
+                              disabled={removingRoot}
+                              onClick={() => void handleRemoveActiveRoot()}
+                            >
+                              {removingRoot ? "移除中…" : "确认移除"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn ghost im-remove-confirm-btn"
+                              disabled={removingRoot}
+                              onClick={() => setConfirmRemoveRoot(false)}
+                            >
+                              取消
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="im-rename-btn is-danger"
+                            aria-label="移除该游戏目录"
+                            data-tip="从列表移除目录（不删文件）"
+                            data-tip-side="left"
+                            disabled={removingRoot}
+                            onClick={() => void handleRemoveActiveRoot()}
+                          >
+                            <SvgIcon src={trashIcon} />
+                          </button>
+                        )
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
                 {activeRoot ? <p className="muted im-directory-path">{activeRoot}</p> : null}

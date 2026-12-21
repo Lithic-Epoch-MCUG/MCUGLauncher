@@ -89,7 +89,7 @@
   height: 34px;
   padding: 2px 10px;
   border: 1px solid var(--app-accent-soft);
-  border-radius: 10px;
+  border-radius: 14px;
   background: rgb(255 255 255 / 76%);
   box-shadow: 0 0 0 3px var(--app-accent-tint);
   font-family: inherit;
@@ -109,27 +109,67 @@
   width: 32px;
   height: 32px;
   padding: 0;
-  border: 1px solid rgb(0 0 0 / 8%);
-  border-radius: 10px;
-  background: var(--app-glass);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+  border: 1px solid var(--app-line-2);
+  border-radius: 12px;
+  background: var(--app-card);
   color: var(--app-ink-2);
   cursor: pointer;
   transition:
     background-color 120ms ease,
     border-color 120ms ease,
-    color 120ms ease;
+    color 120ms ease,
+    transform 100ms ease;
 }
 
 .im-rename-btn:hover {
-  background: var(--app-accent-tint);
-  border-color: var(--app-accent-soft);
+  background: var(--app-accent-wash);
+  border-color: var(--app-accent);
   color: var(--app-accent-deep);
+}
+
+.im-rename-btn:active {
+  background: var(--app-accent-tint);
+  transform: scale(0.96);
 }
 
 .im-rename-btn .svg-icon {
   width: 16px;
   height: 16px;
+}
+
+.im-directory-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.im-rename-btn.is-danger:hover {
+  background: rgb(198 47 47 / 10%);
+  border-color: rgb(198 47 47 / 45%);
+  color: var(--app-red);
+}
+
+.im-remove-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.im-remove-confirm-btn {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.im-remove-confirm-btn.is-danger {
+  border-color: rgb(198 47 47 / 40%);
+  color: var(--app-red);
+}
+
+.im-remove-confirm-btn.is-danger:hover {
+  background: rgb(198 47 47 / 10%);
+  border-color: var(--app-red);
 }
 
 .im-directory-path {
@@ -141,30 +181,23 @@
   align-items: center;
   gap: 4px;
   padding-right: 8px;
-  border-radius: 14px;
-  background-color: var(--app-glass);
-  background-image: var(--app-glass-grain);
-  background-size: 160px 160px;
-  backdrop-filter: var(--app-glass-blur);
-  box-shadow: var(--shadow-card);
+  border: 1px solid var(--app-line);
+  border-radius: 18px;
+  background-color: var(--app-card);
   color: var(--app-ink);
   transition:
-    transform 120ms ease,
-    box-shadow 120ms ease;
+    border-color 120ms ease,
+    background-color 120ms ease;
 }
 
 .im-all-item:hover {
-  transform: translateY(-1px);
-  box-shadow:
-    0 2px 4px 0 rgb(0 0 0 / 4%),
-    0 12px 28px 0 rgb(0 0 0 / 6%);
+  border-color: var(--app-accent-soft);
+  background-color: #ffffff;
 }
 
-/* 启动页当前的实例：淡蓝描边 + 图标跟主题色 */
+/* 启动页当前的实例：清晰主题边框 */
 .im-all-item.is-current {
-  box-shadow:
-    inset 0 0 0 1px var(--app-accent-soft),
-    var(--shadow-card);
+  border-color: var(--app-accent);
 }
 
 .im-all-item.is-switching {
@@ -180,7 +213,7 @@
   gap: 12px;
   padding: 12px 0 12px 14px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 18px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -247,7 +280,7 @@
 
 .im-all-name {
   overflow: hidden;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -256,7 +289,7 @@
 .im-all-sub {
   overflow: hidden;
   color: var(--app-ink-3);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -320,7 +353,7 @@
   overflow: hidden;
   padding: 7px 0 7px 9px;
   border: 0;
-  border-radius: 8px 0 0 8px;
+  border-radius: 13px 0 0 13px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -357,7 +390,7 @@
 
 .im-pinned-head {
   color: var(--app-ink-2);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -437,7 +470,7 @@
 .im-dir-item {
   justify-content: space-between;
   padding-left: 14px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .im-dir-item .section-label {
@@ -458,13 +491,14 @@
   width: 6px;
   height: 6px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--app-accent);
 }
 
 .im-dir-add {
   padding-left: 14px;
   color: var(--app-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .im-dir-add:hover {

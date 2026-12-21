@@ -9,12 +9,12 @@ export interface LoaderDef {
     since?: string;
 }
 
-/** 原版安装页的加载器抽屉顺序：Forge、NeoForge、Fabric 常驻，其余按有无版本决定 */
+/** 原版安装页的加载器抽屉顺序：Forge、NeoForge、Fabric、Quilt 均固定占位，避免加载完成后突然蹦出 */
 export const LOADER_DEFS: LoaderDef[] = [
     { key: 'forge', label: 'Forge', permanent: true },
     { key: 'neoforge', label: 'NeoForge', permanent: true, since: '1.20.1' },
     { key: 'fabric', label: 'Fabric', permanent: true },
-    { key: 'quilt', label: 'Quilt', permanent: false },
+    { key: 'quilt', label: 'Quilt', permanent: true, since: '1.14' },
     { key: 'optifine', label: 'OptiFine', permanent: false },
     { key: 'liteloader', label: 'LiteLoader', permanent: false },
 ];

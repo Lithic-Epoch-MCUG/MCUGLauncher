@@ -9,7 +9,7 @@
   height: var(--control-height);
   padding: 0 10px 0 12px;
   border: 1px solid var(--app-line-2);
-  border-radius: 10px;
+  border-radius: 14px;
   background: rgb(255 255 255 / 88%);
   color: var(--app-ink);
   font: inherit;
@@ -72,7 +72,7 @@
   max-height: 260px;
   padding: 5px;
   border: 1px solid rgb(20 30 42 / 9%);
-  border-radius: 12px;
+  border-radius: 18px;
   background: rgb(255 255 255 / 94%);
   backdrop-filter: blur(20px) saturate(140%);
   box-shadow: var(--shadow-dialog);
@@ -104,7 +104,7 @@
   width: 100%;
   padding: 7px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 12px;
   background: transparent;
   color: var(--app-ink-2);
   font: inherit;

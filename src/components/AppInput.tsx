@@ -1,4 +1,3 @@
-import { Input, Textarea, type InputProps, type TextareaProps } from "@chakra-ui/react";
 import {
   Children,
   Fragment,
@@ -13,9 +12,11 @@ import {
   useState,
   type ChangeEvent,
   type CSSProperties,
+  type InputHTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
   type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
 } from "react";
 import { createPortal } from "react-dom";
 import checkIcon from "../assets/icons/ui/check.svg";
@@ -25,22 +26,24 @@ import SvgIcon from "./SvgIcon";
 import "./AppSelect.css";
 
 /**
- * 统一输入框：Chakra 的 Input，复用项目 .input 的视觉（高度/圆角/边框/聚焦）。
- * 页面里原先的 <input className="input" /> 一律换成 <AppInput />。
+ * 统一输入框：复用项目 .input 的视觉（高度/圆角/边框/聚焦）。
  */
-export const AppInput = forwardRef<HTMLInputElement, InputProps>(function AppInput(props, ref) {
-  const { className, ...rest } = props;
-  return <Input {...rest} ref={ref} className={className ? `input ${className}` : "input"} />;
-});
+export const AppInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
+  function AppInput(props, ref) {
+    const { className, ...rest } = props;
+    return <input {...rest} ref={ref} className={className ? `input ${className}` : "input"} />;
+  },
+);
 
 /**
- * 统一多行文本：Chakra 的 Textarea，复用项目 textarea.input 的视觉。
- * 原先的 <textarea className="input"> 一律换成 <AppTextarea />。
+ * 统一多行文本：复用项目 textarea.input 的视觉。
  */
-export const AppTextarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function AppTextarea(props, ref) {
-  const { className, ...rest } = props;
-  return <Textarea {...rest} ref={ref} className={className ? `input ${className}` : "input"} />;
-});
+export const AppTextarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
+  function AppTextarea(props, ref) {
+    const { className, ...rest } = props;
+    return <textarea {...rest} ref={ref} className={className ? `input ${className}` : "input"} />;
+  },
+);
 
 interface SelectOptionItem {
   value: string;

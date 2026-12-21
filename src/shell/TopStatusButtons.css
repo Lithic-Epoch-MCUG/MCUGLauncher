@@ -1,13 +1,11 @@
 /*
- * 右上角的状态入口：与导航胶囊同一高度（顶部 10px、高 34px）。
+ * 顶栏右侧状态入口：内联嵌入全宽顶栏右侧，有运行中游戏或未结束下载任务时出现。
  * 只有一个入口时是圆形；两个入口合成一枚胶囊。按钮顺序由组件按出现先后决定，
  * 这里用 row-reverse 让先出现的落在最右边。
  */
 .top-status {
-  position: absolute;
-  top: 10px;
-  right: 14px;
-  z-index: 11; /* 高于导航（10），低于弹层（20）与 Toast（40） */
+  position: relative;
+  z-index: 11;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -42,6 +40,7 @@
   padding: 0;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: var(--app-ink-2);
   cursor: pointer;
@@ -119,7 +118,7 @@
   gap: 5px;
   padding: 10px;
   border: 1px solid var(--app-line);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--app-bg);
 }
 
@@ -169,6 +168,20 @@
   transition: width 300ms ease;
 }
 
+.top-status-fill.is-indeterminate {
+  width: 38%;
+  animation: top-status-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes top-status-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
 .top-status-error {
   margin: 0;
   color: var(--app-red);
@@ -185,7 +198,7 @@
 .top-status-action {
   padding: 4px 9px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 10px;
   background: rgb(18 31 43 / 6%);
   color: var(--app-ink-2);
   font-size: 10.5px;

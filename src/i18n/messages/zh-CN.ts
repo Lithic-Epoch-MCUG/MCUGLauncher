@@ -8,6 +8,7 @@ export const zhCN = {
     },
     nav: {
         home: '启动',
+        instances: '实例',
         discover: '发现',
         download: '下载',
         settings: '设置',

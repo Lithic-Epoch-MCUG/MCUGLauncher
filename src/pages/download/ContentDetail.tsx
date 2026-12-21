@@ -24,6 +24,10 @@ import QuickDownloadDialog from './QuickDownloadDialog';
 
 interface ContentDetailProps {
     item: ContentItem;
+    /** 当前内容分类 key（mod / modpack / resourcepack / shader / datapack） */
+    category?: string;
+    /** 全部可用实例，供未预选实例时在快捷下载弹窗中选择目标实例 */
+    instances?: InstanceInfo[];
     /** 返回按钮上的文字，取当前分区的名称 */
     categoryLabel: string;
     /** 当前选中的实例；为空表示「不选择实例」，按游戏版本与加载器分类展示 */
@@ -47,6 +51,11 @@ interface ContentDetailProps {
     onLoadVersions: () => void;
     onDownload: () => void;
     onQuickDownload: (token: string, versionId: string, mode: 'instance' | 'local') => void;
+    onInstallToInstance?: (
+        instance: InstanceInfo,
+        token: string,
+        version: ResourceVersionInfo,
+    ) => Promise<void> | void;
     onBack: () => void;
 }
 
@@ -311,6 +320,8 @@ function buildVersionGroups(items: ResourceVersionInfo[]): {
 /** 内容详情页（Modrinth 风格双栏布局，自适应启动器窗口宽度）。 */
 export default function ContentDetail({
     item,
+    category = 'mod',
+    instances = [],
     categoryLabel,
     scopedInstance,
     detail,
@@ -331,6 +342,7 @@ export default function ContentDetail({
     onLoadVersions,
     onDownload,
     onQuickDownload,
+    onInstallToInstance,
     onBack,
 }: ContentDetailProps) {
     const [activeTab, setActiveTab] = useState<DetailTab>('description');
@@ -1241,10 +1253,13 @@ export default function ContentDetail({
             <QuickDownloadDialog
                 open={quickDownloadOpen}
                 item={item}
+                category={category}
+                instances={instances}
                 scopedInstance={scopedInstance}
                 localOnly={localOnly}
                 currentVersions={versions}
                 onDownloadVersion={onQuickDownload}
+                onInstallToInstance={onInstallToInstance}
                 onOpenAllVersions={() => setActiveTab('versions')}
                 onClose={() => setQuickDownloadOpen(false)}
             />

@@ -92,10 +92,10 @@ fn build_main_window(
 
     let mut builder = WebviewWindowBuilder::new(app, label, url)
         .title("MCUG Launcher")
-        .inner_size(1000.0, 600.0)
-        .min_inner_size(1000.0, 600.0)
+        .inner_size(1086.0, 692.0)
+        .min_inner_size(1086.0, 692.0)
         .center()
-        .decorations(true)
+        .decorations(frontend.is_some())
         .resizable(true)
         .initialization_script(&init_script);
     // WebKitGTK 使用 Tauri 的文件事件。WebView2 通过网页拖放接收文本和文件对象。

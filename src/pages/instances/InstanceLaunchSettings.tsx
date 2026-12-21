@@ -88,8 +88,13 @@ export default function InstanceLaunchSettings({
     try {
       const picked = await pickFile({ title: "选择 javaw.exe" });
       if (!picked) return;
+      if (inherit) onInheritChange(false);
       onFormChange({ ...form, java: cleanJavaPath(picked) });
-      onStatusChange("已选择 Java 路径，保存后生效。");
+      onStatusChange(
+        inherit
+          ? "已自动切换为独立设置并选择 Java 路径，保存后生效。"
+          : "已选择 Java 路径，保存后生效。",
+      );
     } catch (error) {
       onStatusChange(error instanceof Error ? error.message : "无法打开 Java 文件选择器。");
     }
@@ -292,6 +297,13 @@ export default function InstanceLaunchSettings({
           </SettingsCard>
 
           <SettingsCard title="Java 路径">
+            {inherit ? (
+              <div className="setting-row-block" style={{ paddingBottom: 4 }}>
+                <span className="setting-subtitle">
+                  当前继承全局启动设置；点击「修改」或下方任意 Java 将自动切换为独立设置（记得点击保存）。
+                </span>
+              </div>
+            ) : null}
             <SettingRow
               title="Java 路径"
               control={
@@ -299,7 +311,6 @@ export default function InstanceLaunchSettings({
                   <button
                     type="button"
                     className="btn ghost"
-                    disabled={disabled}
                     onClick={() => void browseJava()}
                   >
                     修改
@@ -307,7 +318,7 @@ export default function InstanceLaunchSettings({
                   <button
                     type="button"
                     className="btn ghost"
-                    disabled={disabled || form.java.trim().length === 0}
+                    disabled={form.java.trim().length === 0}
                     onClick={() => void openJava()}
                   >
                     打开
@@ -316,8 +327,8 @@ export default function InstanceLaunchSettings({
                     <button
                       type="button"
                       className="btn ghost"
-                      disabled={disabled}
                       onClick={() => {
+                        if (inherit) onInheritChange(false);
                         onFormChange({ ...form, java: "" });
                         onStatusChange("已清空 Java 路径，保存后将自动选择。");
                       }}
@@ -338,7 +349,7 @@ export default function InstanceLaunchSettings({
                 <button
                   type="button"
                   className="btn ghost"
-                  disabled={disabled || javaScanning}
+                  disabled={javaScanning}
                   onClick={() => void scanJava(true)}
                 >
                   {javaScanning ? "正在扫描…" : "重新扫描 Java"}
@@ -361,11 +372,15 @@ export default function InstanceLaunchSettings({
                         <button
                           type="button"
                           key={item.path}
-                          disabled={disabled}
                           className={`section-item java-list-item${selected ? " selected" : ""}`}
                           onClick={() => {
+                            if (inherit) onInheritChange(false);
                             onFormChange({ ...form, java: displayPath });
-                            onStatusChange("已选择 Java 路径，保存后生效。");
+                            onStatusChange(
+                              inherit
+                                ? "已自动切换为独立设置并选择 Java 路径，保存后生效。"
+                                : "已选择 Java 路径，保存后生效。",
+                            );
                           }}
                         >
                           <div className="java-list-copy">

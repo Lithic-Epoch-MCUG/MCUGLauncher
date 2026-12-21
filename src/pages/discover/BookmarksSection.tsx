@@ -1,10 +1,12 @@
-import { useState } from "react";
-import { listContentVersions, queueContentVersion, toggleBookmark } from "../../api/commands/content";
+import { useEffect, useState } from "react";
+import { getContentDetail, listContentVersions, queueContentVersion, toggleBookmark, type ContentDetailInfo } from "../../api/commands/content";
 import PathPrompt from "../../components/PathPrompt";
 import { AppSelect } from "../../components/AppInput";
+import { useNavigation } from "../../shell/navigation";
 import { useToast } from "../../shell/toast";
 import { useLauncher } from "../../state/launcher";
-import type { FavoriteInfo, ResourceVersionsInfo } from "../../types/launcher";
+import { getCachedDetail, setCachedDetail } from "../download/searchCache";
+import type { ContentItem, FavoriteInfo, ResourceVersionsInfo } from "../../types/launcher";
 import "./BookmarksSection.css";
 
 function kindLabel(kind: string): string {
@@ -27,6 +29,7 @@ function kindLabel(kind: string): string {
 /** 发现页的收藏分区：收藏列表来自后端状态，安装与取消均通过命令提交。 */
 export default function BookmarksSection() {
   const { overview, instances: instanceCatalog, bookmarks, refreshState } = useLauncher();
+  const { openDownloadDetail } = useNavigation();
   const { notify } = useToast();
   const [selected, setSelected] = useState<FavoriteInfo | null>(null);
   const [versions, setVersions] = useState<ResourceVersionsInfo | null>(null);
@@ -34,6 +37,54 @@ export default function BookmarksSection() {
   const [mode, setMode] = useState("instance");
   const [hint, setHint] = useState("");
   const [folderPrompt, setFolderPrompt] = useState(false);
+  const [details, setDetails] = useState<Record<string, ContentDetailInfo>>({});
+
+  // 为收藏项异步补全项目图标与元信息（优先命中 searchCache，避免重复请求）
+  useEffect(() => {
+    if (!bookmarks || bookmarks.length === 0) return;
+    let alive = true;
+    const immediate: Record<string, ContentDetailInfo> = {};
+    const pending: FavoriteInfo[] = [];
+    for (const favorite of bookmarks) {
+      const cached = getCachedDetail(favorite.id);
+      if (cached) immediate[favorite.id] = cached;
+      else pending.push(favorite);
+    }
+    if (Object.keys(immediate).length > 0) {
+      setDetails((prev) => ({ ...prev, ...immediate }));
+    }
+    for (const favorite of pending) {
+      void getContentDetail(favorite.id)
+        .then((info) => {
+          setCachedDetail(favorite.id, info);
+          if (alive) setDetails((prev) => ({ ...prev, [favorite.id]: info }));
+        })
+        .catch(() => {
+          // 离线或非 Modrinth 项目时静默保留文字首字母占位
+        });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [bookmarks]);
+
+  const openDetail = (favorite: FavoriteInfo) => {
+    const info = details[favorite.id];
+    const kind = favorite.kind || "mod";
+    const item: ContentItem = {
+      id: favorite.id,
+      name: info?.title?.trim() || favorite.name,
+      description: info?.description?.trim() || favorite.description,
+      category: kind,
+      author: "",
+      downloads: info ? String(info.downloads) : "",
+      icon: info?.iconUrl ?? "",
+      tags: info ? [...info.categories, ...info.additionalCategories] : [],
+      loaders: info?.loaders ?? [],
+      gameVersions: info?.gameVersions ?? [],
+    };
+    openDownloadDetail({ item, category: kind });
+  };
 
   if (!bookmarks) {
     return <div className="empty">正在读取收藏…</div>;
@@ -106,25 +157,47 @@ export default function BookmarksSection() {
           {bookmarks.length === 0 ? (
             <p className="muted">没有收藏的资源。在下载页搜索并收藏后会出现在这里。</p>
           ) : (
-            bookmarks.map((favorite) => (
-              <article className="card favorite-card" key={favorite.id}>
-                <div className="stack" style={{ gap: 2 }}>
-                  <span className="favorite-name">{favorite.name}</span>
-                  <span className="muted">
-                    {kindLabel(favorite.kind)} · 项目 ID {favorite.id}
-                  </span>
-                  {favorite.description.length > 0 ? <span className="muted">{favorite.description}</span> : null}
-                </div>
-                <div className="favorite-actions">
-                  <button type="button" className="btn primary" onClick={() => void openInstall(favorite)}>
-                    选择版本安装
+            bookmarks.map((favorite) => {
+              const detail = details[favorite.id];
+              const iconUrl = detail?.iconUrl ?? "";
+              return (
+                <article className="card favorite-card" key={favorite.id}>
+                  <button
+                    type="button"
+                    className="favorite-main"
+                    onClick={() => openDetail(favorite)}
+                  >
+                    <div className="favorite-icon" aria-hidden="true">
+                      {iconUrl ? (
+                        <img src={iconUrl} alt="" loading="lazy" />
+                      ) : (
+                        <span>{favorite.name.slice(0, 1).toUpperCase()}</span>
+                      )}
+                    </div>
+                    <div className="stack favorite-copy" style={{ gap: 2 }}>
+                      <span className="favorite-name">{favorite.name}</span>
+                      <span className="muted">
+                        {kindLabel(favorite.kind)} · 项目 ID {favorite.id}
+                      </span>
+                      {favorite.description.length > 0 ? (
+                        <span className="muted favorite-desc">{favorite.description}</span>
+                      ) : null}
+                    </div>
                   </button>
-                  <button type="button" className="btn ghost" onClick={() => void removeFavorite(favorite)}>
-                    取消收藏
-                  </button>
-                </div>
-              </article>
-            ))
+                  <div className="favorite-actions">
+                    <button type="button" className="btn ghost" onClick={() => openDetail(favorite)}>
+                      查看详情
+                    </button>
+                    <button type="button" className="btn primary" onClick={() => void openInstall(favorite)}>
+                      选择版本安装
+                    </button>
+                    <button type="button" className="btn ghost" onClick={() => void removeFavorite(favorite)}>
+                      取消收藏
+                    </button>
+                  </div>
+                </article>
+              );
+            })
           )}
 
           {selected ? (

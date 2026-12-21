@@ -1,5 +1,8 @@
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
+  corner-shape: var(--corner-shape, squircle);
 }
 
 html,
@@ -11,7 +14,7 @@ body,
 
 body {
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
   color: var(--app-ink);
   background: var(--app-bg);

@@ -15,7 +15,7 @@ import {
 import { launchGame } from "../api/commands/launch";
 import { pickSave } from "../api/commands/pathPicker";
 import { openFolder as openFolderCommand } from "../api/commands/settings";
-import { selectInstance as selectInstanceCommand } from "../api/commands/state";
+import { listInstanceMods, selectInstance as selectInstanceCommand } from "../api/commands/state";
 import banIcon from "../assets/icons/ui/ban.svg";
 import checkIcon from "../assets/icons/ui/check.svg";
 import cubeIcon from "../assets/icons/ui/cube.svg";
@@ -33,6 +33,7 @@ import type {
   ContentUpdatesInfo,
   InstanceInfo,
   LaunchOptionsInfo,
+  ModInfo,
   UninstallPreviewInfo,
 } from "../types/launcher";
 import InstanceLaunchSettings, { type InstanceLaunchForm } from "./instances/InstanceLaunchSettings";
@@ -81,10 +82,16 @@ interface InstancesPageProps {
 
 /** 实例页：内容（模组）、启动设置与维护（克隆/导出/卸载/更新）。 */
 export default function InstancesPage({ selectedId, onSelectInstance }: InstancesPageProps) {
-  const { overview, accounts, instances: instanceCatalog, mods, refreshState, refreshSettingsResources } = useLauncher();
+  const { overview, accounts, instances: instanceCatalog, mods: globalMods, refreshState, refreshSettingsResources } = useLauncher();
   const { notify } = useToast();
   const [internalSelected, setInternalSelected] = useState("");
   const selected = selectedId !== undefined ? selectedId : internalSelected;
+  /** 按当前查看的实例独立拉取模组列表，避免在实例管理器查看非当前启动实例时串用全局 mods。 */
+  const [instanceMods, setInstanceMods] = useState<ModInfo[] | null>(null);
+  const [modsLoading, setModsLoading] = useState(false);
+  const modsReqSeq = useRef(0);
+  const isGlobalSelected = Boolean(selected) && selected === overview?.selectedInstanceId;
+  const mods = isGlobalSelected && instanceMods === null ? globalMods : instanceMods;
   /** 被嵌入左右栏页面（实例管理器）时隐藏实例选择行，标签改为胶囊样式 */
   const embedded = selectedId !== undefined;
   const [tab, setTab] = useState<"content" | "launch" | "maintenance">("content");
@@ -161,10 +168,35 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     if (announce) notify("已重新读取实例启动设置。");
   }, [notify]);
 
+  const loadInstanceMods = useCallback(async (instanceId: string) => {
+    if (instanceId.length === 0) {
+      setInstanceMods([]);
+      setModsLoading(false);
+      return;
+    }
+    const seq = ++modsReqSeq.current;
+    setModsLoading(true);
+    try {
+      const snapshot = await listInstanceMods(instanceId);
+      if (seq !== modsReqSeq.current) return;
+      setInstanceMods(snapshot.data);
+    } catch (error) {
+      if (seq !== modsReqSeq.current) return;
+      setInstanceMods([]);
+      notify(error instanceof Error ? error.message : "读取实例模组列表失败。");
+    } finally {
+      if (seq === modsReqSeq.current) setModsLoading(false);
+    }
+  }, [notify]);
+
   useEffect(() => {
     if (selected.length === 0) return;
+    setInstanceMods(null);
+    setOptimisticEnabled({});
+    setFailedIconIds({});
     void loadOptions(selected);
-  }, [selected, loadOptions]);
+    void loadInstanceMods(selected);
+  }, [selected, loadOptions, loadInstanceMods]);
 
   // 后端已优先提取 JAR 内嵌图标并按 SHA-1 精确查 Modrinth；仅对仍无图标的模组做前端名称搜索兜底
   useEffect(() => {
@@ -236,7 +268,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     setOptimisticEnabled((previous) => ({ ...previous, [key]: enabled }));
     try {
       const result = await toggleModCommand(selected, modId, enabled);
-      await refreshSettingsResources(result.changed);
+      await Promise.all([refreshSettingsResources(result.changed), loadInstanceMods(selected)]);
     } catch (error) {
       notify(error instanceof Error ? error.message : "切换模组状态失败。");
     } finally {
@@ -260,7 +292,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     setBusyModId(modId);
     try {
       const result = await deleteModCommand(selected, modId);
-      await refreshSettingsResources(result.changed);
+      await Promise.all([refreshSettingsResources(result.changed), loadInstanceMods(selected)]);
       notify(`${result.message} ${name}`);
     } catch (error) {
       notify(error instanceof Error ? error.message : "删除模组失败。");
@@ -527,6 +559,8 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                       </div>
                     );
                   })
+                ) : modsLoading ? (
+                  <p className="muted">正在读取模组列表…</p>
                 ) : (
                   <p className="muted">当前实例没有可管理的模组。</p>
                 )}

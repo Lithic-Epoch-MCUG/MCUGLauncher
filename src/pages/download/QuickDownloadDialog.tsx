@@ -6,7 +6,12 @@ import checkIcon from '../../assets/icons/ui/check.svg';
 import chevronDownIcon from '../../assets/icons/ui/chevron-down.svg';
 import closeIcon from '../../assets/icons/ui/close.svg';
 import downloadIcon from '../../assets/icons/ui/download.svg';
-import { pickPreferredVersion, usePreferReleaseDownload } from '../../shell/downloadPrefs';
+import {
+    filterVersionsForInstance,
+    pickPreferredVersion,
+    usePreferReleaseDownload,
+} from '../../shell/downloadPrefs';
+import { AppSelect } from '../../components/AppInput';
 import { usePresence } from '../../shell/usePresence';
 import type {
     ContentItem,
@@ -20,11 +25,18 @@ import { getCachedVersions, makeVersionsCacheKey, setCachedVersions } from './se
 interface QuickDownloadDialogProps {
     open: boolean;
     item: ContentItem;
+    category?: string;
+    instances?: InstanceInfo[];
     scopedInstance?: InstanceInfo;
     localOnly: boolean;
     /** 当前页面已加载的版本列表（未选实例时已经是全量） */
     currentVersions: ResourceVersionsInfo | null;
     onDownloadVersion: (token: string, versionId: string, mode: 'instance' | 'local') => void;
+    onInstallToInstance?: (
+        instance: InstanceInfo,
+        token: string,
+        version: ResourceVersionInfo,
+    ) => Promise<void> | void;
     onOpenAllVersions: () => void;
     onClose: () => void;
 }
@@ -138,10 +150,13 @@ function pickLatestPerChannel(
 export default function QuickDownloadDialog({
     open,
     item,
+    category = 'mod',
+    instances = [],
     scopedInstance,
     localOnly,
     currentVersions,
     onDownloadVersion,
+    onInstallToInstance,
     onOpenAllVersions,
     onClose,
 }: QuickDownloadDialogProps) {
@@ -149,6 +164,7 @@ export default function QuickDownloadDialog({
     const [allVersions, setAllVersions] = useState<ResourceVersionsInfo | null>(null);
     const [loadingAll, setLoadingAll] = useState(false);
     const [loadError, setLoadError] = useState('');
+    const [pickedInstanceId, setPickedInstanceId] = useState('');
 
     const [selectedGame, setSelectedGame] = useState('');
     const [selectedLoader, setSelectedLoader] = useState('');
@@ -350,6 +366,40 @@ export default function QuickDownloadDialog({
         return preferred ? { token: currentVersions.token, version: preferred } : null;
     }, [scopedInstance, localOnly, currentVersions, preferRelease]);
 
+    /** 未预选实例时，支持按当前资源类型筛出兼容实例，供弹窗内直接选择安装。 */
+    const canInstallToAnyInstance =
+        !scopedInstance &&
+        Boolean(onInstallToInstance) &&
+        category !== 'modpack' &&
+        category !== 'datapack';
+
+    const compatibleInstances = useMemo(() => {
+        if (!canInstallToAnyInstance || !allVersions || allVersions.items.length === 0) return [];
+        const entries: Array<{ instance: InstanceInfo; version: ResourceVersionInfo }> = [];
+        for (const inst of instances) {
+            if (!inst.name || inst.isPlaceholder) continue;
+            const matched = filterVersionsForInstance(allVersions.items, inst, category);
+            if (matched.length === 0) continue;
+            const preferred = pickPreferredVersion(matched, preferRelease);
+            if (preferred) entries.push({ instance: inst, version: preferred });
+        }
+        return entries;
+    }, [canInstallToAnyInstance, allVersions, instances, category, preferRelease]);
+
+    useEffect(() => {
+        if (!open) return;
+        setPickedInstanceId((prev) =>
+            compatibleInstances.some((entry) => entry.instance.id === prev)
+                ? prev
+                : (compatibleInstances[0]?.instance.id ?? ''),
+        );
+    }, [open, compatibleInstances]);
+
+    const pickedInstanceEntry =
+        compatibleInstances.find((entry) => entry.instance.id === pickedInstanceId) ??
+        compatibleInstances[0] ??
+        null;
+
     if (!presence.mounted) return null;
 
     const selectedLoaderIcon = selectedLoader ? getLoaderIcon(selectedLoader) : undefined;
@@ -410,6 +460,44 @@ export default function QuickDownloadDialog({
                                 <span className="dl-qd-install-meta">
                                     {scopedInstance.minecraft} · {scopedInstance.loader || '原版'} ·{' '}
                                     {instanceQuickTarget.version.name}
+                                </span>
+                            </div>
+                            <div className="dl-qd-divider">
+                                <span>手动下载</span>
+                            </div>
+                        </>
+                    ) : canInstallToAnyInstance && allVersions && pickedInstanceEntry ? (
+                        <>
+                            <div className="dl-qd-quick-install" style={{ gap: 8 }}>
+                                <AppSelect
+                                    aria-label="选择要安装到的实例"
+                                    value={pickedInstanceEntry.instance.id}
+                                    onChange={(event) => setPickedInstanceId(event.target.value)}
+                                >
+                                    {compatibleInstances.map((entry) => (
+                                        <option key={entry.instance.id} value={entry.instance.id}>
+                                            {entry.instance.displayName}（{entry.instance.minecraft} ·{' '}
+                                            {entry.instance.loader || '原版'}）
+                                        </option>
+                                    ))}
+                                </AppSelect>
+                                <button
+                                    type="button"
+                                    className="btn primary dl-qd-install-btn"
+                                    onClick={() => {
+                                        void onInstallToInstance?.(
+                                            pickedInstanceEntry.instance,
+                                            allVersions.token,
+                                            pickedInstanceEntry.version,
+                                        );
+                                        onClose();
+                                    }}
+                                >
+                                    <SvgIcon src={downloadIcon} className="dl-mr-btn-ico" />
+                                    安装到「{pickedInstanceEntry.instance.displayName}」
+                                </button>
+                                <span className="dl-qd-install-meta">
+                                    将安装兼容版本：{pickedInstanceEntry.version.name}
                                 </span>
                             </div>
                             <div className="dl-qd-divider">

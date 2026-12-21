@@ -7,6 +7,7 @@ export const enUS: typeof zhCN = {
     },
     nav: {
         home: 'Launch',
+        instances: 'Instances',
         discover: 'Discover',
         download: 'Download',
         settings: 'Settings',

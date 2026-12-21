@@ -13,6 +13,10 @@ import type {
 export const saveSettings = (patch: AppSettingsPatch, expectedRevision: number) =>
   call<SavedInfo>("save_settings", { patch, expectedRevision });
 
+/** 从已登记列表移除游戏目录（仅移除记录，不删除磁盘文件）。 */
+export const removeGameRoot = (root: string, expectedRevision: number) =>
+  call<SavedInfo>("remove_game_root", { root, expectedRevision });
+
 let cachedJavaItems: JavaInfo[] | null = null;
 
 /** 读取本次会话内最近一次扫描到的 Java 列表（无网络/IPC 开销，用于页面重挂载时即时展示）。 */

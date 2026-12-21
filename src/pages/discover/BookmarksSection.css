@@ -3,11 +3,63 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
-  padding: 14px;
+  padding: 12px 14px;
+}
+
+.favorite-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.favorite-main:hover .favorite-name {
+  color: var(--app-accent-deep);
+}
+
+.favorite-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  background: var(--app-bg);
+  color: var(--app-ink-2);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.favorite-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.favorite-copy {
+  min-width: 0;
 }
 
 .favorite-name {
   font-weight: 600;
+  transition: color 120ms ease;
+}
+
+.favorite-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 .favorite-actions {

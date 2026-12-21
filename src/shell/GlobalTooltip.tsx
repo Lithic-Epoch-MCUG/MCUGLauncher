@@ -7,6 +7,7 @@ interface ActiveTip {
   el: HTMLElement;
   text: string;
   preferredSide: TipSide;
+  variant: "dark" | "light";
 }
 
 interface TipLayout {
@@ -167,11 +168,12 @@ export default function GlobalTooltip() {
         return;
       }
       const preferredSide = parseSide(el.getAttribute("data-tip-side"));
+      const variant = el.getAttribute("data-tip-variant") === "light" ? "light" : "dark";
       if (activeElRef.current === el) {
         setActive((prev) =>
-          prev && prev.text === text && prev.preferredSide === preferredSide
+          prev && prev.text === text && prev.preferredSide === preferredSide && prev.variant === variant
             ? prev
-            : { el, text, preferredSide },
+            : { el, text, preferredSide, variant },
         );
         return;
       }
@@ -181,7 +183,7 @@ export default function GlobalTooltip() {
       activeElRef.current = el;
       setVisible(false);
       setLayout(null);
-      setActive({ el, text, preferredSide });
+      setActive({ el, text, preferredSide, variant });
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -256,10 +258,11 @@ export default function GlobalTooltip() {
         return;
       }
       const nextSide = parseSide(el.getAttribute("data-tip-side"));
+      const nextVariant = el.getAttribute("data-tip-variant") === "light" ? "light" : "dark";
       setActive((prev) =>
-        prev && prev.el === el && prev.text === nextText && prev.preferredSide === nextSide
+        prev && prev.el === el && prev.text === nextText && prev.preferredSide === nextSide && prev.variant === nextVariant
           ? prev
-          : { el, text: nextText, preferredSide: nextSide },
+          : { el, text: nextText, preferredSide: nextSide, variant: nextVariant },
       );
     });
 
@@ -293,7 +296,7 @@ export default function GlobalTooltip() {
     <div
       ref={tipRef}
       role="tooltip"
-      className={`app-tooltip${visible ? " is-visible" : ""}`}
+      className={`app-tooltip${active.variant === "light" ? " is-light" : ""}${visible ? " is-visible" : ""}`}
       data-side={layout?.side ?? active.preferredSide}
       style={
         layout
