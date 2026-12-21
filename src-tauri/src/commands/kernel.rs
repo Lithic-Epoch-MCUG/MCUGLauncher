@@ -97,7 +97,7 @@ pub const METHODS: &[&str] = &[
 ];
 
 /// 所有参数组合都不支持的命令。部分支持的命令按请求参数返回错误。
-const UNSUPPORTED: &[&str] = &["check_updates", "preview_updates", "apply_updates"];
+const UNSUPPORTED: &[&str] = &[];
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -233,10 +233,9 @@ mod tests {
                 |methods| methods == ["read_avatar", "read_cape", "export_skin", "start_login"]
             )
         );
-        assert_eq!(
-            UNSUPPORTED,
-            ["check_updates", "preview_updates", "apply_updates"]
-        );
+        for method in ["check_updates", "preview_updates", "apply_updates"] {
+            assert!(METHODS.contains(&method) && !UNSUPPORTED.contains(&method));
+        }
         assert!(METHODS.contains(&"save_launch_options"));
         assert!(!UNSUPPORTED.contains(&"save_launch_options"));
     }

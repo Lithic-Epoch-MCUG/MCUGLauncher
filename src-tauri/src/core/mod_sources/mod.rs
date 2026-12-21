@@ -6,6 +6,7 @@ pub mod mcmod;
 pub mod modrinth;
 pub(crate) mod modrinth_search;
 pub(crate) mod records;
+pub(crate) mod updates;
 
 use std::{io, time::Duration};
 
@@ -59,6 +60,22 @@ pub(crate) struct ModVersion {
     pub game_versions: Vec<String>,
     pub loaders: Vec<String>,
     pub version_type: String,
+    /// 更新时只比较同一来源返回的发布时间，不从文件名猜版本。
+    #[serde(skip)]
+    pub published: Option<time::OffsetDateTime>,
+}
+
+fn published(value: &str) -> Option<time::OffsetDateTime> {
+    time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).ok()
+}
+
+fn curseforge_key() -> Option<reqwest::header::HeaderValue> {
+    let mut key = std::env::var("MCUG_CURSEFORGE_API_KEY")
+        .ok()
+        .and_then(|key| reqwest::header::HeaderValue::from_str(&key).ok())
+        .filter(|key| !key.is_empty())?;
+    key.set_sensitive(true);
+    Some(key)
 }
 
 /// 优先查询 Modrinth，百科提供 CurseForge 且已配置密钥时可回退。
@@ -78,12 +95,7 @@ pub(crate) async fn versions(
         None
     };
     if let Some(slug) = sources.curseforge.as_deref() {
-        let key = std::env::var("MCUG_CURSEFORGE_API_KEY")
-            .ok()
-            .and_then(|key| reqwest::header::HeaderValue::from_str(&key).ok())
-            .filter(|key| !key.is_empty());
-        if let Some(mut key) = key {
-            key.set_sensitive(true);
+        if let Some(key) = curseforge_key() {
             return curseforge::versions(client, key, slug, game, loader)
                 .await
                 .map_err(|error| io::Error::other(error.without_url()));

@@ -289,6 +289,8 @@ pub(crate) async fn project_detail(
 #[derive(Deserialize)]
 struct Version {
     project_id: String,
+    #[serde(default)]
+    date_published: String,
     id: String,
     name: String,
     #[serde(default)]
@@ -386,6 +388,7 @@ fn select_versions(versions: Vec<Version>, kind: ContentKind) -> Vec<ModVersion>
             Some(ModVersion {
                 kind,
                 project_id: project_key(kind, &version.project_id),
+                published: super::published(&version.date_published),
                 id: format!("{PROJECT_PREFIX}{}", version.id),
                 name: version.name,
                 file,
