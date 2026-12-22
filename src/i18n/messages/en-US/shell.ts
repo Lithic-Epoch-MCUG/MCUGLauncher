@@ -155,6 +155,12 @@ export const shellEnUS: typeof shellZhCN = {
   },
   skinPreview: {
     loading: "Loading skin…",
+    animGroupAria: "Preview animation",
+    animIdle: "Idle",
+    animWalk: "Walk",
+    animRun: "Run",
+    animWave: "Wave",
+    animCrouch: "Crouch",
     walk: "Walk",
     stopWalk: "Stop walking",
     startRotate: "Auto-rotate",
@@ -171,6 +177,7 @@ export const shellEnUS: typeof shellZhCN = {
     saveFailed: "Failed to save skin. Please try again.",
     chooseLocalSkin: "Choose local skin",
     resetDefault: "Reset to default",
+    resetCameraTip: "Double-click stage to reset camera",
   },
   demo: {
     badge: "Demo Mode · Mock Data",

@@ -76,6 +76,25 @@ function GuideGlyph({ name }: { name: string }) {
           <path d="M8 2V7M3.4 7H12.6" stroke="currentColor" strokeWidth="1.1" />
         </svg>
       );
+    case "scroll":
+      return (
+        <svg className="app-guide-glyph is-mouse" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="3.2" y="1.8" width="9.6" height="12.4" rx="4.5" stroke="currentColor" strokeWidth="1.3" />
+          <rect x="7" y="3.8" width="2" height="3.6" rx="1" fill="currentColor" />
+        </svg>
+      );
+    case "menu":
+      return (
+        <svg className="app-guide-glyph" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M3 4.5H13M3 8H13M3 11.5H10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
+      );
+    case "goto":
+      return (
+        <svg className="app-guide-glyph" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M3.2 8H12.5M8.8 4.2L12.6 8L8.8 11.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
     case "cube":
       return (
         <svg className="app-guide-glyph" viewBox="0 0 16 16" fill="none" aria-hidden="true">

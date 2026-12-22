@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { SkinViewer, WalkingAnimation } from "skinview3d";
 import closeIcon from "../assets/icons/ui/close.svg";
 import pauseIcon from "../assets/icons/ui/pause.svg";
 import playIcon from "../assets/icons/ui/play.svg";
 import rotateIcon from "../assets/icons/ui/rotate.svg";
 import rotateOffIcon from "../assets/icons/ui/rotate-off.svg";
 import saveIcon from "../assets/icons/ui/save.svg";
-import walkIcon from "../assets/icons/ui/walk.svg";
 import { exportSkin } from "../api/commands/accounts";
 import { pickSave } from "../api/commands/pathPicker";
 import { useI18n } from "../i18n";
 import { useToast } from "../shell/toast";
 import { getDefaultSkinUrl, pickDefaultSkinVariant } from "../utils/defaultSkin";
 import { isSkinTextureUrl } from "../utils/skinAvatar";
+import { ModrinthSkinRenderer } from "./modrinthSkinRenderer";
 import Modal from "./Modal";
 import SvgIcon from "./SvgIcon";
 import "./SkinPreviewModal.css";
@@ -37,7 +36,7 @@ function safeSkinFileName(playerName: string): string {
   return `${cleaned || "skin"}.png`;
 }
 
-/** 基于 `skinview3d` 的交互式 3D 皮肤查看 / 管理弹窗。 */
+/** 交互式 3D 皮肤查看 / 管理弹窗（加载 Modrinth App GLTF 骨骼模型与着色器）。 */
 export default function SkinPreviewModal({
   title,
   playerName,
@@ -54,15 +53,17 @@ export default function SkinPreviewModal({
   const { notify } = useToast();
   const { t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const viewerRef = useRef<SkinViewer | null>(null);
-  const pausedRef = useRef(false);
-  const [walking, setWalking] = useState(true);
+  const rendererRef = useRef<ModrinthSkinRenderer | null>(null);
+  const dragStateRef = useRef<{ dragging: boolean; lastX: number; moved: boolean }>({
+    dragging: false,
+    lastX: 0,
+    moved: false,
+  });
   const [autoRotate, setAutoRotate] = useState(false);
   const [paused, setPaused] = useState(false);
   const [showCape, setShowCape] = useState(true);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
-  pausedRef.current = paused;
 
   const skinSource = useMemo(() => {
     if (!fallback && isSkinTextureUrl(skin)) return skin;
@@ -78,75 +79,79 @@ export default function SkinPreviewModal({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    let viewer: SkinViewer | null = null;
+    let instance: ModrinthSkinRenderer | null = null;
     try {
-      viewer = new SkinViewer({
-        canvas,
-        width: 440,
-        height: 340,
-        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-        enableControls: true,
-        zoom: 0.86,
-      });
-      viewer.autoRotate = false;
-      viewer.autoRotateSpeed = 0.6;
-      viewer.controls.enableZoom = true;
-      viewer.controls.enablePan = false;
-      viewer.playerWrapper.rotation.y = 0.36;
-      viewer.animation = new WalkingAnimation();
-      viewerRef.current = viewer;
+      instance = new ModrinthSkinRenderer(canvas);
+      rendererRef.current = instance;
     } catch {
-      viewerRef.current = null;
+      rendererRef.current = null;
     }
     return () => {
-      viewer?.dispose();
-      viewerRef.current = null;
+      instance?.dispose();
+      rendererRef.current = null;
     };
   }, []);
 
   useEffect(() => {
-    const viewer = viewerRef.current;
-    if (!viewer || viewer.disposed || !skinSource) return;
-    void viewer.loadSkin(skinSource, { model: "auto-detect" }).catch(() => {
+    const instance = rendererRef.current;
+    if (!instance || !skinSource) return;
+    void instance.setSkin(skinSource).catch(() => {
       const defaultUrl = getDefaultSkinUrl(pickDefaultSkinVariant(seed));
-      if (defaultUrl && defaultUrl !== skinSource && !viewer.disposed) {
-        void viewer.loadSkin(defaultUrl, { model: "auto-detect" });
+      if (defaultUrl && defaultUrl !== skinSource) {
+        void instance.setSkin(defaultUrl);
       }
     });
   }, [skinSource, seed]);
 
   useEffect(() => {
-    const viewer = viewerRef.current;
-    if (!viewer || viewer.disposed) return;
-    if (capeSource && showCape) {
-      void viewer.loadCape(capeSource).catch(() => {
-        if (!viewer.disposed) viewer.resetCape();
-      });
-    } else {
-      viewer.resetCape();
-    }
+    const instance = rendererRef.current;
+    if (!instance) return;
+    void instance.setCape(capeSource && showCape ? capeSource : null);
   }, [capeSource, showCape]);
 
   useEffect(() => {
-    const viewer = viewerRef.current;
-    if (!viewer || viewer.disposed) return;
-    if (walking) {
-      const animation = new WalkingAnimation();
-      animation.paused = pausedRef.current;
-      viewer.animation = animation;
-    } else {
-      viewer.animation = null;
-    }
-  }, [walking]);
-
-  useEffect(() => {
-    const viewer = viewerRef.current;
-    if (!viewer || viewer.disposed) return;
-    if (viewer.animation) {
-      viewer.animation.paused = paused;
-    }
-    viewer.autoRotate = autoRotate && !paused;
+    const instance = rendererRef.current;
+    if (!instance) return;
+    instance.setAutoRotate(autoRotate);
+    instance.setPaused(paused);
   }, [autoRotate, paused]);
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragStateRef.current = { dragging: true, lastX: event.clientX, moved: false };
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag.dragging) return;
+    const deltaX = event.clientX - drag.lastX;
+    if (Math.abs(deltaX) > 0) {
+      drag.moved = true;
+      drag.lastX = event.clientX;
+      rendererRef.current?.rotateBy(deltaX);
+    }
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = dragStateRef.current;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (drag.dragging && !drag.moved && event.button === 0) {
+      rendererRef.current?.playClickInteraction();
+    }
+    drag.dragging = false;
+  };
+
+  const handleWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
+    event.preventDefault();
+    rendererRef.current?.zoomBy(event.deltaY);
+  };
+
+  const handleDoubleClick = () => {
+    rendererRef.current?.resetCamera();
+  };
 
   const runAction = async (fn?: () => Promise<void> | void) => {
     if (!fn || busy) return;
@@ -189,7 +194,7 @@ export default function SkinPreviewModal({
   };
 
   return (
-    <Modal width={500} onClose={onClose} dismissOnOverlay>
+    <Modal width={508} onClose={onClose} dismissOnOverlay>
       {(close) => (
         <div className="skin-modal">
           <div className="skin-modal-head">
@@ -205,22 +210,21 @@ export default function SkinPreviewModal({
           </div>
 
           <div className="skin-modal-stage">
-            <canvas ref={canvasRef} className="skin-modal-canvas" />
+            <canvas
+              ref={canvasRef}
+              className="skin-modal-canvas"
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onWheel={handleWheel}
+              onDoubleClick={handleDoubleClick}
+            />
             {loading ? <div className="skin-modal-loading">{t("skinPreview.loading")}</div> : null}
           </div>
 
           <div className="skin-modal-toolbar">
             <div className="skin-modal-controls">
-              <button
-                type="button"
-                className={`skin-modal-icon-btn${walking ? " is-active" : ""}`}
-                aria-label={t("skinPreview.walk")}
-                aria-pressed={walking}
-                data-tip={walking ? t("skinPreview.stopWalk") : t("skinPreview.walk")}
-                onClick={() => setWalking((prev) => !prev)}
-              >
-                <SvgIcon src={walkIcon} />
-              </button>
               <button
                 type="button"
                 className={`skin-modal-icon-btn${autoRotate ? " is-active" : ""}`}

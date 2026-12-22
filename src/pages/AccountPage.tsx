@@ -6,18 +6,11 @@ import navMicrosoft from "../assets/icons/nav/nav-microsoft.svg";
 import navServers from "../assets/icons/nav/nav-servers.svg";
 import navOffline from "../assets/icons/nav/nav-offline.svg";
 import closeIcon from "../assets/icons/ui/close.svg";
-import copyIcon from "../assets/icons/ui/copy.svg";
-import eyeIcon from "../assets/icons/ui/eye.svg";
-import refreshIcon from "../assets/icons/ui/refresh.svg";
-import shirtIcon from "../assets/icons/ui/shirt.svg";
-import trashIcon from "../assets/icons/ui/trash.svg";
 import * as accounts from "../api/commands/accounts";
 import { pickFile } from "../api/commands/pathPicker";
 import { openExternalUrl } from "../api/shellBridge";
 import { AppInput, AppSelect } from "../components/AppInput";
 import Modal from "../components/Modal";
-import SkinAvatar from "../components/SkinAvatar";
-import SkinPreviewModal from "../components/SkinPreviewModal";
 import SplitPage from "../components/SplitPage";
 import SvgIcon from "../components/SvgIcon";
 import type { NavItem } from "../components/SectionNav";
@@ -32,12 +25,12 @@ import {
   loadAccountAvatar,
   setCachedAccountAvatar,
 } from "../utils/accountAvatarCache";
+import AccountWorkbench from "./account/AccountWorkbench";
 import LoginSourceManager, { type LoginSourceLibrary } from "./LoginSourceManager";
 import "./AccountPage.css";
 
 type AccountSource = "all" | "microsoft" | "offline" | "external";
 type AddAccountTab = "offline" | "microsoft" | "external";
-type AccountView = "grid" | "list";
 type LoginAttempt = { sessionId?: string; source: "microsoft" | "external" };
 type LoginProfile = { id: string; name: string };
 type DeviceCode = Extract<LoginSessionInfo, { state: "awaitingAuthorization" }>;
@@ -89,7 +82,6 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
         ? t("account.mode.external")
         : t("account.mode.offline");
   const [source, setSource] = useState<AccountSource>("all");
-  const [view, setView] = useState<AccountView>("grid");
   const [modalStatus, setModalStatus] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   const [addTab, setAddTab] = useState<AddAccountTab>("offline");
@@ -150,12 +142,6 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   );
   const [deleteTarget, setDeleteTarget] = useState<AccountInfo | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [skinModal, setSkinModal] = useState<{
-    account: AccountInfo;
-    avatar: AvatarInfo | null;
-    cape: string | null;
-    loading: boolean;
-  } | null>(null);
   const attempt = useRef<LoginAttempt | null>(null);
 
   const reloadLoginSources = () => {
@@ -281,11 +267,9 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   };
 
   const selectAccount = async (account: AccountInfo): Promise<boolean> => {
-    notify(t("account.switchingTo", { name: account.player || t("account.thatAccount") }));
     try {
-      const result = await accounts.selectAccount(account.id);
+      await accounts.selectAccount(account.id);
       await Promise.all([refreshState(), refreshAvatar()]);
-      notify(result.message);
       return true;
     } catch (error) {
       notify(errorText(error));
@@ -390,7 +374,14 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
             && "id" in profile && typeof profile.id === "string"
             && "name" in profile && typeof profile.name === "string",
           );
-          if (choices.length === 0) throw new Error(t("account.modal.noExternalProfiles"));
+          if (choices.length === 0) {
+            if (current.sessionId) void accounts.cancelLogin(current.sessionId).catch(() => {});
+            setDeviceCode(null);
+            setProfiles([]);
+            setSelectingProfile(false);
+            setModalStatus(t("account.modal.noExternalProfiles"));
+            return;
+          }
           setProfiles(choices);
         }
         await new Promise<void>((resolve) => window.setTimeout(resolve, 3000));
@@ -490,11 +481,6 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
     try {
       const updated = await accounts.setOfflineSkin(path);
       await refreshAvatar();
-      setSkinModal((previous) =>
-        previous && previous.account.kind === "offline"
-          ? { ...previous, avatar: updated, loading: false }
-          : previous,
-      );
       setAccountAvatars((previous) => {
         const next = { ...previous };
         for (const item of accountList) {
@@ -541,50 +527,15 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
     setRefreshingId(account.id);
     try {
       const updated = await accounts.readAvatar({ accountId: account.id, refresh: true });
-      const updatedCape =
-        account.kind === "microsoft"
-          ? await accounts.readCape(account.id).catch(() => null)
-          : null;
       storeAccountAvatar(account.id, updated);
       if (account.id === activeAccount?.id) {
         await refreshAvatar();
       }
-      setSkinModal((previous) =>
-        previous && previous.account.id === account.id
-          ? { ...previous, avatar: updated, cape: updatedCape, loading: false }
-          : previous,
-      );
       notify(updated.fallback ? t("account.skinFallbackUsed") : t("account.skinRefreshed"));
     } catch (error) {
       notify(errorText(error));
     } finally {
       setRefreshingId(null);
-    }
-  };
-
-  const openSkinModal = async (account: AccountInfo) => {
-    const initial =
-      accountAvatars[account.id] ?? (account.id === activeAccount?.id ? avatar : null);
-    setSkinModal({ account, avatar: initial, cape: null, loading: !initial });
-    try {
-      const [latest, cape] = await Promise.all([
-        accounts.readAvatar({ accountId: account.id }),
-        account.kind === "microsoft"
-          ? accounts.readCape(account.id).catch(() => null)
-          : Promise.resolve(null),
-      ]);
-      storeAccountAvatar(account.id, latest);
-      setSkinModal((previous) =>
-        previous && previous.account.id === account.id
-          ? { ...previous, avatar: latest, cape, loading: false }
-          : previous,
-      );
-    } catch {
-      setSkinModal((previous) =>
-        previous && previous.account.id === account.id
-          ? { ...previous, loading: false }
-          : previous,
-      );
     }
   };
 
@@ -614,24 +565,6 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                   <span className="muted">{t("account.count", { count: list.length })}</span>
                 </div>
                 <div className="account-head-actions">
-                  <div className="account-view-toggle" role="group" aria-label={t("account.viewModeAria")}>
-                    <button
-                      type="button"
-                      className={view === "grid" ? "is-active" : ""}
-                      aria-pressed={view === "grid"}
-                      onClick={() => setView("grid")}
-                    >
-                      {t("account.viewGrid")}
-                    </button>
-                    <button
-                      type="button"
-                      className={view === "list" ? "is-active" : ""}
-                      aria-pressed={view === "list"}
-                      onClick={() => setView("list")}
-                    >
-                      {t("account.viewList")}
-                    </button>
-                  </div>
                   <button type="button" className="btn primary" onClick={openAdd}>
                     {t("account.addAccountBtn")}
                   </button>
@@ -646,113 +579,20 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                   </button>
                 </div>
               ) : (
-                <div className={`account-list is-${view}`}>
-                  {list.map((account) => {
-                    const isActive = account.id === activeAccount?.id;
-                    const cardAvatar = accountAvatars[account.id] ?? (isActive ? avatar : null);
-                    const isRefreshing = refreshingId === account.id;
-                    return (
-                      <article
-                        key={account.id}
-                        role="button"
-                        tabIndex={0}
-                        aria-pressed={isActive}
-                        className={`card account-card${isActive ? " is-active" : ""}`}
-                        onClick={() => {
-                          if (!isActive) void selectAccount(account);
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.target !== event.currentTarget) return;
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            if (!isActive) void selectAccount(account);
-                          }
-                        }}
-                      >
-                        <div className="account-card-top">
-                          <SkinAvatar
-                            className="account-card-avatar"
-                            skin={cardAvatar?.image}
-                            fallback={cardAvatar ? cardAvatar.fallback : true}
-                            seed={account.id || account.player}
-                          />
-                          {isActive ? <span className="account-card-current">{t("account.currentBadge")}</span> : null}
-                        </div>
-                        <div className="account-card-info">
-                          <span className="account-card-name">{account.player || t("account.unnamed")}</span>
-                          <span className="muted">{modeLabel(account.kind)}</span>
-                        </div>
-                        <div className="account-card-actions" onClick={(event) => event.stopPropagation()}>
-                          <div className="account-card-icon-actions">
-                            {account.kind === "microsoft" ? (
-                              <>
-                                <button
-                                  type="button"
-                                  className={`account-icon-btn${isRefreshing ? " is-spinning" : ""}`}
-                                  data-tip={t("account.refreshSkin")}
-                                  aria-label={t("account.refreshSkin")}
-                                  disabled={refreshingId !== null}
-                                  onClick={() => void refreshAccountSkin(account)}
-                                >
-                                  <SvgIcon src={refreshIcon} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="account-icon-btn"
-                                  data-tip={t("account.copyUuid")}
-                                  aria-label={t("account.copyUuid")}
-                                  onClick={() => void copyUuid(account)}
-                                >
-                                  <SvgIcon src={copyIcon} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="account-icon-btn"
-                                  data-tip={t("account.viewSkin")}
-                                  aria-label={t("account.viewSkin")}
-                                  onClick={() => void openSkinModal(account)}
-                                >
-                                  <SvgIcon src={eyeIcon} />
-                                </button>
-                              </>
-                            ) : null}
-                            {account.kind === "offline" ? (
-                              <>
-                                <button
-                                  type="button"
-                                  className="account-icon-btn"
-                                  data-tip={t("account.copyUuid")}
-                                  aria-label={t("account.copyUuid")}
-                                  onClick={() => void copyUuid(account)}
-                                >
-                                  <SvgIcon src={copyIcon} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="account-icon-btn"
-                                  data-tip={t("account.manageSkin")}
-                                  aria-label={t("account.manageSkin")}
-                                  onClick={() => void openSkinModal(account)}
-                                >
-                                  <SvgIcon src={shirtIcon} />
-                                </button>
-                              </>
-                            ) : null}
-                            <button
-                              type="button"
-                              className="account-icon-btn is-danger"
-                              data-tip={t("account.deleteAccount")}
-                              aria-label={t("account.deleteAccount")}
-                              onClick={() => setDeleteTarget(account)}
-                            >
-                              <SvgIcon src={trashIcon} />
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
+                <AccountWorkbench
+                  list={list}
+                  activeAccountId={activeAccount?.id ?? null}
+                  accountAvatars={accountAvatars}
+                  activeAvatar={avatar}
+                  refreshingId={refreshingId}
+                  modeLabel={modeLabel}
+                  onSelectAccount={selectAccount}
+                  onRefreshSkin={refreshAccountSkin}
+                  onCopyUuid={copyUuid}
+                  onDeleteAccount={setDeleteTarget}
+                  onChooseOfflineSkin={chooseSkin}
+                  onResetOfflineSkin={() => applySkin("")}
+                />
               )}
             </div>
           );
@@ -1070,22 +910,6 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
               : t("account.deleteModal.onlineBody", { name: deleteTarget.player || t("account.unnamed") })}
           </p>
         </Modal>
-      ) : null}
-
-      {skinModal ? (
-        <SkinPreviewModal
-          title={skinModal.account.kind === "offline" ? t("account.manageSkin") : t("account.viewSkin")}
-          playerName={skinModal.account.player || t("account.unnamed")}
-          skin={skinModal.avatar?.image}
-          cape={skinModal.cape}
-          fallback={skinModal.avatar ? skinModal.avatar.fallback : true}
-          seed={skinModal.account.id || skinModal.account.player}
-          loading={skinModal.loading}
-          manageable={skinModal.account.kind === "offline"}
-          onChooseSkin={skinModal.account.kind === "offline" ? chooseSkin : undefined}
-          onClearSkin={skinModal.account.kind === "offline" ? () => applySkin("") : undefined}
-          onClose={() => setSkinModal(null)}
-        />
       ) : null}
     </>
   );

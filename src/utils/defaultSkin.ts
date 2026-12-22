@@ -1,228 +1,100 @@
+import slimAlex from "../assets/skins/slim/alex.png";
+import slimAri from "../assets/skins/slim/ari.png";
+import slimEfe from "../assets/skins/slim/efe.png";
+import slimKai from "../assets/skins/slim/kai.png";
+import slimMakena from "../assets/skins/slim/makena.png";
+import slimNoor from "../assets/skins/slim/noor.png";
+import slimSteve from "../assets/skins/slim/steve.png";
+import slimSunny from "../assets/skins/slim/sunny.png";
+import slimZuri from "../assets/skins/slim/zuri.png";
+import wideAlex from "../assets/skins/wide/alex.png";
+import wideAri from "../assets/skins/wide/ari.png";
+import wideEfe from "../assets/skins/wide/efe.png";
+import wideKai from "../assets/skins/wide/kai.png";
+import wideMakena from "../assets/skins/wide/makena.png";
+import wideNoor from "../assets/skins/wide/noor.png";
+import wideSteve from "../assets/skins/wide/steve.png";
+import wideSunny from "../assets/skins/wide/sunny.png";
+import wideZuri from "../assets/skins/wide/zuri.png";
+import { offlinePlayerUuid } from "./playerUuid";
+
 /**
- * 生成内置的 64×64 Minecraft 默认皮肤贴图（Steve / Alex），
- * 供 `skinview3d` 在账号尚未配置自定义皮肤时渲染标准的 3D 玩家头像。
+ * Minecraft Java Edition 1.19.3+ 官方默认皮肤表（`DefaultPlayerSkin.DEFAULT_SKINS`）。
+ * 顺序严格对应原版源码：0..8 为 slim（纤细手臂），9..17 为 wide（经典手臂），按角色名字母序排列。
  */
+const DEFAULT_SKIN_ENTRIES = [
+  { id: "slim/alex", url: slimAlex },
+  { id: "slim/ari", url: slimAri },
+  { id: "slim/efe", url: slimEfe },
+  { id: "slim/kai", url: slimKai },
+  { id: "slim/makena", url: slimMakena },
+  { id: "slim/noor", url: slimNoor },
+  { id: "slim/steve", url: slimSteve },
+  { id: "slim/sunny", url: slimSunny },
+  { id: "slim/zuri", url: slimZuri },
+  { id: "wide/alex", url: wideAlex },
+  { id: "wide/ari", url: wideAri },
+  { id: "wide/efe", url: wideEfe },
+  { id: "wide/kai", url: wideKai },
+  { id: "wide/makena", url: wideMakena },
+  { id: "wide/noor", url: wideNoor },
+  { id: "wide/steve", url: wideSteve },
+  { id: "wide/sunny", url: wideSunny },
+  { id: "wide/zuri", url: wideZuri },
+] as const;
 
-export type DefaultSkinVariant = "steve" | "alex";
+export type DefaultSkinVariant = (typeof DEFAULT_SKIN_ENTRIES)[number]["id"];
 
-const cachedSkinUrls: Partial<Record<DefaultSkinVariant, string>> = {};
+const DEFAULT_SKIN_URL_MAP: Record<DefaultSkinVariant, string> = Object.fromEntries(
+  DEFAULT_SKIN_ENTRIES.map((entry) => [entry.id, entry.url]),
+) as Record<DefaultSkinVariant, string>;
 
-/** 按账号 ID 或玩家名稳定选择默认皮肤变体（类似 Minecraft 按 UUID 奇偶分配 Steve / Alex）。 */
+/**
+ * 将输入种子（标准 UUID、`microsoft:<uuid>`、`offline:<玩家名>` 或纯玩家名）
+ * 解析为 32 位无连字符十六进制 Minecraft UUID。
+ */
+function resolveSeedHex32(seed: string): string | null {
+  const trimmed = seed.trim();
+  if (!trimmed) return null;
+
+  const strippedPrefix = trimmed.startsWith("microsoft:")
+    ? trimmed.slice("microsoft:".length)
+    : trimmed.startsWith("offline:")
+      ? trimmed.slice("offline:".length)
+      : trimmed;
+
+  const candidateHex = strippedPrefix.replace(/-/g, "");
+  if (/^[0-9a-fA-F]{32}$/.test(candidateHex)) {
+    return candidateHex.toLowerCase();
+  }
+
+  const playerName = strippedPrefix.trim();
+  if (!playerName) return null;
+  return offlinePlayerUuid(playerName).replace(/-/g, "").toLowerCase();
+}
+
+/** 与 `java.util.UUID.hashCode()` 完全一致的有符号 32 位哈希。 */
+function uuidJavaHashCode(hex32: string): number {
+  const w0 = parseInt(hex32.slice(0, 8), 16) | 0;
+  const w1 = parseInt(hex32.slice(8, 16), 16) | 0;
+  const w2 = parseInt(hex32.slice(16, 24), 16) | 0;
+  const w3 = parseInt(hex32.slice(24, 32), 16) | 0;
+  return (w0 ^ w1 ^ w2 ^ w3) | 0;
+}
+
+/**
+ * 按 Minecraft 1.19.3+ 原版逻辑（`Math.floorMod(uuid.hashCode(), 18)`）
+ * 为指定账号 UUID 或离线玩家名选择对应的默认皮肤（含 slim / wide 变体）。
+ */
 export function pickDefaultSkinVariant(seed: string): DefaultSkinVariant {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
-  }
-  return (hash & 1) === 0 ? "steve" : "alex";
+  const hex32 = resolveSeedHex32(seed);
+  if (!hex32) return "wide/steve";
+  const hash = uuidJavaHashCode(hex32);
+  const index = ((hash % DEFAULT_SKIN_ENTRIES.length) + DEFAULT_SKIN_ENTRIES.length) % DEFAULT_SKIN_ENTRIES.length;
+  return DEFAULT_SKIN_ENTRIES[index].id;
 }
 
-function fillGrid(
-  ctx: CanvasRenderingContext2D,
-  ox: number,
-  oy: number,
-  rows: readonly string[],
-  palette: Record<string, string>,
-): void {
-  for (let y = 0; y < rows.length; y += 1) {
-    const row = rows[y];
-    for (let x = 0; x < row.length; x += 1) {
-      const color = palette[row[x]];
-      if (!color) continue;
-      ctx.fillStyle = color;
-      ctx.fillRect(ox + x, oy + y, 1, 1);
-    }
-  }
-}
-
-function drawSteveSkin(ctx: CanvasRenderingContext2D): void {
-  const P: Record<string, string> = {
-    h: "#2b1d12", // 深棕头发
-    H: "#3b2718", // 头发高光
-    s: "#c69674", // 肤色
-    S: "#b98664", // 肤色阴影
-    w: "#ffffff", // 眼白
-    e: "#4f3fa8", // 紫蓝瞳孔
-    n: "#9b6b4f", // 鼻子
-    b: "#4c2c1b", // 胡须/嘴部
-    t: "#00a8a8", // 经典青色上衣
-    p: "#3b4799", // 经典蓝色裤子
-  };
-
-  // 头部顶面 (8, 0) & 背面 (24, 8)
-  ctx.fillStyle = P.h;
-  ctx.fillRect(8, 0, 8, 8);
-  ctx.fillRect(24, 8, 8, 8);
-  ctx.fillStyle = P.H;
-  ctx.fillRect(9, 1, 6, 5);
-  ctx.fillRect(25, 9, 6, 4);
-  ctx.fillStyle = P.s;
-  ctx.fillRect(24, 14, 8, 2);
-
-  // 头部底面 (16, 0)
-  ctx.fillStyle = P.S;
-  ctx.fillRect(16, 0, 8, 8);
-
-  // 头部正面 (8, 8)
-  fillGrid(
-    ctx,
-    8,
-    8,
-    [
-      "hHHhhHHh",
-      "hhHHHHhh",
-      "hssssssh",
-      "ssssssss",
-      "sweSSews",
-      "sssSSsss",
-      "ssbnnbss",
-      "ssbbbbss",
-    ],
-    P,
-  );
-
-  // 头部左侧 (16, 8) & 右侧 (0, 8)
-  const side = [
-    "hHHhhHHh",
-    "hHHHHHHh",
-    "hhHhhsss",
-    "hhssssss",
-    "hsssssss",
-    "ssssssss",
-    "ssssssSS",
-    "ssssssSS",
-  ];
-  fillGrid(ctx, 0, 8, side, P);
-  fillGrid(
-    ctx,
-    16,
-    8,
-    side.map((row) => [...row].reverse().join("")),
-    P,
-  );
-
-  // 躯干与四肢基础色（即使仅显示头部，也保持贴图完整合规）
-  ctx.fillStyle = P.t;
-  ctx.fillRect(16, 16, 24, 16);
-  ctx.fillRect(40, 16, 16, 16);
-  ctx.fillRect(32, 48, 16, 16);
-  ctx.fillStyle = P.p;
-  ctx.fillRect(0, 16, 16, 16);
-  ctx.fillRect(16, 48, 16, 16);
-}
-
-function drawAlexSkin(ctx: CanvasRenderingContext2D): void {
-  const P: Record<string, string> = {
-    h: "#c76827", // 姜橘色头发
-    H: "#df8139", // 头发亮部
-    d: "#9e4c19", // 头发暗部
-    s: "#f0c6a4", // 偏白肤色
-    S: "#e2b38f", // 肤色阴影
-    w: "#ffffff", // 眼白
-    e: "#4c8a3b", // 绿瞳
-    m: "#cf8b77", // 唇色
-    t: "#598c3a", // 绿色上衣
-    p: "#4c4338", // 棕色裤子
-  };
-
-  // 头部顶面 (8, 0) & 背面 (24, 8)
-  ctx.fillStyle = P.h;
-  ctx.fillRect(8, 0, 8, 8);
-  ctx.fillRect(24, 8, 8, 8);
-  ctx.fillStyle = P.H;
-  ctx.fillRect(9, 1, 6, 5);
-  ctx.fillRect(25, 9, 6, 5);
-  ctx.fillStyle = P.d;
-  ctx.fillRect(24, 14, 8, 2);
-
-  // 头部底面 (16, 0)
-  ctx.fillStyle = P.S;
-  ctx.fillRect(16, 0, 8, 8);
-
-  // 头部正面 (8, 8)
-  fillGrid(
-    ctx,
-    8,
-    8,
-    [
-      "hHHhhHHh",
-      "HHHhhHhd",
-      "HHhssssd",
-      "Hssssssd",
-      "sweSSews",
-      "ssssssss",
-      "sssmmsss",
-      "ssssssss",
-    ],
-    P,
-  );
-
-  // 头部左右侧面 (0, 8) & (16, 8)
-  const leftSide = [
-    "hHHhhHHh",
-    "hHHHHHHh",
-    "hhHHHHdd",
-    "hhhHhhss",
-    "hhHhhsss",
-    "hhssssss",
-    "hsssssss",
-    "hsssssss",
-  ];
-  fillGrid(ctx, 0, 8, leftSide, P);
-  fillGrid(
-    ctx,
-    16,
-    8,
-    leftSide.map((row) => [...row].reverse().join("")),
-    P,
-  );
-
-  // 外层刘海点缀 (40, 8) 让 3D 渲染呈现经典层次感
-  fillGrid(
-    ctx,
-    40,
-    8,
-    [
-      "........",
-      "..HHh...",
-      ".H......",
-      "........",
-      "........",
-      "........",
-      "........",
-      "........",
-    ],
-    P,
-  );
-
-  // 躯干与四肢基础色
-  ctx.fillStyle = P.t;
-  ctx.fillRect(16, 16, 24, 16);
-  ctx.fillRect(40, 16, 16, 16);
-  ctx.fillRect(32, 48, 16, 16);
-  ctx.fillStyle = P.p;
-  ctx.fillRect(0, 16, 16, 16);
-  ctx.fillRect(16, 48, 16, 16);
-}
-
-/** 返回内置 64×64 默认皮肤的 PNG data URL（同会话内只生成一次）。 */
-export function getDefaultSkinUrl(variant: DefaultSkinVariant = "steve"): string {
-  const existing = cachedSkinUrls[variant];
-  if (existing) return existing;
-
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return "";
-
-  ctx.clearRect(0, 0, 64, 64);
-  if (variant === "alex") {
-    drawAlexSkin(ctx);
-  } else {
-    drawSteveSkin(ctx);
-  }
-
-  const url = canvas.toDataURL("image/png");
-  cachedSkinUrls[variant] = url;
-  return url;
+/** 返回指定默认皮肤变体的内置 64×64 PNG 资源地址。 */
+export function getDefaultSkinUrl(variant: DefaultSkinVariant = "wide/steve"): string {
+  return DEFAULT_SKIN_URL_MAP[variant] ?? wideSteve;
 }

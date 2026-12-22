@@ -103,24 +103,24 @@
   transform: scale(0.92);
 }
 
-/* 模态弹窗打开时：背景调暗模糊，右上角三键浮在遮罩之上并以独立圆形按钮清晰显示 */
-body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop) .shell-win-btn {
+/* 模态弹窗与右键菜单打开时：背景调暗模糊，右上角三键浮在遮罩之上并以独立圆形按钮清晰显示 */
+body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop, .account-ctx-backdrop) .shell-win-btn {
   background: var(--app-card);
   color: var(--app-ink);
   box-shadow: 0 2px 8px rgb(0 0 0 / 22%);
 }
 
-body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop) .shell-win-btn:hover {
+body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop, .account-ctx-backdrop) .shell-win-btn:hover {
   background: var(--app-card);
   color: var(--app-ink);
 }
 
-body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop) .shell-win-btn.is-close:hover {
+body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop, .account-ctx-backdrop) .shell-win-btn.is-close:hover {
   background: #b51d36;
   color: #ffffff;
 }
 
-body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop) .shell-win-btn.is-close:active {
+body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop, .account-ctx-backdrop) .shell-win-btn.is-close:active {
   background: #96162b;
   color: #ffffff;
 }
