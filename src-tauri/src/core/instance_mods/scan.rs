@@ -144,17 +144,17 @@ pub(crate) fn scan(root: &Path) -> io::Result<Vec<ModInfo>> {
             .map(|(idx, item)| (item.id.clone(), idx))
             .collect();
         for item in pending {
-            if let Some(patch) = resolve_local_entry(&item).0 {
-                if let Some(&idx) = by_id.get(&patch.id) {
-                    if let Some(name) = patch.name {
-                        items[idx].name = name;
-                    }
-                    if let Some(version) = patch.version {
-                        items[idx].version = version;
-                    }
-                    if let Some(icon) = patch.icon {
-                        items[idx].icon = Some(icon);
-                    }
+            if let Some(patch) = resolve_local_entry(&item).0
+                && let Some(&idx) = by_id.get(&patch.id)
+            {
+                if let Some(name) = patch.name {
+                    items[idx].name = name;
+                }
+                if let Some(version) = patch.version {
+                    items[idx].version = version;
+                }
+                if let Some(icon) = patch.icon {
+                    items[idx].icon = Some(icon);
                 }
             }
         }
