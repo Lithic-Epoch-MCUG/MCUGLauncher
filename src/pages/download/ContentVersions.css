@@ -14,7 +14,7 @@
   padding: 8px 10px;
   border: 1px solid var(--app-line);
   border-radius: 12px;
-  background: rgb(255 255 255 / 56%);
+  background: var(--app-card);
 }
 
 .dl-ver-pill {
@@ -55,7 +55,7 @@
   flex: none;
   border: 1px solid var(--app-line);
   border-radius: 12px;
-  background: rgb(255 255 255 / 58%);
+  background: var(--app-card);
   overflow: hidden;
   transition: border-color 120ms ease;
 }
@@ -76,7 +76,7 @@
 }
 
 .dl-ver-group-head:hover {
-  background: rgb(20 30 42 / 4%);
+  background: rgb(128 140 156 / 10%);
 }
 
 .dl-ver-group-title {
@@ -94,7 +94,7 @@
   flex: none;
   padding: 1px 7px;
   border-radius: 999px;
-  background: rgb(20 30 42 / 7%);
+  background: rgb(128 140 156 / 16%);
   color: var(--app-ink-3);
   font-size: 10.5px;
   font-weight: 600;
@@ -156,7 +156,7 @@
 }
 
 .dl-ver-row:hover {
-  background: rgb(20 30 42 / 5%);
+  background: rgb(128 140 156 / 10%);
 }
 
 .dl-ver-row.is-selected {
@@ -215,7 +215,7 @@
   padding: 0 10px;
   border: 1px solid var(--app-line);
   border-radius: 7px;
-  background: rgb(255 255 255 / 72%);
+  background: var(--app-bg);
   color: var(--app-ink-2);
   font-size: 11.5px;
   font-weight: 500;
@@ -244,8 +244,8 @@
 }
 
 .dl-ver-row.is-selected .dl-ver-row-dl {
-  border-color: rgb(37 150 230 / 28%);
-  background: rgb(255 255 255 / 88%);
+  border-color: var(--app-accent-soft);
+  background: var(--app-card);
   color: var(--app-accent-deep);
 }
 

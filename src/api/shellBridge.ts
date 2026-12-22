@@ -1,5 +1,45 @@
+import { listen } from "@tauri-apps/api/event";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { isDemoMode, isTauri } from "./invoke";
+
+export interface ModMetadataPatch {
+  id: string;
+  icon?: string;
+  name?: string;
+  version?: string;
+}
+
+export interface InstanceModsPatchEvent {
+  instanceId: string;
+  patches: ModMetadataPatch[];
+}
+
+/**
+ * 订阅实例模组网络元信息（图标/标题）的后台增量补齐推送。
+ * 非 Tauri 或演示模式下返回空注销函数。
+ */
+export function onInstanceModsPatch(
+  handler: (payload: InstanceModsPatchEvent) => void,
+): () => void {
+  if (isDemoMode() || !isTauri()) return () => {};
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void listen<InstanceModsPatchEvent>("launcher://instance-mods-patch", (event) => {
+    if (!disposed && event.payload) {
+      handler(event.payload);
+    }
+  }).then((stop) => {
+    if (disposed) {
+      stop();
+    } else {
+      unlisten = stop;
+    }
+  });
+  return () => {
+    disposed = true;
+    unlisten?.();
+  };
+}
 
 /**
  * 桌面壳本地能力桥接（不在 `mcugl.kernel/v1` 内核方法表内）。

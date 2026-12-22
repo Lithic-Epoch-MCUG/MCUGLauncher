@@ -153,17 +153,17 @@
   gap: 11px;
   flex: none;
   padding: 9px 11px;
-  border: 1px solid rgb(20 30 42 / 8%);
+  border: 1px solid var(--app-line);
   border-radius: 12px;
-  background: rgb(255 255 255 / 72%);
+  background: var(--app-bg);
   transition:
     border-color 120ms ease,
     background-color 120ms ease;
 }
 
 .dl-ai-row:hover {
-  border-color: rgb(20 30 42 / 16%);
-  background: rgb(255 255 255 / 92%);
+  border-color: var(--app-line-2);
+  background: color-mix(in srgb, var(--app-bg) 92%, var(--app-ink) 8%);
 }
 
 .dl-ai-inst-icon {
@@ -173,7 +173,7 @@
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  background: rgb(20 30 42 / 5%);
+  background: rgb(128 140 156 / 14%);
   color: var(--app-ink-2);
   font-size: 14px;
   font-weight: 700;
@@ -254,9 +254,9 @@
   flex: none;
   height: 30px;
   padding: 0 12px;
-  border: 1px solid rgb(20 30 42 / 12%);
+  border: 1px solid var(--app-line-2);
   border-radius: 9px;
-  background: rgb(255 255 255 / 90%);
+  background: var(--app-card);
   color: var(--app-ink);
   font-size: 12px;
   font-weight: 600;
@@ -300,8 +300,8 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 18px;
-  border-top: 1px solid rgb(20 30 42 / 8%);
-  background: rgb(20 30 42 / 2%);
+  border-top: 1px solid var(--app-line);
+  background: var(--app-bg);
 }
 
 .dl-ai-count {
@@ -315,9 +315,9 @@
 .dl-ai-cancel {
   height: 30px;
   padding: 0 14px;
-  border: 1px solid rgb(20 30 42 / 12%);
+  border: 1px solid var(--app-line-2);
   border-radius: 9px;
-  background: rgb(255 255 255 / 80%);
+  background: var(--app-card);
   color: var(--app-ink-2);
   font-size: 12px;
   font-weight: 500;
@@ -329,7 +329,7 @@
 }
 
 .dl-ai-cancel:hover {
-  border-color: rgb(20 30 42 / 24%);
-  background: #fff;
+  border-color: var(--app-accent-soft);
+  background: var(--app-bg);
   color: var(--app-ink);
 }

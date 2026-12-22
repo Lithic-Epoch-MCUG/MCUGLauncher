@@ -3,7 +3,6 @@ import { getEscapeShortcut, setEscapeShortcut } from "../../api/commands/fronten
 import { openFolder as openFolderCommand, readLog as readLogCommand } from "../../api/commands/settings";
 import { isTauri } from "../../api/invoke";
 import { AppTextarea } from "../../components/AppInput";
-import { setTopStatusForced, useTopStatusForced } from "../../shell/topStatusPreference";
 import {
   setVanillaReleaseTimeShown,
   useVanillaReleaseTimeShown,
@@ -55,10 +54,8 @@ function setHostRecordingFlag(recording: boolean) {
     recording;
 }
 
-/** 开发者选项：状态栏按钮、调试显示偏好、前端包逃生快捷键与运行日志。 */
+/** 开发者选项：调试显示偏好、前端包逃生快捷键与运行日志。 */
 export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
-  const forceGames = useTopStatusForced("games");
-  const forceTasks = useTopStatusForced("tasks");
   const showReleaseTime = useVanillaReleaseTimeShown();
   const showJavaArch = useJavaArchShown();
   const { say } = useSettingsStatus();
@@ -158,44 +155,6 @@ export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
           </>
         }
       >
-        <SettingRow
-          title={
-            <>
-              强制显示运行实例按钮
-            </>
-          }
-          control={
-            <button
-              type="button"
-              role="switch"
-              aria-checked={forceGames}
-              aria-label="强制显示运行实例按钮"
-              className={`switch${forceGames ? " on" : ""}`}
-              onClick={() => setTopStatusForced("games", !forceGames)}
-            >
-              <span className="switch-thumb" />
-            </button>
-          }
-        />
-        <SettingRow
-          title={
-            <>
-              强制显示下载任务按钮
-            </>
-          }
-          control={
-            <button
-              type="button"
-              role="switch"
-              aria-checked={forceTasks}
-              aria-label="强制显示下载任务按钮"
-              className={`switch${forceTasks ? " on" : ""}`}
-              onClick={() => setTopStatusForced("tasks", !forceTasks)}
-            >
-              <span className="switch-thumb" />
-            </button>
-          }
-        />
         <SettingRow
           title={
             <>

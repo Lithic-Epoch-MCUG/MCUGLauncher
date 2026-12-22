@@ -9,7 +9,9 @@ pub(crate) use files::{
     content_destination, delete, install_destination, publish, recovery_destination, stage_install,
     toggle,
 };
+#[cfg(test)]
 pub(crate) use scan::scan;
+pub(crate) use scan::{ModMetadataPatch, PendingModLookup, resolve_pending_in_batches, scan_fast};
 
 use std::{
     ffi::OsStr,

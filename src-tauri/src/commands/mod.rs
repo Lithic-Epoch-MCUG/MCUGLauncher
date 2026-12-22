@@ -35,6 +35,8 @@ pub mod vanilla;
 pub const EVENT_TASKS: &str = "launcher://tasks";
 pub const EVENT_COMMUNITY: &str = "launcher://community";
 pub const EVENT_AVATAR: &str = "launcher://avatar";
+/// 实例模组网络元信息（图标/标题）后台增量补齐事件。
+pub const EVENT_INSTANCE_MODS_PATCH: &str = "launcher://instance-mods-patch";
 /// 设置资源发生变化时推送。
 ///
 /// **当前前端没有监听任何 `launcher://` 事件**：它靠窗口聚焦时的

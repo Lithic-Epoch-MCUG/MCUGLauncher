@@ -157,9 +157,9 @@
   gap: 4px;
   height: 21px;
   padding: 0 8px;
-  border: 1px solid rgb(20 30 42 / 9%);
+  border: 1px solid var(--app-line);
   border-radius: 999px;
-  background: rgb(255 255 255 / 70%);
+  background: var(--app-bg);
   color: var(--app-ink-2);
   font-size: 11px;
 }
@@ -216,16 +216,21 @@
 .dl-fav {
   height: 24px;
   padding: 0 9px;
-  border: 1px solid rgb(20 30 42 / 12%);
+  border: 1px solid var(--app-line-2);
   border-radius: 999px;
-  background: rgb(255 255 255 / 70%);
+  background: var(--app-bg);
   color: var(--app-ink-2);
   font-size: 11px;
   cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
 .dl-fav:hover {
-  border-color: rgb(20 30 42 / 24%);
+  border-color: var(--app-accent-soft);
+  color: var(--app-ink);
 }
 
 .dl-fav.on {
@@ -312,9 +317,9 @@
   gap: 2px;
   margin: 4px auto 8px;
   padding: 6px 10px;
+  border: 1px solid var(--app-line);
   border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(20 32 50 / 10%);
+  background: var(--app-card);
 }
 
 .dl-pg {
@@ -324,13 +329,13 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #9aa4b2;
+  color: var(--app-ink-3);
   font-size: 13px;
   cursor: pointer;
 }
 
 .dl-pg:hover:not(:disabled) {
-  background: rgb(20 30 42 / 6%);
+  background: rgb(128 140 156 / 14%);
   color: var(--app-ink);
 }
 

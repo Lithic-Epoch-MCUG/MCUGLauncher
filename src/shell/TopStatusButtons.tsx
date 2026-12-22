@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import navGames from "../assets/icons/nav/nav-games.svg";
-import navTasks from "../assets/icons/nav/nav-tasks.svg";
+import downloadIcon from "../assets/icons/ui/download.svg";
+import SvgIcon from "../components/SvgIcon";
 import { stopGame } from "../api/commands/games";
 import { taskAction } from "../api/commands/tasks";
 import { useLauncher } from "../state/launcher";
-import type { GameSessionInfo, TaskInfo } from "../types/launcher";
-import { useTopStatusForced } from "./topStatusPreference";
+import type { GameSessionInfo, TaskInfo } from "@mcugl/plugin-sdk/generated";
 import "./TopStatusButtons.css";
 
 type StatusKey = "games" | "tasks";
@@ -13,7 +12,7 @@ type StatusKey = "games" | "tasks";
 /** 与 TopStatusButtons.css 的淡出时长保持一致。 */
 const EXIT_MS = 140;
 
-/** 这些状态的任务已经结束，不再占用右上角的下载入口。 */
+/** 这些状态的任务已经结束，不再计入活动下载任务。 */
 const TERMINAL_TASKS = new Set(["succeeded", "failed", "cancelled"]);
 
 const TASK_ACTIONS: { key: string; label: string }[] = [
@@ -79,7 +78,7 @@ function formatTaskError(message: string): string {
     }
   }
   if (/timed out|timeout/i.test(message)) {
-    return `网络请求超时，请检查网络或代理设置后重试。`;
+    return "网络请求超时，请检查网络或代理设置后重试。";
   }
   return message;
 }
@@ -89,19 +88,16 @@ function taskPercent(task: TaskInfo): number | null {
   const total = progress?.total;
   if (!progress || total == null || total <= 0) return null;
   const raw = Math.min(100, Math.max(0, Math.round((progress.completed / total) * 100)));
-  // 任务仍在进行中时避免出现“下载刚完但安装/校验尚未结束却显示 100%”的虚假完成感
   if (task.status !== "succeeded" && raw >= 100) return 99;
   return raw;
 }
 
 /**
- * 右上角的状态入口：有游戏在跑、或有未结束的下载任务时才出现。
- * 单按钮是圆形，两个按钮合成一枚胶囊；按钮的出现顺序决定左右顺序（先出现的更靠右）。
+ * 顶栏右侧（三键左侧）常驻状态入口（对齐 Modrinth App）：
+ * 左：圆形下载任务按钮；右：胶囊形正在运行的实例状态按钮。
  */
 export default function TopStatus() {
   const { games, tasks, instances, refreshGames, refreshTasks } = useLauncher();
-  const forceGames = useTopStatusForced("games");
-  const forceTasks = useTopStatusForced("tasks");
   const rootRef = useRef<HTMLDivElement>(null);
 
   const runningGames = games.filter((game) => game.status === "running");
@@ -111,11 +107,7 @@ export default function TopStatus() {
       task.phase === "recoveryFailed" ||
       task.phase === "restoring",
   );
-  const showGames = forceGames || runningGames.length > 0;
-  const showTasks = forceTasks || activeTasks.length > 0;
 
-  /** 按「先出现」记录顺序；row-reverse 渲染时数组开头的一枚落在最右边。 */
-  const [order, setOrder] = useState<StatusKey[]>([]);
   const [open, setOpen] = useState<StatusKey | null>(null);
   const [closing, setClosing] = useState(false);
   const [busy, setBusy] = useState("");
@@ -129,10 +121,6 @@ export default function TopStatus() {
     closeTimer.current = null;
   }, []);
 
-  /**
-   * 先让当前浮窗淡出，再决定是打开另一个浮窗还是收起。
-   * 切换入口时旧内容会保留到淡出结束，避免内容瞬间替换造成的闪跳。
-   */
   const closePanel = useCallback(
     (next: StatusKey | null) => {
       if (open === null) {
@@ -153,28 +141,10 @@ export default function TopStatus() {
         setOpen(value === undefined ? null : value);
       }, EXIT_MS);
     },
-    [open, closing, clearCloseTimer]
+    [open, closing, clearCloseTimer],
   );
 
   useEffect(() => clearCloseTimer, [clearCloseTimer]);
-
-  useEffect(() => {
-    setOrder((previous) => {
-      const next = previous.filter((key) => (key === "games" ? showGames : showTasks));
-      if (showGames && !next.includes("games")) next.push("games");
-      if (showTasks && !next.includes("tasks")) next.push("tasks");
-      if (next.length === previous.length && next.every((key, index) => key === previous[index])) {
-        return previous;
-      }
-      return next;
-    });
-  }, [showGames, showTasks]);
-
-  // 入口消失时，连带收掉它下面的浮窗。
-  useEffect(() => {
-    if (open === "games" && !showGames) closePanel(null);
-    else if (open === "tasks" && !showTasks) closePanel(null);
-  }, [open, showGames, showTasks, closePanel]);
 
   // 点浮窗外面或按 Esc 关闭。
   useEffect(() => {
@@ -193,15 +163,6 @@ export default function TopStatus() {
     };
   }, [open, closePanel]);
 
-  if (!showGames && !showTasks && open === null) return null;
-
-  let shownOrder = order.filter((key) => (key === "games" ? showGames : showTasks));
-  if (shownOrder.length === 0) {
-    shownOrder = [];
-    if (showGames) shownOrder.push("games");
-    if (showTasks) shownOrder.push("tasks");
-  }
-
   const title = open === "games" ? "正在运行的实例" : "下载任务";
 
   const toggle = (key: StatusKey) => {
@@ -213,6 +174,13 @@ export default function TopStatus() {
 
   const instanceName = (id: string) =>
     instances?.items.find((item) => item.id === id)?.displayName ?? id;
+
+  const gamesLabel =
+    runningGames.length === 0
+      ? "没有运行中的实例"
+      : runningGames.length === 1
+        ? instanceName(runningGames[0].instanceId)
+        : `正在运行 ${runningGames.length} 个实例`;
 
   const closeGame = async (game: GameSessionInfo) => {
     setBusy(`stop:${game.sessionId}`);
@@ -243,32 +211,46 @@ export default function TopStatus() {
   };
 
   return (
-    <div
-      ref={rootRef}
-      className={`top-status${shownOrder.length > 1 ? " is-paired" : " is-single"}`}
-    >
-      <div className="top-status-buttons glass-surface glass-pill">
-        {shownOrder.map((key) => (
-          <button
-            key={key}
-            type="button"
-            className={`top-status-button${open === key ? " is-open" : ""}`}
-            data-tip={key === "games" ? "正在运行的实例" : "下载任务"}
-            data-tip-side="bottom"
-            aria-label={key === "games" ? "正在运行的实例" : "下载任务"}
-            aria-haspopup="dialog"
-            aria-expanded={open === key}
-            onClick={() => toggle(key)}
-          >
-            <img src={key === "games" ? navGames : navTasks} alt="" width={16} height={16} />
-          </button>
-        ))}
+    <div ref={rootRef} className="top-status">
+      <div className="top-status-bar">
+        <button
+          type="button"
+          className={`top-status-tasks-btn${open === "tasks" ? " is-open" : ""}${
+            activeTasks.length > 0 ? " has-active" : ""
+          }`}
+          data-tip={activeTasks.length > 0 ? `下载任务（${activeTasks.length}）` : "下载任务"}
+          data-tip-side="bottom"
+          aria-label="下载任务"
+          aria-haspopup="dialog"
+          aria-expanded={open === "tasks"}
+          onClick={() => toggle("tasks")}
+        >
+          <SvgIcon src={downloadIcon} className="top-status-tasks-icon" />
+          {activeTasks.length > 0 ? <span className="top-status-badge-dot" aria-hidden="true" /> : null}
+        </button>
+
+        <button
+          type="button"
+          className={`top-status-games-pill${open === "games" ? " is-open" : ""}${
+            runningGames.length > 0 ? " is-running" : ""
+          }`}
+          aria-label="正在运行的实例"
+          aria-haspopup="dialog"
+          aria-expanded={open === "games"}
+          onClick={() => toggle("games")}
+        >
+          <span
+            className={`top-status-dot${runningGames.length > 0 ? " is-running" : ""}`}
+            aria-hidden="true"
+          />
+          <span className="top-status-games-label">{gamesLabel}</span>
+        </button>
       </div>
 
       {open ? (
         <div
           key={open}
-          className={`top-status-popover glass-surface glass-panel${closing ? " is-closing" : ""}`}
+          className={`top-status-popover${closing ? " is-closing" : ""}`}
           role="dialog"
           aria-label={title}
         >
@@ -306,22 +288,28 @@ export default function TopStatus() {
             <div className="top-status-list">
               {activeTasks.map((task) => {
                 const percent = taskPercent(task);
-                const isActive = task.status === "running" || task.status === "queued" || task.phase === "restoring";
+                const isActive =
+                  task.status === "running" || task.status === "queued" || task.phase === "restoring";
                 const showIndeterminate = isActive && percent === null;
                 const actions = TASK_ACTIONS.filter((action) =>
-                  task.allowedActions.includes(action.key)
+                  task.allowedActions.includes(action.key),
                 );
                 return (
                   <article className="top-status-item" key={task.id}>
                     <div className="top-status-item-head">
                       <span className="top-status-item-name">{task.name}</span>
-                      <span className="top-status-pill">{task.phase === "restoring" ? "正在恢复" : statusText(task.status)}</span>
+                      <span className="top-status-pill">
+                        {task.phase === "restoring" ? "正在恢复" : statusText(task.status)}
+                      </span>
                     </div>
                     <span className="top-status-meta">
                       {phaseText(task.phase)}
                       {percent === null
                         ? ""
-                        : task.status === "running" && task.progress && task.progress.total != null && task.progress.completed >= task.progress.total
+                        : task.status === "running" &&
+                            task.progress &&
+                            task.progress.total != null &&
+                            task.progress.completed >= task.progress.total
                           ? " · 正在校验收尾…"
                           : ` · ${percent}%`}
                     </span>
@@ -334,7 +322,9 @@ export default function TopStatus() {
                         <span className="top-status-fill is-indeterminate" />
                       </div>
                     ) : null}
-                    {task.error ? <p className="top-status-error">{formatTaskError(task.error.message)}</p> : null}
+                    {task.error ? (
+                      <p className="top-status-error">{formatTaskError(task.error.message)}</p>
+                    ) : null}
                     {actions.length > 0 ? (
                       <div className="top-status-actions">
                         {actions.map((action) => (

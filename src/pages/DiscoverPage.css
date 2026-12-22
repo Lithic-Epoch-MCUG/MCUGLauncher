@@ -28,16 +28,17 @@
   gap: 3px;
   width: 100%;
   padding: 9px 10px;
-  border: 0;
+  border: 1px solid var(--app-line);
   border-radius: 9px;
-  background: rgb(255 255 255 / 34%);
+  background: var(--app-card);
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms linear;
+  transition: background-color 120ms linear, border-color 120ms linear;
 }
 
 .ann-row:hover {
-  background: rgb(255 255 255 / 60%);
+  border-color: var(--app-line-2);
+  background: color-mix(in srgb, var(--app-card) 94%, var(--app-ink) 6%);
 }
 
 .ann-title {
@@ -66,12 +67,9 @@
   width: 200px;
   min-height: 154px;
   padding: 11px;
-  border: 0;
+  border: 1px solid var(--app-line);
   border-radius: 9px;
-  background-color: rgb(255 255 255 / 52%);
-  background-image: var(--app-glass-grain);
-  background-size: 160px 160px;
-  backdrop-filter: blur(20px) saturate(135%);
+  background-color: var(--app-card);
 }
 
 .server-head {
@@ -123,9 +121,9 @@
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 1px solid rgb(20 30 42 / 10%);
+  border: 1px solid var(--app-line);
   border-radius: 8px;
-  background: rgb(255 255 255 / 66%);
+  background: var(--app-bg);
   color: var(--app-ink-2);
   cursor: pointer;
   transition:
@@ -141,8 +139,8 @@
 }
 
 .server-action-btn:hover:not(:disabled) {
-  border-color: rgb(20 30 42 / 22%);
-  background: rgb(255 255 255 / 92%);
+  border-color: var(--app-line-2);
+  background: color-mix(in srgb, var(--app-bg) 88%, var(--app-ink) 12%);
   color: var(--app-ink);
 }
 
@@ -200,7 +198,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 9px;
   padding: 6px 0;
-  border-bottom: 1px solid #e7eef4;
+  border-bottom: 1px solid var(--app-line);
 }
 
 .rec-row:last-child {

@@ -16,6 +16,7 @@ import { launchGame } from "../api/commands/launch";
 import { pickSave } from "../api/commands/pathPicker";
 import { openFolder as openFolderCommand } from "../api/commands/settings";
 import { listInstanceMods, selectInstance as selectInstanceCommand } from "../api/commands/state";
+import { onInstanceModsPatch } from "../api/shellBridge";
 import banIcon from "../assets/icons/ui/ban.svg";
 import checkIcon from "../assets/icons/ui/check.svg";
 import cubeIcon from "../assets/icons/ui/cube.svg";
@@ -198,7 +199,34 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     void loadInstanceMods(selected);
   }, [selected, loadOptions, loadInstanceMods]);
 
-  // 后端已优先提取 JAR 内嵌图标并按 SHA-1 精确查 Modrinth；仅对仍无图标的模组做前端名称搜索兜底
+  // 订阅后端按 SHA-1 分批从 Modrinth 拉取到的模组图标/标题，增量合并到已渲染的本地列表
+  useEffect(() => {
+    if (selected.length === 0) return;
+    return onInstanceModsPatch(({ instanceId, patches }) => {
+      if (instanceId !== selected || patches.length === 0) return;
+      const byId = new Map(patches.map((patch) => [patch.id, patch]));
+      setInstanceMods((previous) => {
+        if (!previous || previous.length === 0) return previous;
+        let changed = false;
+        const next = previous.map((mod) => {
+          const patch = byId.get(mod.id);
+          if (!patch) return mod;
+          const nextIcon = patch.icon ?? mod.icon;
+          const nextName = patch.name ?? mod.name;
+          const nextVersion = patch.version ?? mod.version;
+          if (nextIcon === mod.icon && nextName === mod.name && nextVersion === mod.version) {
+            return mod;
+          }
+          changed = true;
+          return { ...mod, icon: nextIcon, name: nextName, version: nextVersion };
+        });
+        return changed ? next : previous;
+      });
+    });
+  }, [selected]);
+
+  // 后端已先返回本地元数据并在后台按 SHA-1 增量补齐 Modrinth 图标；
+  // 稍作缓冲后仅对仍无图标的模组做前端名称搜索兜底，避免与后端精确查询重复请求
   useEffect(() => {
     if (shownTab !== "content" || !mods?.length) return;
     let cancelled = false;
@@ -226,14 +254,19 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
         return changed ? next : previous;
       });
     }
-    for (const mod of pending) {
-      void resolveModIcon(mod).then((url) => {
-        if (cancelled) return;
-        setModIcons((previous) => (previous[mod.id] === url ? previous : { ...previous, [mod.id]: url }));
-      });
-    }
+    if (pending.length === 0) return;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      for (const mod of pending) {
+        void resolveModIcon(mod).then((url) => {
+          if (cancelled) return;
+          setModIcons((previous) => (previous[mod.id] === url ? previous : { ...previous, [mod.id]: url }));
+        });
+      }
+    }, 2000);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [shownTab, mods]);
 

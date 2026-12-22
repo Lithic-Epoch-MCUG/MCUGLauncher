@@ -1,17 +1,26 @@
-use std::{
-    ffi::OsStr,
-    io,
-    path::{Path, PathBuf},
-};
+#[cfg(test)]
+use std::path::Path;
+use std::{ffi::OsStr, io, path::PathBuf};
 
-use tauri::State;
+use serde::Serialize;
+use tauri::{AppHandle, State};
 
+#[cfg(test)]
+use crate::model::ModInfo;
 use crate::{
-    core::instance_mods,
-    model::{ApiError, ModInfo, ResourceKeyInfo, ResourceSnapshot, SavedInfo},
+    commands::{EVENT_INSTANCE_MODS_PATCH, emit},
+    core::instance_mods::{self, ModMetadataPatch, PendingModLookup},
+    model::{ApiError, ResourceKeyInfo, ResourceSnapshot, SavedInfo},
     runtime::{Data, StateResource},
     state::Backend,
 };
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstanceModsPatchEvent {
+    instance_id: String,
+    patches: Vec<ModMetadataPatch>,
+}
 
 pub(super) fn registered_instance_path(
     data: &Data,
@@ -80,12 +89,71 @@ pub(super) fn file_error(field: &str, failure: io::Error) -> ApiError {
 
 #[tauri::command]
 pub async fn list_instance_mods(
+    app: AppHandle,
     backend: State<'_, Backend>,
     instance_id: String,
 ) -> Result<ResourceSnapshot, ApiError> {
-    list_with_scanner(&backend, &instance_id, instance_mods::scan).await
+    let (snapshot, pending) = list_local_with_pending(&backend, &instance_id).await?;
+    if !pending.is_empty() {
+        let target_instance_id = instance_id.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            instance_mods::resolve_pending_in_batches(pending, |patches| {
+                emit(
+                    &app,
+                    EVENT_INSTANCE_MODS_PATCH,
+                    InstanceModsPatchEvent {
+                        instance_id: target_instance_id.clone(),
+                        patches,
+                    },
+                );
+            });
+        });
+    }
+    Ok(snapshot)
 }
 
+async fn list_local_with_pending(
+    backend: &Backend,
+    instance_id: &str,
+) -> Result<(ResourceSnapshot, Vec<PendingModLookup>), ApiError> {
+    for _ in 0..2 {
+        let (path, epoch, revision) = {
+            let data = backend.data.lock().unwrap();
+            (
+                registered_instance_path(&data, instance_id)?,
+                data.epoch.clone(),
+                data.revisions.instance_mods,
+            )
+        };
+
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            let root = instance_mods::game_dir(&path)?;
+            instance_mods::scan_fast(&root)
+        })
+        .await
+        .map_err(|failure| ApiError {
+            code: "INTERNAL_ERROR".into(),
+            message: failure.to_string(),
+            retryable: false,
+            field_errors: Default::default(),
+        })?;
+
+        let data = backend.data.lock().unwrap();
+        if data.epoch == epoch && data.revisions.instance_mods == revision {
+            let (items, pending) = result.map_err(|failure| file_error("instanceId", failure))?;
+            return Ok((data.resource_snapshot(revision, items), pending));
+        }
+    }
+
+    Err(ApiError {
+        code: "BUSY".into(),
+        message: "模组目录正在变化，请重试".into(),
+        retryable: true,
+        field_errors: Default::default(),
+    })
+}
+
+#[cfg(test)]
 async fn list_with_scanner(
     backend: &Backend,
     instance_id: &str,

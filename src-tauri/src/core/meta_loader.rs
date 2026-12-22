@@ -1,8 +1,9 @@
 //! Fabric 和 Quilt 的官方 Meta API 与继承式客户端配置。
 
-use std::{fs, io, path::Path, time::Duration};
+use std::{cmp::Ordering, fs, io, path::Path, time::Duration};
 
 use reqwest::{Url, blocking::Client};
+use semver::Version;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -69,11 +70,14 @@ impl MetaLoader {
             .error_for_status()
             .and_then(reqwest::blocking::Response::json)
             .map_err(io::Error::other)?;
-        Ok(entries
+        let mut versions: Vec<String> = entries
             .into_iter()
             .map(|entry| entry.loader.version)
             .filter(|version| safe_component(version))
-            .collect())
+            .collect();
+        sort_versions_desc(&mut versions);
+        versions.dedup();
+        Ok(versions)
     }
 
     pub(crate) fn install(
@@ -225,6 +229,19 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
+fn sort_versions_desc(versions: &mut [String]) {
+    versions.sort_by(|a, b| compare_versions_desc(a, b));
+}
+
+fn compare_versions_desc(a: &str, b: &str) -> Ordering {
+    match (Version::parse(a), Version::parse(b)) {
+        (Ok(va), Ok(vb)) => vb.cmp(&va).then_with(|| b.cmp(a)),
+        (Ok(_), Err(_)) => Ordering::Less,
+        (Err(_), Ok(_)) => Ordering::Greater,
+        (Err(_), Err(_)) => b.cmp(a),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,5 +254,40 @@ mod tests {
         );
         assert!(maven_path("net..fabricmc:intermediary:1.21.4").is_none());
         assert!(maven_path("net.fabricmc:intermediary:../bad").is_none());
+    }
+
+    #[test]
+    fn sorts_quilt_versions_by_descending_semver() {
+        let mut versions: Vec<String> = [
+            "0.20.0-beta.9",
+            "0.20.0-beta.7",
+            "0.20.0-beta.8",
+            "0.20.0-beta.1",
+            "0.20.0-beta.2",
+            "0.24.0",
+            "0.20.2-beta.1",
+            "0.20.0-beta.5",
+            "0.20.0-beta.10",
+            "0.20.0",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        sort_versions_desc(&mut versions);
+        assert_eq!(
+            versions,
+            vec![
+                "0.24.0",
+                "0.20.2-beta.1",
+                "0.20.0",
+                "0.20.0-beta.10",
+                "0.20.0-beta.9",
+                "0.20.0-beta.8",
+                "0.20.0-beta.7",
+                "0.20.0-beta.5",
+                "0.20.0-beta.2",
+                "0.20.0-beta.1",
+            ]
+        );
     }
 }

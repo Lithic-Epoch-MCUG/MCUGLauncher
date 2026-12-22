@@ -162,7 +162,7 @@
   padding: 12px;
   border: 1px solid var(--app-line);
   border-radius: 10px;
-  background: rgb(255 255 255 / 45%);
+  background: var(--app-bg);
 }
 
 .java-inline-results {
@@ -173,7 +173,7 @@
 }
 
 .java-list-group {
-  background: rgb(20 30 42 / 4%);
+  background: rgb(128 140 156 / 10%);
 }
 
 .java-list-item {

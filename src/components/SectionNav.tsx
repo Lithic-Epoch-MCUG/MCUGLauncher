@@ -35,7 +35,7 @@ export default function SectionNav({ groups, active, onSelect, title, label }: S
               aria-current={item.key === active ? "true" : undefined}
               onClick={() => onSelect(item.key)}
             >
-              {item.icon ? <img className="section-icon" src={item.icon} alt="" width={16} height={16} /> : null}
+              {item.icon ? <SvgIcon src={item.icon} className="section-icon" /> : null}
               <span className="section-label">{item.label}</span>
               {item.jump ? (
                 <span className="section-jump" aria-hidden="true">

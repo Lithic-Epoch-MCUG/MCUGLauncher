@@ -210,12 +210,9 @@
   gap: 4px;
   align-self: flex-start;
   padding: 3px;
+  border: 1px solid var(--app-line);
   border-radius: 999px;
-  background-color: var(--app-glass-strong);
-  background-image: var(--app-glass-grain);
-  background-size: 160px 160px;
-  backdrop-filter: var(--app-glass-blur);
-  box-shadow: var(--shadow-card);
+  background-color: var(--app-card);
 }
 
 .tab-indicator {
@@ -224,7 +221,7 @@
   bottom: 3px;
   left: 0;
   border-radius: 999px;
-  background: rgb(20 30 42 / 12%);
+  background: rgb(128 140 156 / 18%);
   transition:
     transform 200ms cubic-bezier(0.22, 0.88, 0.3, 1),
     width 200ms cubic-bezier(0.22, 0.88, 0.3, 1);

@@ -39,8 +39,9 @@
   display: inline-flex;
   gap: 2px;
   padding: 2px;
+  border: 1px solid var(--app-line);
   border-radius: 8px;
-  background: rgb(18 31 43 / 6%);
+  background: rgb(128 140 156 / 10%);
 }
 
 .account-view-toggle button {
@@ -61,9 +62,8 @@
 }
 
 .account-view-toggle button.is-active {
-  background: #fff;
+  background: var(--app-card);
   color: var(--app-accent-deep);
-  box-shadow: 0 1px 3px rgb(18 31 43 / 14%);
 }
 
 .account-status {
@@ -196,9 +196,9 @@
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 1px solid rgb(20 30 42 / 10%);
+  border: 1px solid var(--app-line);
   border-radius: 8px;
-  background: rgb(255 255 255 / 66%);
+  background: var(--app-bg);
   color: var(--app-ink-2);
   cursor: pointer;
   transition:
@@ -213,8 +213,8 @@
 }
 
 .account-icon-btn:hover:not(:disabled) {
-  border-color: rgb(20 30 42 / 22%);
-  background: rgb(255 255 255 / 92%);
+  border-color: var(--app-line-2);
+  background: color-mix(in srgb, var(--app-bg) 88%, var(--app-ink) 12%);
   color: var(--app-ink);
 }
 
@@ -311,7 +311,7 @@
 }
 
 .account-add-close:hover {
-  background: rgb(18 31 43 / 7%);
+  background: rgb(128 140 156 / 14%);
   color: var(--app-ink);
 }
 
@@ -348,7 +348,7 @@
   gap: 4px;
   padding: 4px;
   border-radius: 10px;
-  background: rgb(18 31 43 / 6%);
+  background: rgb(128 140 156 / 12%);
 }
 
 .account-add-tab {
@@ -384,11 +384,10 @@
 }
 
 .account-add-tab.is-active {
-  border-color: rgb(18 31 43 / 8%);
-  background: #fff;
+  border-color: var(--app-line);
+  background: var(--app-card);
   color: var(--app-ink);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgb(18 31 43 / 10%);
 }
 
 .account-add-tab:disabled {
