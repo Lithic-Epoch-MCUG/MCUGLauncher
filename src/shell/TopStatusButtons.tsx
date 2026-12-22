@@ -3,6 +3,7 @@ import downloadIcon from "../assets/icons/ui/download.svg";
 import SvgIcon from "../components/SvgIcon";
 import { stopGame } from "../api/commands/games";
 import { taskAction } from "../api/commands/tasks";
+import { translate, useI18n } from "../i18n";
 import { useLauncher } from "../state/launcher";
 import type { GameSessionInfo, TaskInfo } from "@mcugl/plugin-sdk/generated";
 import "./TopStatusButtons.css";
@@ -15,56 +16,18 @@ const EXIT_MS = 140;
 /** 这些状态的任务已经结束，不再计入活动下载任务。 */
 const TERMINAL_TASKS = new Set(["succeeded", "failed", "cancelled"]);
 
-const TASK_ACTIONS: { key: string; label: string }[] = [
-  { key: "pause", label: "暂停" },
-  { key: "resume", label: "继续" },
-  { key: "retry", label: "重试" },
-  { key: "cancel", label: "取消" },
-  { key: "delete", label: "删除" },
-];
-
-const TASK_STATUS: Record<string, string> = {
-  queued: "排队中",
-  running: "进行中",
-  paused: "已暂停",
-  cancelling: "正在取消",
-  succeeded: "已完成",
-  failed: "失败",
-  cancelled: "已取消",
-};
-
-const TASK_PHASE: Record<string, string> = {
-  waiting: "等待开始",
-  queued: "排队中",
-  running: "进行中",
-  paused: "已暂停",
-  manifest: "正在获取版本清单",
-  metadata: "正在读取版本信息",
-  assetIndex: "正在获取资源索引",
-  downloading: "正在下载文件",
-  installerDownload: "正在下载安装器",
-  preparingBase: "正在准备基础版本",
-  runningInstaller: "正在运行加载器安装程序",
-  publishingLibraries: "正在写入依赖库",
-  loaderProfile: "正在获取加载器配置",
-  readingPack: "正在解析整合包",
-  downloadingPack: "正在下载整合包文件",
-  extractingPack: "正在解压整合包",
-  verifying: "正在校验文件",
-  committing: "正在写入并收尾",
-  restoring: "正在读取下载记录",
-  recoveryFailed: "恢复失败，可重试",
-  succeeded: "已完成",
-  failed: "已失败",
-  cancelled: "已取消",
-};
+const TASK_ACTION_KEYS = ["pause", "resume", "retry", "cancel", "delete"] as const;
 
 function statusText(value: string): string {
-  return TASK_STATUS[value] ?? value;
+  const key = `topStatus.status.${value}`;
+  const text = translate(key);
+  return text === key ? value : text;
 }
 
 function phaseText(phase: string): string {
-  return TASK_PHASE[phase] ?? phase;
+  const key = `topStatus.phase.${phase}`;
+  const text = translate(key);
+  return text === key ? phase : text;
 }
 
 function formatTaskError(message: string): string {
@@ -72,13 +35,13 @@ function formatTaskError(message: string): string {
   if (reqwestMatch) {
     try {
       const host = new URL(reqwestMatch[1]).host;
-      return `无法连接到 ${host}，请检查网络或代理设置后重试。`;
+      return translate("topStatus.errorConnectHost", { host });
     } catch {
-      return `网络请求失败，请检查网络或代理设置后重试。（${reqwestMatch[1]}）`;
+      return translate("topStatus.errorNetworkUrl", { url: reqwestMatch[1] });
     }
   }
   if (/timed out|timeout/i.test(message)) {
-    return "网络请求超时，请检查网络或代理设置后重试。";
+    return translate("topStatus.errorTimeout");
   }
   return message;
 }
@@ -98,6 +61,7 @@ function taskPercent(task: TaskInfo): number | null {
  */
 export default function TopStatus() {
   const { games, tasks, instances, refreshGames, refreshTasks } = useLauncher();
+  const { t } = useI18n();
   const rootRef = useRef<HTMLDivElement>(null);
 
   const runningGames = games.filter((game) => game.status === "running");
@@ -163,7 +127,7 @@ export default function TopStatus() {
     };
   }, [open, closePanel]);
 
-  const title = open === "games" ? "正在运行的实例" : "下载任务";
+  const title = open === "games" ? t("topStatus.runningInstances") : t("topStatus.downloadTasks");
 
   const toggle = (key: StatusKey) => {
     setStatus("");
@@ -177,10 +141,10 @@ export default function TopStatus() {
 
   const gamesLabel =
     runningGames.length === 0
-      ? "没有运行中的实例"
+      ? t("topStatus.noRunningInstances")
       : runningGames.length === 1
         ? instanceName(runningGames[0].instanceId)
-        : `正在运行 ${runningGames.length} 个实例`;
+        : t("topStatus.runningCount", { count: runningGames.length });
 
   const closeGame = async (game: GameSessionInfo) => {
     setBusy(`stop:${game.sessionId}`);
@@ -218,9 +182,13 @@ export default function TopStatus() {
           className={`top-status-tasks-btn${open === "tasks" ? " is-open" : ""}${
             activeTasks.length > 0 ? " has-active" : ""
           }`}
-          data-tip={activeTasks.length > 0 ? `下载任务（${activeTasks.length}）` : "下载任务"}
+          data-tip={
+            activeTasks.length > 0
+              ? t("topStatus.downloadTasksCount", { count: activeTasks.length })
+              : t("topStatus.downloadTasks")
+          }
           data-tip-side="bottom"
-          aria-label="下载任务"
+          aria-label={t("topStatus.downloadTasks")}
           aria-haspopup="dialog"
           aria-expanded={open === "tasks"}
           onClick={() => toggle("tasks")}
@@ -234,7 +202,7 @@ export default function TopStatus() {
           className={`top-status-games-pill${open === "games" ? " is-open" : ""}${
             runningGames.length > 0 ? " is-running" : ""
           }`}
-          aria-label="正在运行的实例"
+          aria-label={t("topStatus.runningInstances")}
           aria-haspopup="dialog"
           aria-expanded={open === "games"}
           onClick={() => toggle("games")}
@@ -256,17 +224,17 @@ export default function TopStatus() {
         >
           {open === "games" ? (
             runningGames.length === 0 ? (
-              <p className="top-status-empty">当前没有正在运行的实例。</p>
+              <p className="top-status-empty">{t("topStatus.noRunningEmpty")}</p>
             ) : (
               <div className="top-status-list">
                 {runningGames.map((game) => (
                   <article className="top-status-item" key={game.sessionId}>
                     <div className="top-status-item-head">
                       <span className="top-status-item-name">{instanceName(game.instanceId)}</span>
-                      <span className="top-status-pill">运行中</span>
+                      <span className="top-status-pill">{t("topStatus.running")}</span>
                     </div>
                     <span className="top-status-meta">
-                      {game.pid === null ? "PID 未知" : `PID ${game.pid}`}
+                      {game.pid === null ? t("topStatus.pidUnknown") : t("topStatus.pidValue", { pid: game.pid })}
                     </span>
                     <div className="top-status-actions">
                       <button
@@ -275,7 +243,7 @@ export default function TopStatus() {
                         disabled={busy !== ""}
                         onClick={() => void closeGame(game)}
                       >
-                        关闭游戏
+                        {t("topStatus.stopGame")}
                       </button>
                     </div>
                   </article>
@@ -283,7 +251,7 @@ export default function TopStatus() {
               </div>
             )
           ) : activeTasks.length === 0 ? (
-            <p className="top-status-empty">当前没有排队或运行中的任务。</p>
+            <p className="top-status-empty">{t("topStatus.noTasksEmpty")}</p>
           ) : (
             <div className="top-status-list">
               {activeTasks.map((task) => {
@@ -291,15 +259,15 @@ export default function TopStatus() {
                 const isActive =
                   task.status === "running" || task.status === "queued" || task.phase === "restoring";
                 const showIndeterminate = isActive && percent === null;
-                const actions = TASK_ACTIONS.filter((action) =>
-                  task.allowedActions.includes(action.key),
+                const actions = TASK_ACTION_KEYS.filter((key) =>
+                  task.allowedActions.includes(key),
                 );
                 return (
                   <article className="top-status-item" key={task.id}>
                     <div className="top-status-item-head">
                       <span className="top-status-item-name">{task.name}</span>
                       <span className="top-status-pill">
-                        {task.phase === "restoring" ? "正在恢复" : statusText(task.status)}
+                        {task.phase === "restoring" ? t("topStatus.restoring") : statusText(task.status)}
                       </span>
                     </div>
                     <span className="top-status-meta">
@@ -310,7 +278,7 @@ export default function TopStatus() {
                             task.progress &&
                             task.progress.total != null &&
                             task.progress.completed >= task.progress.total
-                          ? " · 正在校验收尾…"
+                          ? t("topStatus.verifyingSuffix")
                           : ` · ${percent}%`}
                     </span>
                     {percent !== null ? (
@@ -327,15 +295,15 @@ export default function TopStatus() {
                     ) : null}
                     {actions.length > 0 ? (
                       <div className="top-status-actions">
-                        {actions.map((action) => (
+                        {actions.map((actionKey) => (
                           <button
-                            key={action.key}
+                            key={actionKey}
                             type="button"
                             className="top-status-action"
                             disabled={busy !== ""}
-                            onClick={() => void actTask(task, action.key)}
+                            onClick={() => void actTask(task, actionKey)}
                           >
-                            {action.label}
+                            {t(`topStatus.actions.${actionKey}`)}
                           </button>
                         ))}
                       </div>

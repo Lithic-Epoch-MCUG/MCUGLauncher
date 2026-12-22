@@ -8,6 +8,7 @@ import {
   useVanillaReleaseTimeShown,
 } from "../../shell/releaseTimePreference";
 import { setJavaArchShown, useJavaArchShown } from "../../shell/javaDisplayPreference";
+import { useI18n } from "../../i18n";
 import SettingRow from "./SettingRow";
 import SettingsCard from "./SettingsCard";
 import { useSettingsStatus } from "./useSettingsStatus";
@@ -56,6 +57,7 @@ function setHostRecordingFlag(recording: boolean) {
 
 /** 开发者选项：调试显示偏好、前端包逃生快捷键与运行日志。 */
 export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
+  const { t } = useI18n();
   const showReleaseTime = useVanillaReleaseTimeShown();
   const showJavaArch = useJavaArchShown();
   const { say } = useSettingsStatus();
@@ -92,7 +94,7 @@ export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
       setEscapeEnabled(saved.enabled);
       setEscapeShortcutState(saved.shortcut);
     } catch {
-      setShortcutHint("保存快捷键失败，请重试");
+      setShortcutHint(t("settings.developer.saveShortcutFailed"));
     }
   };
 
@@ -113,7 +115,7 @@ export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
       if (MODIFIER_KEYS.has(e.key)) return;
       const combo = formatKeyEvent(e);
       if (!combo) {
-        setShortcutHint("请至少包含一个修饰键（Ctrl / Alt / Shift / Meta）");
+        setShortcutHint(t("settings.developer.shortcutNeedModifier"));
         return;
       }
       setRecordingShortcut(false);
@@ -143,30 +145,20 @@ export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
   if (!active) return null;
 
   const escapeSubtitle = recordingShortcut
-    ? shortcutHint || "请按下包含修饰键的新组合键，按 Esc 取消"
-    : shortcutHint || "窗口级快捷键，在第三方前端界面下强制切回官方前端包（默认关闭）";
+    ? shortcutHint || t("settings.developer.shortcutRecordingHint")
+    : shortcutHint || t("settings.developer.shortcutDefaultHint");
 
   return (
     <div className="settings-cards">
-      <SettingsCard
-        title={
-          <>
-            开发者选项
-          </>
-        }
-      >
+      <SettingsCard title={t("settings.developer.cardTitle")}>
         <SettingRow
-          title={
-            <>
-              原版列表显示发布时分秒
-            </>
-          }
+          title={t("settings.developer.showReleaseTime")}
           control={
             <button
               type="button"
               role="switch"
               aria-checked={showReleaseTime}
-              aria-label="原版列表显示发布时分秒"
+              aria-label={t("settings.developer.showReleaseTime")}
               className={`switch${showReleaseTime ? " on" : ""}`}
               onClick={() => setVanillaReleaseTimeShown(!showReleaseTime)}
             >
@@ -175,17 +167,13 @@ export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
           }
         />
         <SettingRow
-          title={
-            <>
-              显示本机Java架构
-            </>
-          }
+          title={t("settings.developer.showJavaArch")}
           control={
             <button
               type="button"
               role="switch"
               aria-checked={showJavaArch}
-              aria-label="显示本机Java架构"
+              aria-label={t("settings.developer.showJavaArch")}
               className={`switch${showJavaArch ? " on" : ""}`}
               onClick={() => setJavaArchShown(!showJavaArch)}
             >
@@ -194,25 +182,25 @@ export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
           }
         />
         <SettingRow
-          title="强制切回官方前端包快捷键"
+          title={t("settings.developer.escapeShortcutTitle")}
           control={
             <div className="shortcut-control">
               <button
                 type="button"
                 className={`btn ghost shortcut-bind-btn${recordingShortcut ? " recording" : ""}`}
-                data-tip="点击后按下新组合键以修改键位"
+                data-tip={t("settings.developer.escapeShortcutTip")}
                 onClick={() => {
                   setShortcutHint("");
                   setRecordingShortcut((prev) => !prev);
                 }}
               >
-                {recordingShortcut ? "按下组合键…" : escapeShortcut}
+                {recordingShortcut ? t("settings.developer.escapeShortcutRecording") : escapeShortcut}
               </button>
               <button
                 type="button"
                 role="switch"
                 aria-checked={escapeEnabled}
-                aria-label="启用强制切回官方前端包快捷键"
+                aria-label={t("settings.developer.escapeShortcutToggleAria")}
                 className={`switch${escapeEnabled ? " on" : ""}`}
                 onClick={() => void persistEscapeShortcut(!escapeEnabled, escapeShortcut)}
               >
@@ -225,13 +213,13 @@ export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
         </SettingRow>
       </SettingsCard>
 
-      <SettingsCard title="运行日志">
+      <SettingsCard title={t("settings.developer.logsCard")}>
         <SettingRow
-          title="启动器日志"
+          title={t("settings.developer.launcherLogTitle")}
           control={
             <div className="setting-control">
               <button type="button" className="btn primary" onClick={() => void readLog()}>
-                刷新
+                {t("common.refresh")}
               </button>
               <button
                 type="button"
@@ -242,12 +230,12 @@ export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
                   )
                 }
               >
-                打开
+                {t("settings.maintenance.openBtn")}
               </button>
             </div>
           }
         >
-          <span className="setting-subtitle">显示本次启动最近 500 条记录，或打开配置目录</span>
+          <span className="setting-subtitle">{t("settings.developer.launcherLogHint")}</span>
         </SettingRow>
         <AppTextarea className="log-box" readOnly value={log} />
       </SettingsCard>

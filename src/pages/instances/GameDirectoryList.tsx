@@ -1,4 +1,5 @@
 import { pickFolder } from "../../api/commands/pathPicker";
+import { useI18n } from "../../i18n";
 import { useToast } from "../../shell/toast";
 
 interface GameDirectoryListProps {
@@ -10,25 +11,26 @@ interface GameDirectoryListProps {
 
 export default function GameDirectoryList({ roots, activeRoot, pending, onOpen }: GameDirectoryListProps) {
   const { notify } = useToast();
+  const { t } = useI18n();
 
   const addDirectory = async () => {
     try {
-      const path = await pickFolder({ title: "选择游戏目录" });
+      const path = await pickFolder({ title: t("home.pickRootTitle") });
       if (path) onOpen(path);
     } catch (error) {
-      notify(error instanceof Error ? error.message : "无法打开目录选择器。");
+      notify(error instanceof Error ? error.message : t("home.pickRootFailed"));
     }
   };
 
   return (
     <div className="im-all">
       <div className="im-directory-header">
-        <h1 className="page-title">游戏目录</h1>
+        <h1 className="page-title">{t("instances.gameRoots")}</h1>
         <button type="button" className="btn primary" disabled={pending} onClick={() => void addDirectory()}>
-          添加游戏目录
+          {t("instances.addGameRootBtn")}
         </button>
       </div>
-      {roots.length === 0 ? <p className="muted">尚未添加游戏目录。</p> : null}
+      {roots.length === 0 ? <p className="muted">{t("instances.noGameRootsAdded")}</p> : null}
       <div className="im-all-list">
         {roots.map((path) => (
           <div key={path} className={`im-all-item${path === activeRoot ? " is-current" : ""}`}>
@@ -41,7 +43,7 @@ export default function GameDirectoryList({ roots, activeRoot, pending, onOpen }
             >
               <span className="im-all-text">
                 <span className="im-directory-path">{path}</span>
-                {path === activeRoot ? <span className="im-all-sub">当前游戏目录</span> : null}
+                {path === activeRoot ? <span className="im-all-sub">{t("instances.currentGameRoot")}</span> : null}
               </span>
             </button>
           </div>

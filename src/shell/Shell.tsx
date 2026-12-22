@@ -177,7 +177,7 @@ export default function Shell() {
 
   const openPackImport = useCallback(() => {
     if (!isTauri()) {
-      notify("请在桌面版中导入本地整合包。");
+      notify(t("shell.importDesktopOnly"));
       return;
     }
     if (mainWindowAcceptsPackDrops()) {
@@ -238,7 +238,7 @@ export default function Shell() {
           openPackImport();
           void sendWindowsFileDrop(transfer).then((sent) => {
             if (!sent) {
-              notify("无法读取拖入的文件路径，请在导入窗口选择文件。");
+              notify(t("shell.dropPathReadFailed"));
             }
           });
         }
@@ -355,11 +355,11 @@ export default function Shell() {
 
           <div className="shell-topbar-actions">
             <TopStatus />
-            <div className="shell-win-controls" aria-label="窗口控制">
+            <div className="shell-win-controls" aria-label={t("shell.windowControls")}>
               <button
                 type="button"
                 className="shell-win-btn"
-                aria-label="最小化"
+                aria-label={t("shell.minimize")}
                 onClick={() => void appWindow.minimize()}
               >
                 <SvgIcon src={winMinimizeIcon} className="shell-win-icon" />
@@ -367,7 +367,7 @@ export default function Shell() {
               <button
                 type="button"
                 className="shell-win-btn"
-                aria-label={maximized ? "还原窗口" : "最大化"}
+                aria-label={maximized ? t("shell.restore") : t("shell.maximize")}
                 onClick={() => void appWindow.toggleMaximize()}
               >
                 <SvgIcon src={maximized ? winRestoreIcon : winMaximizeIcon} className="shell-win-icon" />
@@ -375,7 +375,7 @@ export default function Shell() {
               <button
                 type="button"
                 className="shell-win-btn is-close"
-                aria-label="关闭窗口"
+                aria-label={t("shell.closeWindow")}
                 onClick={() => void appWindow.close()}
               >
                 <SvgIcon src={winCloseIcon} className="shell-win-icon" />
@@ -441,7 +441,7 @@ export default function Shell() {
               <div className="yggdrasil-drop-overlay" aria-hidden="true">
                 <div className="yggdrasil-drop-card">
                   <div className="yggdrasil-drop-title">
-                    {dragKind === "source" ? "松开以填写认证服务器" : "松开以导入整合包"}
+                    {dragKind === "source" ? t("shell.dropSource") : t("shell.dropPack")}
                   </div>
                 </div>
               </div>

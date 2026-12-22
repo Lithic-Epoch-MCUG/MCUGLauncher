@@ -24,6 +24,7 @@ import trashIcon from "../assets/icons/ui/trash.svg";
 import { AppInput, AppSelect } from "../components/AppInput";
 import SvgIcon from "../components/SvgIcon";
 import { LIMITS } from "../constants";
+import { useI18n } from "../i18n";
 import { useFadeSwap } from "../shell/fade";
 import { cleanJavaPath } from "../shell/javaDisplayPreference";
 import { useToast } from "../shell/toast";
@@ -54,11 +55,7 @@ const EMPTY_FORM: InstanceLaunchForm = {
   jvmArguments: "",
 };
 
-const TABS: (readonly [key: "content" | "launch" | "maintenance", label: string])[] = [
-  ["content", "内容"],
-  ["launch", "启动设置"],
-  ["maintenance", "维护"],
-];
+const TAB_KEYS = ["content", "launch", "maintenance"] as const;
 
 function validInstances(items: InstanceInfo[]): InstanceInfo[] {
   return items.filter((item) => item.name.length > 0 && !item.isPlaceholder);
@@ -85,6 +82,7 @@ interface InstancesPageProps {
 export default function InstancesPage({ selectedId, onSelectInstance }: InstancesPageProps) {
   const { overview, accounts, instances: instanceCatalog, mods: globalMods, refreshState, refreshSettingsResources } = useLauncher();
   const { notify } = useToast();
+  const { t } = useI18n();
   const [internalSelected, setInternalSelected] = useState("");
   const selected = selectedId !== undefined ? selectedId : internalSelected;
   /** 按当前查看的实例独立拉取模组列表，避免在实例管理器查看非当前启动实例时串用全局 mods。 */
@@ -128,15 +126,15 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
   const exportPack = async () => {
     try {
       const path = await pickSave({
-        title: "导出整合包",
+        title: t("instances.exportPackTitle"),
         defaultPath: `${current?.name || "instance"}.zip`,
-        filters: [{ name: "ZIP 整合包", extensions: ["zip"] }],
+        filters: [{ name: "ZIP", extensions: ["zip"] }],
       });
       if (!path) return;
       const result = await exportInstanceCommand(selected, path, exportServers, exportSaves);
       notify(result.message);
     } catch (error) {
-      notify(error instanceof Error ? error.message : "导出整合包失败。");
+      notify(error instanceof Error ? error.message : t("instances.exportPackFailed"));
     }
   };
 
@@ -166,8 +164,8 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
       server: info.settings.server,
       jvmArguments: info.settings.jvmArguments,
     });
-    if (announce) notify("已重新读取实例启动设置。");
-  }, [notify]);
+    if (announce) notify(t("instances.reloadedOptionsNotify"));
+  }, [notify, t]);
 
   const loadInstanceMods = useCallback(async (instanceId: string) => {
     if (instanceId.length === 0) {
@@ -184,11 +182,11 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     } catch (error) {
       if (seq !== modsReqSeq.current) return;
       setInstanceMods([]);
-      notify(error instanceof Error ? error.message : "读取实例模组列表失败。");
+      notify(error instanceof Error ? error.message : t("instances.loadModsFailed"));
     } finally {
       if (seq === modsReqSeq.current) setModsLoading(false);
     }
-  }, [notify]);
+  }, [notify, t]);
 
   useEffect(() => {
     if (selected.length === 0) return;
@@ -272,7 +270,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
 
   const refresh = async () => {
     await refreshState();
-    notify("状态已刷新。");
+    notify(t("instances.stateRefreshed"));
   };
 
   const changeInstance = async (instanceId: string) => {
@@ -289,9 +287,9 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
 
   const launch = async () => {
     if (selected.length === 0) return;
-    notify("正在准备启动…");
+    notify(t("instances.preparingLaunch"));
     const result = await launchGame(selected, overview?.activeAccountId ?? accounts?.[0]?.id ?? "");
-    notify(`启动请求已接受：${result.sessionId}`);
+    notify(t("instances.launchAccepted", { sessionId: result.sessionId }));
   };
 
   const toggleMod = async (modId: string, file: string, enabled: boolean) => {
@@ -303,7 +301,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
       const result = await toggleModCommand(selected, modId, enabled);
       await Promise.all([refreshSettingsResources(result.changed), loadInstanceMods(selected)]);
     } catch (error) {
-      notify(error instanceof Error ? error.message : "切换模组状态失败。");
+      notify(error instanceof Error ? error.message : t("instances.toggleModFailed"));
     } finally {
       setOptimisticEnabled((previous) => {
         if (!(key in previous)) return previous;
@@ -328,7 +326,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
       await Promise.all([refreshSettingsResources(result.changed), loadInstanceMods(selected)]);
       notify(`${result.message} ${name}`);
     } catch (error) {
-      notify(error instanceof Error ? error.message : "删除模组失败。");
+      notify(error instanceof Error ? error.message : t("instances.deleteModFailed"));
     } finally {
       setBusyModId(null);
     }
@@ -336,28 +334,28 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
 
   const saveOptions = async (overrideInherit?: boolean) => {
     if (!options) {
-      notify("请先重新读取此实例的启动设置。");
+      notify(t("instances.validation.reloadFirst"));
       return;
     }
     const nextInherit = overrideInherit ?? inherit;
     const name = form.displayName.trim();
     if (name.length === 0 || name.length > LIMITS.displayNameMax) {
-      notify(`实例显示名需为 1–${LIMITS.displayNameMax} 个字符。`);
+      notify(t("instances.validation.displayNameRange", { max: LIMITS.displayNameMax }));
       return;
     }
     const ram = Number.parseInt(form.ram, 10);
     if (!Number.isFinite(ram) || ram < LIMITS.ramMin || ram > LIMITS.ramMax) {
-      notify(`内存需在 ${LIMITS.ramMin}–${LIMITS.ramMax} MB 之间。`);
+      notify(t("instances.validation.ramRange", { min: LIMITS.ramMin, max: LIMITS.ramMax }));
       return;
     }
     const width = Number.parseInt(form.width, 10);
     if (!Number.isFinite(width) || width < LIMITS.windowWidthMin || width > LIMITS.windowWidthMax) {
-      notify(`窗口宽需在 ${LIMITS.windowWidthMin}–${LIMITS.windowWidthMax} 之间。`);
+      notify(t("instances.validation.widthRange", { min: LIMITS.windowWidthMin, max: LIMITS.windowWidthMax }));
       return;
     }
     const height = Number.parseInt(form.height, 10);
     if (!Number.isFinite(height) || height < LIMITS.windowHeightMin || height > LIMITS.windowHeightMax) {
-      notify(`窗口高需在 ${LIMITS.windowHeightMin}–${LIMITS.windowHeightMax} 之间。`);
+      notify(t("instances.validation.heightRange", { min: LIMITS.windowHeightMin, max: LIMITS.windowHeightMax }));
       return;
     }
     const result = await saveLaunchOptionsCommand(
@@ -380,13 +378,13 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     );
     await refreshState();
     await loadOptions(selected);
-    notify(nextInherit ? "已恢复使用全局启动设置。" : result.message);
+    notify(nextInherit ? t("instances.restoredGlobalLaunch") : result.message);
   };
 
   const clone = async () => {
     const name = cloneName.trim();
     if (name.length === 0) {
-      notify("请填写新实例名称。");
+      notify(t("instances.validation.cloneNameRequired"));
       return;
     }
     try {
@@ -422,7 +420,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
   const checkUpdates = async () => {
     setUpdates(null);
     setUpdatePreview(null);
-    notify("正在检查内容更新…");
+    notify(t("instances.maintenance.checkingUpdates"));
     const info = await checkUpdatesCommand(selected);
     setUpdates(info);
     setSelectedUpdates(info.items.filter((item) => item.available).map((item) => item.id));
@@ -431,11 +429,11 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
   const previewUpdates = async () => {
     if (!updates) return;
     if (selectedUpdates.length === 0) {
-      notify("请先选择更新项目。");
+      notify(t("instances.maintenance.selectUpdatesFirst"));
       return;
     }
     setUpdatePreview(null);
-    notify("正在解析更新及必需依赖…");
+    notify(t("instances.maintenance.resolvingUpdates"));
     const preview = await previewUpdatesCommand(updates.checkId, selectedUpdates);
     setUpdatePreview(preview);
   };
@@ -446,7 +444,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     setUpdatePreview(null);
     await applyUpdatesCommand(planId);
     await refreshState();
-    notify("更新任务已加入队列。");
+    notify(t("instances.maintenance.updatesQueued"));
   };
 
   const instances = instanceCatalog ? validInstances(instanceCatalog.items) : [];
@@ -456,13 +454,13 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     <div className="subpage">
       {embedded ? null : (
       <div className="stack" style={{ gap: 8 }}>
-        <h1 className="page-title">实例</h1>
+        <h1 className="page-title">{t("instances.title")}</h1>
         <div className="row" style={{ gap: 8 }}>
           <AppSelect value={selected}
             style={{ flex: 1 }}
             onChange={(event) => void changeInstance(event.target.value)}
           >
-            {instances.length === 0 ? <option value="">尚未安装实例</option> : null}
+            {instances.length === 0 ? <option value="">{t("instances.noneInstalled")}</option> : null}
             {instances.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.displayName}
@@ -471,7 +469,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
             ))}
           </AppSelect>
           <button type="button" className="btn primary" disabled={!current} onClick={() => void launch()}>
-            启动
+            {t("nav.home")}
           </button>
           <button
             type="button"
@@ -479,16 +477,21 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
             disabled={!current}
             onClick={() => void openFolderCommand("version").then((result) => notify(result.message))}
           >
-            版本文件夹
+            {t("instances.versionFolder")}
           </button>
           <button type="button" className="btn ghost" style={{ marginRight: 20 }} onClick={() => void refresh()}>
-            刷新
+            {t("common.refresh")}
           </button>
         </div>
         <p className="muted">
           {instances.length === 0
-            ? "尚未找到已安装实例。请先在下载页安装或导入整合包。"
-            : `共 ${instances.length} 个实例 · 当前 ${current?.displayName ?? selected} · ${current?.minecraft ?? ""} · ${current?.loader ?? ""}`}
+            ? t("instances.emptyHint")
+            : t("instances.summaryFull", {
+                count: instances.length,
+                name: current?.displayName ?? selected,
+                mc: current?.minecraft ?? "",
+                loader: current?.loader ?? "",
+              })}
         </p>
       </div>
       )}
@@ -500,7 +503,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
             style={{ transform: `translateX(${indicator.left}px)`, width: indicator.width }}
             aria-hidden="true"
           />
-          {TABS.map(([key, label]) => (
+          {TAB_KEYS.map((key) => (
             <button
               key={key}
               type="button"
@@ -508,20 +511,20 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
               className={`tab-pill-item${tab === key ? " active" : ""}`}
               onClick={() => setTab(key)}
             >
-              {label}
+              {t(`instances.tabs.${key}`)}
             </button>
           ))}
         </div>
       ) : (
         <div className="tabs" style={{ marginTop: 12 }}>
-          {TABS.map(([key, label]) => (
+          {TAB_KEYS.map((key) => (
             <button
               key={key}
               type="button"
               className={`tab ${tab === key ? "active" : ""}`}
               onClick={() => setTab(key)}
             >
-              {label}
+              {t(`instances.tabs.${key}`)}
             </button>
           ))}
         </div>
@@ -573,8 +576,8 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                           <button
                             type="button"
                             className={`mod-action-btn${effectiveEnabled ? " is-disable" : " is-enable"}`}
-                            data-tip={effectiveEnabled ? "禁用模组" : "启用模组"}
-                            aria-label={effectiveEnabled ? "禁用模组" : "启用模组"}
+                            data-tip={effectiveEnabled ? t("instances.disableMod") : t("instances.enableMod")}
+                            aria-label={effectiveEnabled ? t("instances.disableMod") : t("instances.enableMod")}
                             disabled={isBusy}
                             onClick={() => void toggleMod(mod.id, mod.file, !effectiveEnabled)}
                           >
@@ -583,8 +586,8 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                           <button
                             type="button"
                             className="mod-action-btn is-delete"
-                            data-tip="删除模组"
-                            aria-label="删除模组"
+                            data-tip={t("instances.deleteMod")}
+                            aria-label={t("instances.deleteMod")}
                             disabled={isBusy}
                             onClick={() => void deleteMod(mod.id, mod.name)}
                           >
@@ -595,9 +598,9 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                     );
                   })
                 ) : modsLoading ? (
-                  <div className="empty">正在读取模组列表…</div>
+                  <div className="empty">{t("instances.loadingMods")}</div>
                 ) : (
-                  <div className="empty">当前实例没有可管理的模组。</div>
+                  <div className="empty">{t("instances.noMods")}</div>
                 )}
               </div>
             </div>
@@ -622,20 +625,20 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
           <section className="card instance-card">
             <div className="instance-scroll">
               <div className="stack" style={{ gap: 10, paddingTop: 8 }}>
-                <span className="field-label">克隆为独立实例</span>
+                <span className="field-label">{t("instances.maintenance.cloneTitle")}</span>
                 <div className="row" style={{ gap: 8 }}>
-                  <AppInput placeholder="新实例名称"
+                  <AppInput placeholder={t("instances.maintenance.clonePlaceholder")}
                     value={cloneName}
                     onChange={(event) => setCloneName(event.target.value)}
                   />
                   <button type="button" className="btn primary" onClick={() => void clone()}>
-                    克隆
+                    {t("instances.maintenance.cloneBtn")}
                   </button>
                 </div>
                 <div className="row" style={{ gap: 14 }}>
                   <label className="checkbox">
                     <input type="checkbox" checked={cloneSaves} onChange={(event) => setCloneSaves(event.target.checked)} />
-                    包含存档
+                    {t("instances.maintenance.includeSaves")}
                   </label>
                   <label className="checkbox">
                     <input
@@ -643,15 +646,15 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                       checked={cloneServers}
                       onChange={(event) => setCloneServers(event.target.checked)}
                     />
-                    包含服务器列表
+                    {t("instances.maintenance.includeServers")}
                   </label>
                 </div>
 
-                <span className="field-label">导出整合包 ZIP</span>
+                <span className="field-label">{t("instances.maintenance.exportTitle")}</span>
                 <div className="row" style={{ gap: 14 }}>
                   <label className="checkbox">
                     <input type="checkbox" checked={exportSaves} onChange={(event) => setExportSaves(event.target.checked)} />
-                    包含存档
+                    {t("instances.maintenance.includeSaves")}
                   </label>
                   <label className="checkbox">
                     <input
@@ -659,7 +662,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                       checked={exportServers}
                       onChange={(event) => setExportServers(event.target.checked)}
                     />
-                    包含服务器列表
+                    {t("instances.maintenance.includeServers")}
                   </label>
                   <button
                     type="button"
@@ -667,12 +670,12 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                     disabled={!current}
                     onClick={() => void exportPack()}
                   >
-                    选择导出位置
+                    {t("instances.maintenance.chooseExportPath")}
                   </button>
                 </div>
 
-                <span className="field-label">卸载 / 删除版本</span>
-                <p className="muted">确认后将版本移入游戏目录下的 .mcugl-trash，保留共享数据。</p>
+                <span className="field-label">{t("instances.maintenance.uninstallTitle")}</span>
+                <p className="muted">{t("instances.maintenance.uninstallHint")}</p>
                 <button
                   type="button"
                   className="btn ghost"
@@ -680,12 +683,12 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                   disabled={!current}
                   onClick={() => void previewUninstall().catch((error: unknown) => notify(String(error)))}
                 >
-                  预览卸载范围
+                  {t("instances.maintenance.previewUninstall")}
                 </button>
                 <div className="stack" style={{ gap: 6 }}>
                   {uninstall ? (
                     <div className="stack" style={{ gap: 6 }}>
-                      <span className="field-label">卸载 {uninstall.name}</span>
+                      <span className="field-label">{t("instances.maintenance.uninstallTarget", { name: uninstall.name })}</span>
                       <p className="muted">{uninstall.notice}</p>
                       {uninstall.paths.map((path) => (
                         <span className="muted" key={path}>
@@ -698,7 +701,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                           checked={confirmed}
                           onChange={(event) => setConfirmed(event.target.checked)}
                         />
-                        我已检查删除范围并确认备份
+                        {t("instances.maintenance.confirmBackupCheck")}
                       </label>
                       <button
                         type="button"
@@ -707,16 +710,16 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                         disabled={!confirmed}
                         onClick={() => void applyUninstall()}
                       >
-                        确认卸载
+                        {t("instances.maintenance.confirmUninstall")}
                       </button>
                     </div>
                   ) : (
-                    <p className="muted">尚未生成卸载预览。</p>
+                    <p className="muted">{t("instances.maintenance.noUninstallPreview")}</p>
                   )}
                 </div>
 
-                <span className="field-label">内容更新</span>
-                <p className="muted">只检查通过启动器管理的内容；执行前会再次核对本地指纹。</p>
+                <span className="field-label">{t("instances.maintenance.updatesTitle")}</span>
+                <p className="muted">{t("instances.maintenance.updatesHint")}</p>
                 <button
                   type="button"
                   className="btn ghost"
@@ -724,12 +727,12 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                   disabled={!current}
                   onClick={() => void checkUpdates()}
                 >
-                  检查内容更新
+                  {t("instances.maintenance.checkUpdates")}
                 </button>
                 <div className="stack" style={{ gap: 6 }}>
                   {updates ? (
                     updates.items.length === 0 ? (
-                      <p className="muted">当前实例没有启动器管理的内容。</p>
+                      <p className="muted">{t("instances.maintenance.noManagedContent")}</p>
                     ) : (
                       <>
                         {updates.items.map((item) => (
@@ -755,19 +758,21 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                           style={{ alignSelf: "flex-start" }}
                           onClick={() => void previewUpdates()}
                         >
-                          生成所选更新预览
+                          {t("instances.maintenance.previewUpdates")}
                         </button>
                       </>
                     )
                   ) : (
-                    <p className="muted">尚未检查内容更新。</p>
+                    <p className="muted">{t("instances.maintenance.noUpdatesChecked")}</p>
                   )}
                 </div>
                 <div className="stack" style={{ gap: 6 }}>
                   {updatePreview ? (
                     <>
                       <span className="field-label">
-                        更新预览 · {(updatePreview.bytes / 1048576).toFixed(2)} MiB
+                        {t("instances.maintenance.updatePreviewTitle", {
+                          size: (updatePreview.bytes / 1048576).toFixed(2),
+                        })}
                       </span>
                       {updatePreview.changes.map((change) => (
                         <span className="muted" key={`${change.project}-${change.path}`}>
@@ -782,11 +787,11 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                         style={{ alignSelf: "flex-start" }}
                         onClick={() => void applyUpdates()}
                       >
-                        按预览加入更新队列
+                        {t("instances.maintenance.queueUpdates")}
                       </button>
                     </>
                   ) : (
-                    <p className="muted">尚未生成更新预览。</p>
+                    <p className="muted">{t("instances.maintenance.noUpdatePreview")}</p>
                   )}
                 </div>
               </div>

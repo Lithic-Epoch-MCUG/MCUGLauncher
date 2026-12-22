@@ -13,6 +13,7 @@ import { pickFolder } from "../api/commands/pathPicker";
 import { saveSettings } from "../api/commands/settings";
 import { selectInstance as selectInstanceCommand } from "../api/commands/state";
 import { taskAction } from "../api/commands/tasks";
+import { translate, useI18n } from "../i18n";
 import type { GameSessionInfo, InstanceInfo } from "../types/launcher";
 import {
   loadGameRootAliases,
@@ -56,16 +57,17 @@ interface TrackedLaunch {
 }
 
 function accountKindLabel(kind: string): string {
-  if (kind === "microsoft") return "微软账号";
-  if (kind === "offline") return "离线账号";
-  if (kind === "mua") return "外置登录";
-  return kind || "未登录";
+  if (kind === "microsoft") return translate("home.accountKind.microsoft");
+  if (kind === "offline") return translate("home.accountKind.offline");
+  if (kind === "mua" || kind === "external") return translate("home.accountKind.external");
+  return kind || translate("home.notLoggedIn");
 }
 
 /** 启动页：水平与垂直居中的三件套（左：账户头像悬停下拉；中：实例点击下拉；右：启动按钮）。 */
 export default function HomePage() {
   const { openAccount, openInstanceManager } = useNavigation();
   const { notify } = useToast();
+  const { t } = useI18n();
   const guideMode = useGuideMode();
   const { emitHook } = usePluginExtensions();
   const homeWidgets = usePluginWidgets("home.widget");
@@ -211,12 +213,12 @@ export default function HomePage() {
       if (!settledLaunchSessionsRef.current.has(tracked.sessionId)) {
         settledLaunchSessionsRef.current.add(tracked.sessionId);
         if (next.outcome === "succeeded") {
-          notify(`${tracked.name} 已启动`);
+          notify(t("home.launchedNotify", { name: tracked.name }));
         } else if (next.outcome === "failed") {
           notifiedCrashSessionsRef.current.add(tracked.sessionId);
-          notify(next.errorMessage || "游戏启动失败，请检查日志。");
+          notify(next.errorMessage || t("home.launchFailedNotify"));
         } else {
-          notify("已取消启动。");
+          notify(t("home.launchCancelledNotify"));
         }
       }
       setTracked((previous) =>
@@ -267,9 +269,9 @@ export default function HomePage() {
         setStoppingSessionId(null);
         observedRunningRef.current.delete(game.sessionId);
         if (game.status === "failed") {
-          notify(extractErrorMessage(game.error) || `${name} 异常退出。`);
+          notify(extractErrorMessage(game.error) || t("home.crashedNotify", { name }));
         } else {
-          notify(`${name} 已关闭`);
+          notify(t("home.stoppedNotify", { name }));
         }
         continue;
       }
@@ -279,7 +281,7 @@ export default function HomePage() {
         observedRunningRef.current.delete(game.sessionId);
         if (tracked?.sessionId !== game.sessionId && !notifiedCrashSessionsRef.current.has(game.sessionId)) {
           notifiedCrashSessionsRef.current.add(game.sessionId);
-          notify(extractErrorMessage(game.error) || `${runningName} 异常退出。`);
+          notify(extractErrorMessage(game.error) || t("home.crashedNotify", { name: runningName }));
         }
       } else if (game.status === "exited" || game.status === "stopped") {
         observedRunningRef.current.delete(game.sessionId);
@@ -315,14 +317,14 @@ export default function HomePage() {
   if (!overview || !accounts || !instanceCatalog) {
     return (
       <div className="home">
-        <div className="muted">正在加载启动器状态…</div>
+        <div className="muted">{t("home.loadingState")}</div>
       </div>
     );
   }
 
   const activeAccount = accounts.find((account) => account.id === overview.activeAccountId) ?? accounts[0];
-  const playerName = activeAccount?.player?.trim() || "未登录";
-  const playerKind = activeAccount ? accountKindLabel(activeAccount.kind) : "请添加或登录账号";
+  const playerName = activeAccount?.player?.trim() || t("home.notLoggedIn");
+  const playerKind = activeAccount ? accountKindLabel(activeAccount.kind) : t("home.addOrSignInHint");
   const activeSkinImage = avatar && !avatar.fallback ? avatar.image : "";
 
   const runningGame = current
@@ -353,7 +355,7 @@ export default function HomePage() {
       await refreshState();
       setInstanceOpen(false);
     } catch (error) {
-      notify(extractErrorMessage(error) || "切换实例失败。");
+      notify(extractErrorMessage(error) || t("home.switchInstanceFailed"));
     } finally {
       setSwitchingInstanceId("");
     }
@@ -362,7 +364,7 @@ export default function HomePage() {
   const launch = async () => {
     if (submittingRef.current || isLaunching || isStopping) return;
     if (!current) {
-      notify("请先安装或选择实例。");
+      notify(t("home.selectInstanceFirst"));
       return;
     }
     submittingRef.current = true;
@@ -382,7 +384,7 @@ export default function HomePage() {
         sessionId: result.sessionId,
         taskId: result.taskId,
         outcome: "active",
-        detail: "等待启动…",
+        detail: t("home.waitingLaunch"),
         targetProgress: 16,
         cancelRequested: false,
         settled: false,
@@ -390,7 +392,7 @@ export default function HomePage() {
       void Promise.allSettled([refreshTasks(), refreshGames()]);
     } catch (error) {
       emitHook("launch:after", { instanceId: current.id, accountId: launchAccountId, ok: false });
-      notify(extractErrorMessage(error) || "启动失败。");
+      notify(extractErrorMessage(error) || t("home.launchFailedGeneric"));
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -406,7 +408,7 @@ export default function HomePage() {
             ...previous,
             cancelRequested: true,
             outcome: "cancelling",
-            detail: "正在取消启动…",
+            detail: t("home.cancellingLaunch"),
           }
         : previous,
     );
@@ -428,7 +430,7 @@ export default function HomePage() {
       await stopGame(sessionId);
     } catch (error) {
       if (cancelFailed && !games.some((item) => item.sessionId === sessionId)) {
-        notify(extractErrorMessage(error) || extractErrorMessage(cancelFailed) || "取消启动失败。");
+        notify(extractErrorMessage(error) || extractErrorMessage(cancelFailed) || t("home.cancelLaunchFailed"));
       }
     }
     void Promise.allSettled([refreshTasks(), refreshGames()]);
@@ -440,11 +442,11 @@ export default function HomePage() {
     setStoppingSessionId(game.sessionId);
     try {
       await stopGame(game.sessionId);
-      notify(`正在关闭 ${name}…`);
+      notify(t("home.stoppingNotify", { name }));
       void refreshGames();
     } catch (error) {
       setStoppingSessionId(null);
-      notify(extractErrorMessage(error) || "关闭游戏失败。");
+      notify(extractErrorMessage(error) || t("home.stopGameFailed"));
     }
   };
 
@@ -459,9 +461,9 @@ export default function HomePage() {
       const result = await saveSettings({ root: path }, resourceVersions.settings?.revision ?? 0);
       await refreshSettingsResources(result.changed);
       setRootMenuOpen(false);
-      notify(`已切换到目录「${resolveGameRootName(path, rootAliases)}」`);
+      notify(t("home.switchedRootNotify", { name: resolveGameRootName(path, rootAliases) }));
     } catch (error) {
-      notify(extractErrorMessage(error) || "切换游戏目录失败。");
+      notify(extractErrorMessage(error) || t("home.switchRootFailed"));
     } finally {
       setSwitchingRoot(false);
     }
@@ -470,10 +472,10 @@ export default function HomePage() {
   const addGameRootFromHome = async () => {
     if (switchingRoot) return;
     try {
-      const picked = await pickFolder({ title: "选择游戏目录" });
+      const picked = await pickFolder({ title: t("home.pickRootTitle") });
       if (picked) await chooseGameRoot(picked);
     } catch (error) {
-      notify(extractErrorMessage(error) || "无法打开目录选择器。");
+      notify(extractErrorMessage(error) || t("home.pickRootFailed"));
     }
   };
 
@@ -509,7 +511,7 @@ export default function HomePage() {
             <button
               type="button"
               className={`home-avatar-btn${accountOpen ? " is-open" : ""}`}
-              aria-label={`当前账户：${playerName}`}
+              aria-label={t("home.currentAccountAria", { name: playerName })}
               aria-expanded={accountOpen}
               data-guide-tip="lmb+user"
               data-tip-side="top"
@@ -549,7 +551,7 @@ export default function HomePage() {
                     openAccount();
                   }}
                 >
-                  切换账户
+                  {t("home.switchAccount")}
                 </button>
               </div>
             ) : null}
@@ -579,7 +581,7 @@ export default function HomePage() {
               <SvgIcon src={cubeIcon} className="home-instance-icon" />
               <span className="home-instance-text">
                 <span className="home-instance-name">
-                  {current ? current.displayName || current.name : "选择实例"}
+                  {current ? current.displayName || current.name : t("home.selectInstance")}
                 </span>
                 {current ? (
                   <span className="home-instance-sub">
@@ -596,13 +598,13 @@ export default function HomePage() {
             {rootMenuPop.mounted ? (
               <div
                 role="listbox"
-                aria-label="选择游戏目录"
+                aria-label={t("home.selectGameRoot")}
                 className={`home-dropdown home-instance-pop${rootMenuPop.closing ? " is-closing" : ""}`}
               >
-                <div className="home-dropdown-head">选择游戏目录</div>
+                <div className="home-dropdown-head">{t("home.selectGameRoot")}</div>
                 <div className="home-instance-list">
                   {gameRoots.length === 0 ? (
-                    <div className="home-instance-empty">暂无已登记的游戏目录</div>
+                    <div className="home-instance-empty">{t("home.noGameRoots")}</div>
                   ) : (
                     gameRoots.map((path) => {
                       const selected = normalizeRootKey(path) === activeRootKey;
@@ -634,7 +636,7 @@ export default function HomePage() {
                     disabled={switchingRoot || !settings}
                     onClick={() => void addGameRootFromHome()}
                   >
-                    + 添加游戏目录
+                    {t("home.addGameRoot")}
                   </button>
                 </div>
               </div>
@@ -647,7 +649,7 @@ export default function HomePage() {
               >
                 <div className="home-instance-list">
                   {instances.length === 0 ? (
-                    <div className="home-instance-empty">当前目录暂无可用实例</div>
+                    <div className="home-instance-empty">{t("home.noInstancesInRoot")}</div>
                   ) : (
                     instances.map((item) => {
                       const selected = item.id === current?.id;
@@ -682,7 +684,7 @@ export default function HomePage() {
                       openInstanceManager(current?.id);
                     }}
                   >
-                    管理实例与目录
+                    {t("home.manageInstancesAndRoots")}
                   </button>
                 </div>
               </div>
@@ -694,11 +696,11 @@ export default function HomePage() {
                 className={`btn ghost home-guide-dismiss${instanceOpen || rootMenuOpen ? " is-hidden" : ""}`}
                 onClick={() => {
                   setGuideMode(false);
-                  notify("已关闭引导模式，可在「设置 → 外观」中重新开启。");
+                  notify(t("home.guideModeDismissed"));
                 }}
               >
                 <SvgIcon src={closeIcon} className="home-guide-dismiss-icon" />
-                <span>关闭引导模式</span>
+                <span>{t("home.dismissGuideMode")}</span>
               </button>
             ) : null}
           </div>
@@ -718,14 +720,14 @@ export default function HomePage() {
             />
             <span>
               {isCancelling
-                ? "正在取消…"
+                ? t("home.cancelling")
                 : isLaunching
-                  ? "取消启动"
+                  ? t("home.cancelLaunch")
                   : isStopping
-                    ? "正在关闭…"
+                    ? t("home.stopping")
                     : isRunning
-                      ? "停止游戏"
-                      : "启动游戏"}
+                      ? t("home.stopGame")
+                      : t("home.launchGame")}
             </span>
           </button>
         </div>

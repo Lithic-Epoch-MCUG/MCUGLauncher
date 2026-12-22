@@ -51,6 +51,21 @@ const BUILTIN_CODES = BUILTIN_PACKS.map((pack) => pack.code);
 
 type Vars = Record<string, string | number>;
 
+let activeLocale: Locale = 'zh-CN';
+let activeBundle: Record<string, unknown> | null = zhCN as unknown as Record<string, unknown>;
+
+export function getActiveLocale(): Locale {
+    return activeLocale;
+}
+
+/** 非 React 环境（工具函数 / 类组件）使用的翻译函数，自动跟随 I18nProvider 的当前语言。 */
+export function translate(key: string, vars?: Vars): string {
+    const text =
+        (activeBundle ? lookup(activeBundle, key) : undefined) ??
+        lookup(zhCN as unknown as Record<string, unknown>, key);
+    return text === undefined ? key : interpolate(text, vars);
+}
+
 function lookup(messages: Record<string, unknown>, key: string): string | undefined {
     const value = key.split('.').reduce<unknown>((node, part) => {
         if (node && typeof node === 'object' && part in (node as Record<string, unknown>)) {
@@ -80,19 +95,19 @@ export function parseLanguagePack(raw: string): LanguagePack {
     try {
         data = JSON.parse(raw);
     } catch {
-        throw new Error('不是合法的 JSON 文件。');
+        throw new Error(translate('i18nErrors.invalidJson'));
     }
-    if (!isRecord(data)) throw new Error('语言包必须是一个 JSON 对象。');
+    if (!isRecord(data)) throw new Error(translate('i18nErrors.mustBeObject'));
 
     const code = typeof data.code === 'string' ? data.code.trim() : '';
     if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(code)) {
-        throw new Error('缺少合法的 code，例如 zh-TW、en-GB。');
+        throw new Error(translate('i18nErrors.invalidCode'));
     }
     if (!isRecord(data.messages) || Object.keys(data.messages).length === 0) {
-        throw new Error('缺少 messages 对象；至少要包含一条翻译。');
+        throw new Error(translate('i18nErrors.missingMessages'));
     }
     if (BUILTIN_CODES.includes(code)) {
-        throw new Error(`${code} 是内置语言，无需导入。`);
+        throw new Error(translate('i18nErrors.builtinConflict', { code }));
     }
 
     const name = typeof data.name === 'string' && data.name.trim().length > 0 ? data.name.trim() : code;
@@ -212,6 +227,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     }, [locale]);
 
     const bundle = useMemo(() => packs.find((pack) => pack.code === locale)?.messages ?? null, [packs, locale]);
+    activeLocale = locale;
+    activeBundle = bundle;
     /** Minecraft 风格：语言名 (地区名)，两边都用该语言自己的写法 */
     const labelOf = useCallback((pack: LanguagePack) => {
         const self = pack.nativeName ?? pack.name ?? pack.code;

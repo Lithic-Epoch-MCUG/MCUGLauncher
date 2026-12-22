@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../../i18n";
 import type { LaunchToastOutcome } from "./launchFeedback";
 import "./LaunchToast.css";
 
@@ -22,25 +23,6 @@ interface LaunchToastProps {
   onExit: () => void;
 }
 
-function titleFor(name: string, outcome: LaunchToastOutcome): string {
-  switch (outcome) {
-    case "cancelling":
-      return "正在取消启动";
-    case "cancelled":
-      return "已取消启动";
-    case "succeeded":
-      return `已启动 ${name}`;
-    case "failed":
-      return "启动失败";
-    default:
-      return `正在启动 ${name}`;
-  }
-}
-
-/**
- * 启动进度的特殊 toast：浮在底部按钮栏上方，
- * 展示真实启动阶段与进度；靠右时从右侧横向进出，居中时从启动图标正上方纵向进出。
- */
 export default function LaunchToast({
   name,
   outcome,
@@ -48,6 +30,7 @@ export default function LaunchToast({
   targetProgress,
   onExit,
 }: LaunchToastProps) {
+  const { t } = useI18n();
   const [progress, setProgress] = useState(() => Math.min(96, Math.max(8, targetProgress)));
   const [leaving, setLeaving] = useState(false);
 
@@ -136,8 +119,23 @@ export default function LaunchToast({
     return () => window.clearTimeout(timer);
   }, [leaving]);
 
+  const title =
+    outcome === "cancelling"
+      ? t("launchToast.titleCancelling")
+      : outcome === "cancelled"
+        ? t("launchToast.titleCancelled")
+        : outcome === "succeeded"
+          ? t("launchToast.titleSucceeded", { name })
+          : outcome === "failed"
+            ? t("launchToast.titleFailed")
+            : t("launchToast.titleLaunching", { name });
+
   const statusLabel =
-    outcome === "failed" ? "失败" : outcome === "cancelled" ? "已取消" : `${Math.round(progress)}%`;
+    outcome === "failed"
+      ? t("launchToast.statusFailed")
+      : outcome === "cancelled"
+        ? t("launchToast.statusCancelled")
+        : `${Math.round(progress)}%`;
 
   return (
     <div
@@ -146,7 +144,7 @@ export default function LaunchToast({
       aria-live={outcome === "failed" ? "assertive" : "polite"}
     >
       <div className="launch-toast-row">
-        <span className="launch-toast-title">{titleFor(name, outcome)}</span>
+        <span className="launch-toast-title">{title}</span>
         <span className="launch-toast-pct">{statusLabel}</span>
       </div>
       {detail.length > 0 ? <p className="launch-toast-detail">{detail}</p> : null}

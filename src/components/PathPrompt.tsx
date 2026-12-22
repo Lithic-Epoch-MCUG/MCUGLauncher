@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useI18n } from "../i18n";
 import Field from "./Field";
 import Modal from "./Modal";
 
@@ -13,6 +14,7 @@ interface PathPromptProps {
 
 /** 路径输入弹层：浏览器预览无法调用原生文件对话框时的替代方案。 */
 export default function PathPrompt({ title, label, initial, hint, onCancel, onConfirm }: PathPromptProps) {
+  const { t } = useI18n();
   const [value, setValue] = useState(initial ?? "");
 
   return (
@@ -22,7 +24,7 @@ export default function PathPrompt({ title, label, initial, hint, onCancel, onCo
       footer={(close) => (
         <>
           <button type="button" className="btn ghost" onClick={() => close()}>
-            取消
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -30,7 +32,7 @@ export default function PathPrompt({ title, label, initial, hint, onCancel, onCo
             disabled={value.trim().length === 0}
             onClick={() => close(() => onConfirm(value.trim()))}
           >
-            确定
+            {t("common.ok")}
           </button>
         </>
       )}

@@ -18,6 +18,7 @@ import type {
     ResourceVersionsInfo,
 } from '../../types/launcher';
 import { isAprilFoolsId, resolveSnapshotTargetRelease } from '../vanillaThemes';
+import { getActiveLocale, translate, useI18n } from '../../i18n';
 import { formatTagLabel, getLoaderIcon, getTagIcon, isModLoaderTag } from './modIcons';
 import MarkdownView from './MarkdownView';
 import QuickDownloadDialog from './QuickDownloadDialog';
@@ -75,8 +76,6 @@ const LOADER_DISPLAY: Record<string, string> = {
     rift: 'Rift',
     iris: 'Iris',
     optifine: 'OptiFine',
-    minecraft: '原版',
-    vanilla: '原版',
 };
 
 const LOADER_RANK: Record<string, number> = {
@@ -90,16 +89,33 @@ const LOADER_RANK: Record<string, number> = {
 
 function formatLoaderLabel(raw: string): string {
     const key = raw.trim().toLowerCase();
-    return LOADER_DISPLAY[key] ?? (raw.length > 0 ? raw[0].toUpperCase() + raw.slice(1) : '通用');
+    if (key === 'minecraft' || key === 'vanilla') return translate('download.quickDownload.vanilla');
+    return LOADER_DISPLAY[key] ?? (raw.length > 0 ? raw[0].toUpperCase() + raw.slice(1) : translate('download.quickDownload.generic'));
 }
 
 function formatCompactCount(value: number): string {
     if (!Number.isFinite(value) || value <= 0) return '0';
-    if (value >= 100_000_000) {
-        return `${(value / 100_000_000).toFixed(2).replace(/\.?0+$/, '')}亿`;
+    if (getActiveLocale().toLowerCase().startsWith('zh')) {
+        if (value >= 100_000_000) {
+            return translate('download.detail.countBillion', {
+                n: (value / 100_000_000).toFixed(2).replace(/\.?0+$/, ''),
+            });
+        }
+        if (value >= 10_000) {
+            return translate('download.detail.countTenThousand', {
+                n: (value / 10_000).toFixed(1).replace(/\.0$/, ''),
+            });
+        }
+        return value.toLocaleString();
     }
-    if (value >= 10_000) {
-        return `${(value / 10_000).toFixed(1).replace(/\.0$/, '')}万`;
+    if (value >= 1_000_000_000) {
+        return `${(value / 1_000_000_000).toFixed(2).replace(/\.?0+$/, '')}B`;
+    }
+    if (value >= 1_000_000) {
+        return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+    }
+    if (value >= 1_000) {
+        return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
     }
     return value.toLocaleString();
 }
@@ -147,10 +163,12 @@ interface GameVersionBucket {
 function classifyGameVersion(gameVersion: string): GameVersionBucket {
     const trimmed = gameVersion.trim();
     if (!trimmed) {
-        return { majorLabel: '其他', groupVersionLabel: '其他', sortVersion: '', isSnapshot: true };
+        const other = translate('download.detail.other');
+        return { majorLabel: other, groupVersionLabel: other, sortVersion: '', isSnapshot: true };
     }
     if (isAprilFoolsId(trimmed)) {
-        return { majorLabel: '愚人节版', groupVersionLabel: '愚人节版', sortVersion: '', isSnapshot: true };
+        const af = translate('download.vanilla.aprilFools');
+        return { majorLabel: af, groupVersionLabel: af, sortVersion: '', isSnapshot: true };
     }
     if (isPureReleaseVersion(trimmed)) {
         return {
@@ -163,7 +181,7 @@ function classifyGameVersion(gameVersion: string): GameVersionBucket {
     const targetRelease = resolveSnapshotTargetRelease(trimmed);
     if (targetRelease) {
         const series = toMajorSeries(targetRelease);
-        const label = `${series} 快照版`;
+        const label = translate('download.detail.snapshotSuffix', { series });
         return {
             majorLabel: label,
             groupVersionLabel: label,
@@ -171,7 +189,8 @@ function classifyGameVersion(gameVersion: string): GameVersionBucket {
             isSnapshot: true,
         };
     }
-    return { majorLabel: '其他快照版', groupVersionLabel: '其他快照版', sortVersion: '', isSnapshot: true };
+    const otherSnapshots = translate('download.detail.otherSnapshots');
+    return { majorLabel: otherSnapshots, groupVersionLabel: otherSnapshots, sortVersion: '', isSnapshot: true };
 }
 
 function compareVersionDesc(a: string, b: string): number {
@@ -184,7 +203,7 @@ function compareVersionDesc(a: string, b: string): number {
                 Number.parseInt(match[2] ?? '0', 10),
                 Number.parseInt(match[3] ?? '0', 10),
             ],
-            isSnapshot: value.includes('快照'),
+            isSnapshot: value.includes('快照') || value.toLowerCase().includes('snapshot'),
         };
     };
     const pa = parse(a);
@@ -224,16 +243,16 @@ function formatEnvironmentPills(clientSide: string, serverSide: string): string[
     const c = clientSide.toLowerCase();
     const s = serverSide.toLowerCase();
     if (!c && !s) return [];
-    if (c === 'required' && s === 'unsupported') return ['仅客户端'];
-    if (c === 'unsupported' && s === 'required') return ['仅服务端'];
-    if (c === 'required' && s === 'required') return ['客户端与服务端'];
-    if (c === 'optional' && s === 'optional') return ['客户端或服务端'];
+    if (c === 'required' && s === 'unsupported') return [translate('download.detail.envClientOnly')];
+    if (c === 'unsupported' && s === 'required') return [translate('download.detail.envServerOnly')];
+    if (c === 'required' && s === 'required') return [translate('download.detail.envClientAndServer')];
+    if (c === 'optional' && s === 'optional') return [translate('download.detail.envClientOrServer')];
 
     const pills: string[] = [];
-    if (c === 'required') pills.push('客户端必需');
-    else if (c === 'optional') pills.push('客户端可选');
-    if (s === 'required') pills.push('服务端必需');
-    else if (s === 'optional') pills.push('服务端可选');
+    if (c === 'required') pills.push(translate('download.detail.envClientRequired'));
+    else if (c === 'optional') pills.push(translate('download.detail.envClientOptional'));
+    if (s === 'required') pills.push(translate('download.detail.envServerRequired'));
+    else if (s === 'optional') pills.push(translate('download.detail.envServerOptional'));
     return pills;
 }
 
@@ -256,7 +275,7 @@ function buildVersionGroups(items: ResourceVersionInfo[]): {
     const majorSet = new Set<string>();
 
     for (const item of items) {
-        const games = item.gameVersions && item.gameVersions.length > 0 ? item.gameVersions : ['其他'];
+        const games = item.gameVersions && item.gameVersions.length > 0 ? item.gameVersions : [''];
         const loaders = item.loaders && item.loaders.length > 0 ? item.loaders : [''];
         const preview = isPreviewVersion(item.versionType);
 
@@ -275,7 +294,7 @@ function buildVersionGroups(items: ResourceVersionInfo[]): {
                 const loaderKey = loader.trim().toLowerCase();
                 const loaderLabel = loaderKey.length > 0 ? formatLoaderLabel(loaderKey) : '';
                 const showPreviewSuffix = preview && !bucket.isSnapshot;
-                const title = [loaderLabel, bucket.groupVersionLabel, showPreviewSuffix ? '预览版' : '']
+                const title = [loaderLabel, bucket.groupVersionLabel, showPreviewSuffix ? translate('download.detail.previewSuffix') : '']
                     .filter((part) => part.length > 0)
                     .join(' ');
                 const key = `${loaderKey}|${bucket.groupVersionLabel}|${showPreviewSuffix ? 'preview' : 'release'}`;
@@ -303,8 +322,8 @@ function buildVersionGroups(items: ResourceVersionInfo[]): {
     const majors = [...majorSet].sort(compareVersionDesc);
     const groups = [...groupMap.values()].sort((a, b) => {
         const gameDiff = compareVersionDesc(
-            a.isSnapshot ? `${a.sortVersion} 快照版` : a.sortVersion,
-            b.isSnapshot ? `${b.sortVersion} 快照版` : b.sortVersion,
+            a.isSnapshot ? `${a.sortVersion} snapshot` : a.sortVersion,
+            b.isSnapshot ? `${b.sortVersion} snapshot` : b.sortVersion,
         );
         if (gameDiff !== 0) return gameDiff;
         if (a.preview !== b.preview) return a.preview ? 1 : -1;
@@ -345,6 +364,7 @@ export default function ContentDetail({
     onInstallToInstance,
     onBack,
 }: ContentDetailProps) {
+    const { t, locale } = useI18n();
     const [activeTab, setActiveTab] = useState<DetailTab>('description');
     const [selectedMajor, setSelectedMajor] = useState<string>('all');
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
@@ -355,7 +375,7 @@ export default function ContentDetail({
 
     const { majors, groups } = useMemo(
         () => buildVersionGroups(versions?.items ?? []),
-        [versions?.items],
+        [versions?.items, locale],
     );
 
     const visibleGroups = useMemo(
@@ -459,30 +479,32 @@ export default function ContentDetail({
 
     const envPills = useMemo(
         () => formatEnvironmentPills(detail?.clientSide ?? '', detail?.serverSide ?? ''),
-        [detail?.clientSide, detail?.serverSide],
+        [detail?.clientSide, detail?.serverSide, locale],
     );
 
     const externalLinks = useMemo(() => {
         if (!detail) return [];
         const links: Array<{ label: string; url: string; kind: string }> = [];
-        if (detail.issuesUrl) links.push({ label: '报告问题', url: detail.issuesUrl, kind: 'issues' });
-        if (detail.sourceUrl) links.push({ label: '查看源代码', url: detail.sourceUrl, kind: 'source' });
-        if (detail.wikiUrl) links.push({ label: '前往 Wiki', url: detail.wikiUrl, kind: 'wiki' });
+        if (detail.issuesUrl) links.push({ label: t('download.detail.linkIssues'), url: detail.issuesUrl, kind: 'issues' });
+        if (detail.sourceUrl) links.push({ label: t('download.detail.linkSource'), url: detail.sourceUrl, kind: 'source' });
+        if (detail.wikiUrl) links.push({ label: t('download.detail.linkWiki'), url: detail.wikiUrl, kind: 'wiki' });
         if (detail.discordUrl) {
-            links.push({ label: '加入 Discord 服务器', url: detail.discordUrl, kind: 'discord' });
+            links.push({ label: t('download.detail.linkDiscord'), url: detail.discordUrl, kind: 'discord' });
         }
         for (const donation of detail.donationUrls) {
             links.push({
-                label: donation.platform ? `${donation.platform} 赞助` : '赞助作者',
+                label: donation.platform
+                    ? t('download.detail.linkDonatePlatform', { platform: donation.platform })
+                    : t('download.detail.linkDonate'),
                 url: donation.url,
                 kind: 'donate',
             });
         }
         if (detail.projectUrl) {
-            links.push({ label: '在 Modrinth 查看', url: detail.projectUrl, kind: 'modrinth' });
+            links.push({ label: t('download.detail.linkModrinth'), url: detail.projectUrl, kind: 'modrinth' });
         }
         return links;
-    }, [detail]);
+    }, [detail, t]);
 
     const gallery = detail?.gallery ?? [];
     const hasSidebar =
@@ -547,7 +569,7 @@ export default function ContentDetail({
                         {displayDownloads ? (
                             <span className="dl-mr-stat">
                                 <SvgIcon src={downloadIcon} className="dl-mr-stat-ico" />
-                                <strong>{displayDownloads}</strong> 次下载
+                                <strong>{displayDownloads}</strong>{t('download.detail.downloadsSuffix')}
                             </span>
                         ) : null}
                         {displayFollowers ? (
@@ -555,7 +577,7 @@ export default function ContentDetail({
                                 <span className="dl-mr-heart" aria-hidden="true">
                                     ♥
                                 </span>
-                                <strong>{displayFollowers}</strong> 人关注
+                                <strong>{displayFollowers}</strong>{t('download.detail.followersSuffix')}
                             </span>
                         ) : null}
                         {categoryTags.slice(0, 3).map((tag) => {
@@ -584,13 +606,13 @@ export default function ContentDetail({
                         onClick={handlePrimaryAction}
                     >
                         <SvgIcon src={downloadIcon} className="dl-mr-btn-ico" />
-                        下载
+                        {t('download.downloadBtn')}
                     </button>
                     <button
                         type="button"
                         className={`dl-mr-ico-btn${bookmarked ? ' is-active' : ''}`}
-                        aria-label={bookmarked ? '取消收藏' : '收藏'}
-                        data-tip={bookmarked ? '取消收藏' : '收藏'}
+                        aria-label={bookmarked ? t('download.detail.unbookmark') : t('download.detail.bookmark')}
+                        data-tip={bookmarked ? t('download.detail.unbookmark') : t('download.detail.bookmark')}
                         onClick={onToggleBookmark}
                     >
                         <SvgIcon src={navBookmarks} />
@@ -599,8 +621,8 @@ export default function ContentDetail({
                         <button
                             type="button"
                             className="dl-mr-ico-btn"
-                            aria-label="在 Modrinth 打开"
-                            data-tip="在 Modrinth 中查看"
+                            aria-label={t('download.detail.openOnModrinth')}
+                            data-tip={t('download.detail.viewOnModrinthTip')}
                             onClick={() => void openExternalUrl(detail.projectUrl)}
                         >
                             <SvgIcon src={jumpIcon} />
@@ -610,7 +632,7 @@ export default function ContentDetail({
             </header>
 
             {/* Modrinth 风格胶囊导航栏 */}
-            <nav className="dl-mr-tabs" role="tablist" aria-label="项目详情分区">
+            <nav className="dl-mr-tabs" role="tablist" aria-label={t('download.detail.tabsAria')}>
                 <button
                     type="button"
                     role="tab"
@@ -618,7 +640,7 @@ export default function ContentDetail({
                     className={`dl-mr-tab${activeTab === 'description' ? ' is-active' : ''}`}
                     onClick={() => setActiveTab('description')}
                 >
-                    描述
+                    {t('download.detail.tabDescription')}
                 </button>
                 {gallery.length > 0 ? (
                     <button
@@ -628,7 +650,7 @@ export default function ContentDetail({
                         className={`dl-mr-tab${activeTab === 'gallery' ? ' is-active' : ''}`}
                         onClick={() => setActiveTab('gallery')}
                     >
-                        图库
+                        {t('download.detail.tabGallery')}
                         <span className="dl-mr-tab-count">{gallery.length}</span>
                     </button>
                 ) : null}
@@ -639,7 +661,7 @@ export default function ContentDetail({
                     className={`dl-mr-tab${activeTab === 'versions' ? ' is-active' : ''}`}
                     onClick={() => setActiveTab('versions')}
                 >
-                    版本
+                    {t('download.detail.tabVersions')}
                     {versions && versions.items.length > 0 ? (
                         <span className="dl-mr-tab-count">{versions.items.length}</span>
                     ) : null}
@@ -652,7 +674,7 @@ export default function ContentDetail({
                     {activeTab === 'description' ? (
                         <div className="dl-mr-card dl-mr-desc-card">
                             {detailLoading ? (
-                                <div className="dl-mr-skeleton" aria-label="正在加载项目描述">
+                                <div className="dl-mr-skeleton" aria-label={t('download.detail.loadingDescription')}>
                                     <div className="dl-mr-skel-line w-60" />
                                     <div className="dl-mr-skel-line w-95" />
                                     <div className="dl-mr-skel-line w-85" />
@@ -668,7 +690,7 @@ export default function ContentDetail({
                                         className="btn ghost"
                                         onClick={onReloadDetail}
                                     >
-                                        重试加载描述
+                                        {t('download.detail.retryDescription')}
                                     </button>
                                 </div>
                             ) : detail && detail.body.trim().length > 0 ? (
@@ -679,7 +701,7 @@ export default function ContentDetail({
                             ) : (
                                 <div className="dl-mr-empty">
                                     <p className="dl-detail-desc">
-                                        {displayDesc || '该项目暂未提供详细描述。'}
+                                        {displayDesc || t('download.detail.noDescription')}
                                     </p>
                                 </div>
                             )}
@@ -708,7 +730,7 @@ export default function ContentDetail({
                                         <div className="dl-mr-gallery-thumb">
                                             <img
                                                 src={photo.url}
-                                                alt={photo.title ?? `${displayTitle} 预览 ${index + 1}`}
+                                                alt={photo.title ?? t('download.detail.previewAlt', { title: displayTitle, index: index + 1 })}
                                                 loading="lazy"
                                             />
                                         </div>
@@ -742,7 +764,7 @@ export default function ContentDetail({
                                         className="btn link"
                                         onClick={onLoadVersions}
                                     >
-                                        刷新版本
+                                        {t('download.detail.refreshVersions')}
                                     </button>
                                 ) : null}
                             </div>
@@ -787,16 +809,16 @@ export default function ContentDetail({
                                                         className="dl-ver-row-dl"
                                                         data-tip={
                                                             rowDownloadMode === 'instance'
-                                                                ? '安装到所选实例'
-                                                                : '下载此版本'
+                                                                ? t('download.detail.installToSelectedInstance')
+                                                                : t('download.detail.downloadThisVersion')
                                                         }
-                                                        aria-label={`下载 ${version.name}`}
+                                                        aria-label={t('download.quickDownload.downloadVersionAria', { name: version.name })}
                                                         onClick={() =>
                                                             handleRowDownload(version.id)
                                                         }
                                                     >
                                                         <SvgIcon src={downloadIcon} />
-                                                        <span>下载</span>
+                                                        <span>{t('download.downloadBtn')}</span>
                                                     </button>
                                                 </div>
                                             );
@@ -808,7 +830,7 @@ export default function ContentDetail({
                                             <div
                                                 className="dl-ver-filter-bar"
                                                 role="tablist"
-                                                aria-label="按游戏版本筛选"
+                                                aria-label={t('download.detail.filterByGameVersionAria')}
                                             >
                                                 <button
                                                     type="button"
@@ -817,7 +839,7 @@ export default function ContentDetail({
                                                     className={`dl-ver-pill${selectedMajor === 'all' ? ' is-active' : ''}`}
                                                     onClick={() => setSelectedMajor('all')}
                                                 >
-                                                    全部
+                                                    {t('download.detail.all')}
                                                 </button>
                                                 {majors.map((major) => (
                                                     <button
@@ -925,10 +947,10 @@ export default function ContentDetail({
                                                                                     className="dl-ver-row-dl"
                                                                                     data-tip={
                                                                                         rowDownloadMode === 'instance'
-                                                                                            ? '安装到所选实例'
-                                                                                            : '下载此版本'
+                                                                                            ? t('download.detail.installToSelectedInstance')
+                                                                                            : t('download.detail.downloadThisVersion')
                                                                                     }
-                                                                                    aria-label={`下载 ${version.name}`}
+                                                                                    aria-label={t('download.quickDownload.downloadVersionAria', { name: version.name })}
                                                                                     onClick={() =>
                                                                                         handleRowDownload(
                                                                                             version.id,
@@ -936,7 +958,7 @@ export default function ContentDetail({
                                                                                     }
                                                                                 >
                                                                                     <SvgIcon src={downloadIcon} />
-                                                                                    <span>下载</span>
+                                                                                    <span>{t('download.downloadBtn')}</span>
                                                                                 </button>
                                                                             </div>
                                                                         );
@@ -959,11 +981,11 @@ export default function ContentDetail({
                                     onChange={(event) => onTargetModeChange(event.target.value)}
                                 >
                                     {localOnly ? (
-                                        <option value="local">下载到目录</option>
+                                        <option value="local">{t('discover.bookmarks.downloadToDir')}</option>
                                     ) : (
                                         <>
-                                            <option value="instance">安装到所选实例</option>
-                                            <option value="local">下载到目录</option>
+                                            <option value="instance">{t('download.detail.installToSelectedInstance')}</option>
+                                            <option value="local">{t('discover.bookmarks.downloadToDir')}</option>
                                         </>
                                     )}
                                 </AppSelect>
@@ -977,7 +999,7 @@ export default function ContentDetail({
                                     }
                                     onClick={onDownload}
                                 >
-                                    开始下载
+                                    {t('discover.bookmarks.startDownload')}
                                 </button>
                             </div>
                         </div>
@@ -986,14 +1008,14 @@ export default function ContentDetail({
 
                 {/* 右侧 Modrinth 风格信息卡片栈 */}
                 {hasSidebar ? (
-                    <aside className="dl-mr-sidebar" aria-label="项目信息">
+                    <aside className="dl-mr-sidebar" aria-label={t('download.detail.sidebarAria')}>
                         {compatVersions.length > 0 || rawLoaders.length > 0 || envPills.length > 0 ? (
                             <section className="dl-mr-side-card">
-                                <h3 className="dl-mr-side-title">兼容性</h3>
+                                <h3 className="dl-mr-side-title">{t('download.detail.compatibility')}</h3>
 
                                 {compatVersions.length > 0 ? (
                                     <div className="dl-mr-side-block">
-                                        <div className="dl-mr-side-label">Minecraft: Java版</div>
+                                        <div className="dl-mr-side-label">{t('download.detail.mcJava')}</div>
                                         <div className="dl-mr-pills">
                                             {visibleCompatVersions.map((ver) => (
                                                 <span key={ver} className="dl-mr-pill">
@@ -1009,7 +1031,7 @@ export default function ContentDetail({
                                                     }
                                                 >
                                                     {showAllCompatVersions
-                                                        ? '收起'
+                                                        ? t('download.detail.collapse')
                                                         : `+${compatVersions.length - 10}`}
                                                 </button>
                                             ) : null}
@@ -1019,7 +1041,7 @@ export default function ContentDetail({
 
                                 {rawLoaders.length > 0 ? (
                                     <div className="dl-mr-side-block">
-                                        <div className="dl-mr-side-label">平台</div>
+                                        <div className="dl-mr-side-label">{t('download.detail.platforms')}</div>
                                         <div className="dl-mr-pills">
                                             {rawLoaders.map((loader) => {
                                                 const icon = getLoaderIcon(loader);
@@ -1047,7 +1069,7 @@ export default function ContentDetail({
 
                                 {envPills.length > 0 ? (
                                     <div className="dl-mr-side-block">
-                                        <div className="dl-mr-side-label">支持的运行环境</div>
+                                        <div className="dl-mr-side-label">{t('download.detail.environments')}</div>
                                         <div className="dl-mr-pills">
                                             {envPills.map((env) => (
                                                 <span key={env} className="dl-mr-pill">
@@ -1062,7 +1084,7 @@ export default function ContentDetail({
 
                         {externalLinks.length > 0 ? (
                             <section className="dl-mr-side-card">
-                                <h3 className="dl-mr-side-title">相关链接</h3>
+                                <h3 className="dl-mr-side-title">{t('download.detail.links')}</h3>
                                 <div className="dl-mr-links">
                                     {externalLinks.map((link) => (
                                         <button
@@ -1082,7 +1104,7 @@ export default function ContentDetail({
 
                         {categoryTags.length > 0 ? (
                             <section className="dl-mr-side-card">
-                                <h3 className="dl-mr-side-title">标签</h3>
+                                <h3 className="dl-mr-side-title">{t('download.detail.tags')}</h3>
                                 <div className="dl-mr-pills">
                                     {categoryTags.map((tag) => {
                                         const icon = getTagIcon(tag);
@@ -1109,11 +1131,11 @@ export default function ContentDetail({
                         ) : null}
 
                         <section className="dl-mr-side-card">
-                            <h3 className="dl-mr-side-title">详细信息</h3>
+                            <h3 className="dl-mr-side-title">{t('download.detail.detailsTitle')}</h3>
                             <dl className="dl-mr-info-list">
                                 {detail?.license ? (
                                     <div className="dl-mr-info-row">
-                                        <dt>许可证</dt>
+                                        <dt>{t('download.detail.license')}</dt>
                                         <dd>
                                             {detail.license.url ? (
                                                 <button
@@ -1133,26 +1155,26 @@ export default function ContentDetail({
                                 ) : null}
                                 {detail?.published ? (
                                     <div className="dl-mr-info-row">
-                                        <dt>发布于</dt>
+                                        <dt>{t('download.detail.published')}</dt>
                                         <dd>{formatIsoDate(detail.published)}</dd>
                                     </div>
                                 ) : null}
                                 {detail?.updated ? (
                                     <div className="dl-mr-info-row">
-                                        <dt>更新于</dt>
+                                        <dt>{t('download.detail.updated')}</dt>
                                         <dd>{formatIsoDate(detail.updated)}</dd>
                                     </div>
                                 ) : null}
                                 <div className="dl-mr-info-row">
-                                    <dt>项目 ID</dt>
+                                    <dt>{t('download.detail.projectId')}</dt>
                                     <dd>
                                         <button
                                             type="button"
                                             className="dl-mr-id-btn"
-                                            data-tip={copiedId ? '已复制' : '点击复制项目 ID'}
+                                            data-tip={copiedId ? t('download.detail.copied') : t('download.detail.copyProjectIdTip')}
                                             onClick={handleCopyId}
                                         >
-                                            {copiedId ? '已复制' : projectShortId}
+                                            {copiedId ? t('download.detail.copied') : projectShortId}
                                         </button>
                                     </dd>
                                 </div>
@@ -1169,7 +1191,7 @@ export default function ContentDetail({
                           className="dl-mr-lightbox"
                           role="dialog"
                           aria-modal="true"
-                          aria-label="图片预览"
+                          aria-label={t('download.detail.imagePreviewAria')}
                           onClick={() => setLightbox(null)}
                       >
                           <div
@@ -1179,7 +1201,7 @@ export default function ContentDetail({
                               <button
                                   type="button"
                                   className="dl-mr-lightbox-close"
-                                  aria-label="关闭预览"
+                                  aria-label={t('download.detail.closePreviewAria')}
                                   onClick={() => setLightbox(null)}
                               >
                                   <SvgIcon src={closeIcon} />
@@ -1189,7 +1211,7 @@ export default function ContentDetail({
                                       <button
                                           type="button"
                                           className="dl-mr-lightbox-nav is-prev"
-                                          aria-label="上一张"
+                                          aria-label={t('download.detail.prevImageAria')}
                                           onClick={() =>
                                               setLightbox((prev) =>
                                                   prev
@@ -1210,7 +1232,7 @@ export default function ContentDetail({
                                       <button
                                           type="button"
                                           className="dl-mr-lightbox-nav is-next"
-                                          aria-label="下一张"
+                                          aria-label={t('download.detail.nextImageAria')}
                                           onClick={() =>
                                               setLightbox((prev) =>
                                                   prev

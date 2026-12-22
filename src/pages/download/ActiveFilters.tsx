@@ -1,5 +1,6 @@
 import banIcon from '../../assets/icons/ui/ban.svg';
 import SvgIcon from '../../components/SvgIcon';
+import { useI18n } from '../../i18n';
 import { formatTagLabel } from './modIcons';
 
 interface ActiveFiltersProps {
@@ -22,11 +23,12 @@ export default function ActiveFilters({
     onRemoveExcludedTag,
     onClear,
 }: ActiveFiltersProps) {
+    const { t } = useI18n();
     return (
         <div className="dl-active">
             <button type="button" className="dl-clear" onClick={onClear}>
                 <span className="dl-clear-x">×</span>
-                清除全部筛选
+                {t('download.filters.clearAll')}
             </button>
             {gameVersions.map((ver) => (
                 <button

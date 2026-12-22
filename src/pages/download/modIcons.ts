@@ -1,6 +1,7 @@
 import babricIcon from '../../assets/icons/loaders/babric.svg';
 import btaBabricIcon from '../../assets/icons/loaders/bta-babric.svg';
 import canvasIcon from '../../assets/icons/loaders/canvas.svg';
+import { getActiveLocale } from '../../i18n';
 import fabricIcon from '../../assets/icons/loaders/fabric.svg';
 import forgeIcon from '../../assets/icons/loaders/forge.svg';
 import irisIcon from '../../assets/icons/loaders/iris.svg';
@@ -267,9 +268,81 @@ const LOADER_LABELS: Record<string, string> = {
     sponge: 'Sponge',
     iris: 'Iris',
     canvas: 'Canvas',
-    vanilla: '原版着色器',
     minecraft: 'Minecraft',
     datapack: 'Datapack',
+};
+
+const CATEGORY_LABELS_EN: Record<string, string> = {
+    storage: 'Storage',
+    worldgen: 'World Generation',
+    management: 'Management',
+    'game-mechanics': 'Game Mechanics',
+    transportation: 'Transportation',
+    economy: 'Economy',
+    technology: 'Technology',
+    library: 'Library',
+    adventure: 'Adventure',
+    magic: 'Magic',
+    social: 'Social',
+    mobs: 'Mobs',
+    utility: 'Utility',
+    food: 'Food',
+    minigame: 'Minigame',
+    cursed: 'Cursed',
+    optimization: 'Optimization',
+    equipment: 'Equipment',
+    decoration: 'Decoration',
+    challenging: 'Challenging',
+    combat: 'Combat',
+    'kitchen-sink': 'Kitchen Sink',
+    lightweight: 'Lightweight',
+    multiplayer: 'Multiplayer',
+    quests: 'Quests',
+    realistic: 'Realistic',
+    simplistic: 'Simplistic',
+    themed: 'Themed',
+    tweaks: 'Tweaks',
+    'vanilla-like': 'Vanilla-like',
+    fantasy: 'Fantasy',
+    atmosphere: 'Atmosphere',
+    bloom: 'Bloom',
+    cartoon: 'Cartoon',
+    'colored-lighting': 'Colored Lighting',
+    foliage: 'Foliage',
+    'path-tracing': 'Path Tracing',
+    pbr: 'PBR',
+    reflections: 'Reflections',
+    shadows: 'Shadows',
+    'semi-realistic': 'Semi-Realistic',
+    high: 'High',
+    medium: 'Medium',
+    low: 'Low',
+    potato: 'Potato',
+    screenshot: 'Screenshot',
+    audio: 'Audio',
+    blocks: 'Blocks',
+    'core-shaders': 'Core Shaders',
+    entities: 'Entities',
+    environment: 'Environment',
+    fonts: 'Fonts',
+    gui: 'GUI',
+    items: 'Items',
+    locale: 'Locale',
+    models: 'Models',
+    modded: 'Modded',
+    '8x-': '8x or lower',
+    '16x': '16x',
+    '32x': '32x',
+    '48x': '48x',
+    '64x': '64x',
+    '128x': '128x',
+    '256x': '256x',
+    '512x+': '512x or higher',
+    vanilla: 'Vanilla Shader',
+    '客户端': 'Client',
+    '服务端': 'Server',
+    '客户端或服务端': 'Client or Server',
+    '通用': 'Universal',
 };
 
 /** Modrinth 类别标签中文化映射（不含加载器） */
@@ -531,9 +604,15 @@ export const DATAPACK_CATEGORY_OPTIONS: readonly string[] = [
     'decoration',
 ];
 
-/** 格式化标签显示文案：加载器保留英文规范名称，其余类别标签显示中文。 */
+/** 格式化标签显示文案：加载器保留英文规范名称，其余类别标签随当前语言显示。 */
 export function formatTagLabel(tag: string): string {
     const trimmed = tag.trim();
     const key = trimmed.toLowerCase();
-    return LOADER_LABELS[key] ?? CATEGORY_LABELS[key] ?? trimmed;
+    if (LOADER_LABELS[key]) return LOADER_LABELS[key];
+    const isZh = getActiveLocale().toLowerCase().startsWith('zh');
+    if (isZh) {
+        if (key === 'vanilla') return '原版着色器';
+        return CATEGORY_LABELS[key] ?? trimmed;
+    }
+    return CATEGORY_LABELS_EN[key] ?? CATEGORY_LABELS_EN[trimmed] ?? trimmed;
 }

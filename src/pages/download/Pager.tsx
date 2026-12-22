@@ -1,3 +1,5 @@
+import { useI18n } from '../../i18n';
+
 /** 分页按钮序列：页数多时折叠成 1 … 4 5 6 … 92。 */
 function pageNumbers(current: number, total: number): (number | 'gap')[] {
     if (total <= 7) return Array.from({ length: total }, (_, index) => index);
@@ -19,13 +21,14 @@ interface PagerProps {
 
 /** 仿 PCL2 的底部分页条：首页 / 上一页 / 数字 / 下一页 / 末页。 */
 export default function Pager({ page, pageCount, onPageChange }: PagerProps) {
+    const { t } = useI18n();
     return (
         <div className="dl-pager-bar">
             <button
                 type="button"
                 className="dl-pg"
                 disabled={page === 0}
-                aria-label="第一页"
+                aria-label={t('download.pager.first')}
                 onClick={() => onPageChange(0)}
             >
                 «
@@ -34,7 +37,7 @@ export default function Pager({ page, pageCount, onPageChange }: PagerProps) {
                 type="button"
                 className="dl-pg"
                 disabled={page === 0}
-                aria-label="上一页"
+                aria-label={t('download.pager.prev')}
                 onClick={() => onPageChange(Math.max(0, page - 1))}
             >
                 ‹
@@ -59,7 +62,7 @@ export default function Pager({ page, pageCount, onPageChange }: PagerProps) {
                 type="button"
                 className="dl-pg"
                 disabled={page + 1 >= pageCount}
-                aria-label="下一页"
+                aria-label={t('download.pager.next')}
                 onClick={() => onPageChange(Math.min(pageCount - 1, page + 1))}
             >
                 ›
@@ -68,7 +71,7 @@ export default function Pager({ page, pageCount, onPageChange }: PagerProps) {
                 type="button"
                 className="dl-pg"
                 disabled={page + 1 >= pageCount}
-                aria-label="最后一页"
+                aria-label={t('download.pager.last')}
                 onClick={() => onPageChange(pageCount - 1)}
             >
                 »

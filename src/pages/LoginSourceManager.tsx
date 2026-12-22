@@ -3,6 +3,7 @@ import { addLoginSource, removeLoginSource, updateLoginSource } from "../api/com
 import { AppInput } from "../components/AppInput";
 import Modal from "../components/Modal";
 import { LOGIN_SOURCES } from "../config/loginSources";
+import { useI18n } from "../i18n";
 import type { LoginSourceInfo } from "../types/launcher";
 
 export type LoginSourceLibrary =
@@ -37,6 +38,7 @@ interface LoginSourceManagerProps {
 }
 
 export default function LoginSourceManager({ library, onReload, onClose }: LoginSourceManagerProps) {
+  const { t } = useI18n();
   const [view, setView] = useState<View>({ type: "list" });
   const [authType, setAuthType] = useState<SourceInput["authType"]>("yggdrasil");
   const [busy, setBusy] = useState(false);
@@ -68,11 +70,11 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
     const name = String(data.get("name") ?? "").trim();
     const apiUrl = String(data.get("apiUrl") ?? "").trim();
     if (!name) {
-      setMessage("请输入来源名称。");
+      setMessage(t("account.sourceManager.nameRequired"));
       return;
     }
     if (!isApiUrl(apiUrl)) {
-      setMessage("请输入有效的 HTTP 或 HTTPS API 地址，地址中不能包含凭据、查询参数或片段。");
+      setMessage(t("account.sourceManager.invalidApiUrl"));
       return;
     }
     const preset: NonNullable<SourceInput["preset"]> = {};
@@ -91,29 +93,29 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
     return (
       <Modal
         key="add"
-        title="添加来源"
+        title={t("account.sourceManager.addSource")}
         dismissOnEscape={!busy}
         onClose={() => changeView({ type: "list" })}
         footer={(close) => (
           <>
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => close()}>取消</button>
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => close()}>{t("common.cancel")}</button>
             <button type="submit" className="btn primary" form="login-source-form" disabled={busy}>
-              {busy ? "添加中…" : "添加"}
+              {busy ? t("account.sourceManager.adding") : t("account.sourceManager.addBtn")}
             </button>
           </>
         )}
       >
         <form id="login-source-form" className="account-add-panel" onSubmit={submitSource} noValidate>
           <label className="account-add-field">
-            <span className="account-add-label">别名 / 名称</span>
-            <AppInput name="name" placeholder="例如：红石皮肤站" required autoFocus disabled={busy} />
+            <span className="account-add-label">{t("account.sourceManager.aliasOrName")}</span>
+            <AppInput name="name" placeholder={t("account.sourceManager.aliasPlaceholder")} required autoFocus disabled={busy} />
           </label>
           <label className="account-add-field">
-            <span className="account-add-label">API 地址</span>
+            <span className="account-add-label">{t("account.sourceManager.apiUrl")}</span>
             <AppInput name="apiUrl" type="url" placeholder="https://example.com/api" required disabled={busy} />
           </label>
           <fieldset className="login-source-types" disabled={busy}>
-            <legend className="account-add-label">类型</legend>
+            <legend className="account-add-label">{t("account.sourceManager.type")}</legend>
             {(["yggdrasil", "oauth"] as const).map((type) => (
               <label key={type}>
                 <input type="radio" name="authType" checked={authType === type} onChange={() => setAuthType(type)} />
@@ -123,7 +125,7 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
           </fieldset>
           {authType === "oauth" && OAUTH_FIELDS.map((field) => (
             <label key={field} className="account-add-field">
-              <span className="account-add-label">{field}（可选）</span>
+              <span className="account-add-label">{t("account.sourceManager.optionalField", { field })}</span>
               <AppInput name={field} disabled={busy} />
             </label>
           ))}
@@ -140,7 +142,7 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
       const data = new FormData(event.currentTarget);
       const name = String(data.get("name") ?? "").trim();
       if (!name) {
-        setMessage("请输入来源别名。");
+        setMessage(t("account.sourceManager.aliasRequired"));
         return;
       }
       void save(() => updateLoginSource({ id: source.id, name }));
@@ -148,15 +150,15 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
     return (
       <Modal
         key={`rename-${source.id}`}
-        title="设置来源别名"
+        title={t("account.sourceManager.renameTitle")}
         width={420}
         dismissOnEscape={!busy}
         onClose={() => changeView({ type: "list" })}
         footer={(close) => (
           <>
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => close()}>取消</button>
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => close()}>{t("common.cancel")}</button>
             <button type="submit" className="btn primary" form="login-source-rename-form" disabled={busy}>
-              {busy ? "保存中…" : "保存"}
+              {busy ? t("account.sourceManager.saving") : t("common.save")}
             </button>
           </>
         )}
@@ -164,8 +166,8 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
         <form id="login-source-rename-form" className="account-add-panel" onSubmit={submitRename} noValidate>
           <p className="muted" style={{ overflowWrap: "anywhere" }}>{source.apiUrl}</p>
           <label className="account-add-field">
-            <span className="account-add-label">别名</span>
-            <AppInput name="name" defaultValue={source.name} placeholder="输入便于区分的皮肤站别名" required autoFocus disabled={busy} />
+            <span className="account-add-label">{t("account.sourceManager.aliasLabel")}</span>
+            <AppInput name="name" defaultValue={source.name} placeholder={t("account.sourceManager.aliasInputPlaceholder")} required autoFocus disabled={busy} />
           </label>
           {message && <p className="status" role="alert">{message}</p>}
         </form>
@@ -178,25 +180,25 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
     return (
       <Modal
         key="delete"
-        title="删除登录来源"
+        title={t("account.sourceManager.deleteTitle")}
         width={380}
         dismissOnEscape={!busy}
         onClose={() => changeView({ type: "list" })}
         footer={(close) => (
           <>
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => close()}>取消</button>
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => close()}>{t("common.cancel")}</button>
             <button
               type="button"
               className="btn account-delete-confirm"
               disabled={busy}
               onClick={() => void save(() => removeLoginSource(source.id))}
             >
-              {busy ? "删除中…" : "确认删除"}
+              {busy ? t("account.deleteModal.deleting") : t("account.deleteModal.confirm")}
             </button>
           </>
         )}
       >
-        <p className="account-delete-copy">确定要删除登录来源「{source.name}」吗？</p>
+        <p className="account-delete-copy">{t("account.sourceManager.deleteConfirmBody", { name: source.name })}</p>
         {message && <p className="status" role="alert">{message}</p>}
       </Modal>
     );
@@ -236,13 +238,13 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
   return (
     <Modal
       key="list"
-      title="登录来源管理"
+      title={t("account.sourceManager.title")}
       width={560}
       dismissOnEscape={!busy}
       onClose={onClose}
       footer={(close) => (
         <>
-          <button type="button" className="btn ghost" disabled={busy} onClick={() => close()}>返回登录</button>
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => close()}>{t("account.sourceManager.backToLogin")}</button>
           <button
             type="button"
             className="btn primary"
@@ -252,37 +254,37 @@ export default function LoginSourceManager({ library, onReload, onClose }: Login
               changeView({ type: "add" });
             }}
           >
-            添加来源
+            {t("account.sourceManager.addSource")}
           </button>
         </>
       )}
     >
-      {library.status === "loading" && <p className="muted" role="status">正在读取登录来源…</p>}
+      {library.status === "loading" && <p className="muted" role="status">{t("account.modal.loadingSources")}</p>}
       {library.status === "error" && (
         <div className="account-add-panel">
-          <p className="status" role="alert">无法读取登录来源：{library.message}</p>
+          <p className="status" role="alert">{t("account.modal.loadSourcesFailed", { message: library.message })}</p>
           <div className="account-add-actions">
-            <button type="button" className="btn ghost" onClick={onReload}>重试</button>
+            <button type="button" className="btn ghost" onClick={onReload}>{t("common.retry")}</button>
           </div>
         </div>
       )}
       {library.status === "ready" && (
         <>
-          {sources.length === 0 ? <p className="muted">尚未添加登录来源。</p> : (
-            <ul className="login-source-list" aria-label="已保存的来源">
+          {sources.length === 0 ? <p className="muted">{t("account.sourceManager.empty")}</p> : (
+            <ul className="login-source-list" aria-label={t("account.sourceManager.savedSourcesAria")}>
               {sources.map((source) => renderRow(source, [
-                { label: "改别名", onClick: () => changeView({ type: "rename", source }) },
-                { label: "删除", onClick: () => changeView({ type: "delete", source }) },
+                { label: t("account.sourceManager.renameAction"), onClick: () => changeView({ type: "rename", source }) },
+                { label: t("common.delete"), onClick: () => changeView({ type: "delete", source }) },
               ]))}
             </ul>
           )}
           {missingPresets.length > 0 && (
             <section className="account-add-panel" aria-labelledby="login-source-presets">
-              <h3 id="login-source-presets" className="account-add-label">预置来源</h3>
+              <h3 id="login-source-presets" className="account-add-label">{t("account.sourceManager.presetsTitle")}</h3>
               <ul className="login-source-list">
                 {missingPresets.map((source) => renderRow(source, [
                   {
-                    label: "添加为来源",
+                    label: t("account.sourceManager.addAsSource"),
                     onClick: () => {
                       const { id: _id, name, apiUrl, authType, ...preset } = source;
                       void save(() => addLoginSource({ name, apiUrl, authType, preset }));

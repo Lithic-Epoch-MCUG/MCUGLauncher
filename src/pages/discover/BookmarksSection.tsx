@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getContentDetail, listContentVersions, queueContentVersion, toggleBookmark, type ContentDetailInfo } from "../../api/commands/content";
 import PathPrompt from "../../components/PathPrompt";
 import { AppSelect } from "../../components/AppInput";
+import { useI18n } from "../../i18n";
 import { useNavigation } from "../../shell/navigation";
 import { useToast } from "../../shell/toast";
 import { useLauncher } from "../../state/launcher";
@@ -9,28 +10,18 @@ import { getCachedDetail, setCachedDetail } from "../download/searchCache";
 import type { ContentItem, FavoriteInfo, ResourceVersionsInfo } from "../../types/launcher";
 import "./BookmarksSection.css";
 
-function kindLabel(kind: string): string {
-  switch (kind) {
-    case "mod":
-      return "模组";
-    case "modpack":
-      return "整合包";
-    case "resourcepack":
-      return "资源包";
-    case "shader":
-      return "光影";
-    case "datapack":
-      return "数据包";
-    default:
-      return kind;
-  }
-}
-
 /** 发现页的收藏分区：收藏列表来自后端状态，安装与取消均通过命令提交。 */
 export default function BookmarksSection() {
   const { overview, instances: instanceCatalog, bookmarks, refreshState } = useLauncher();
   const { openDownloadDetail } = useNavigation();
   const { notify } = useToast();
+  const { t } = useI18n();
+  const kindLabel = (kind: string): string => {
+    if (kind === "mod" || kind === "modpack" || kind === "resourcepack" || kind === "shader" || kind === "datapack") {
+      return t(`download.sections.${kind}`);
+    }
+    return kind;
+  };
   const [selected, setSelected] = useState<FavoriteInfo | null>(null);
   const [versions, setVersions] = useState<ResourceVersionsInfo | null>(null);
   const [versionId, setVersionId] = useState("");
@@ -87,7 +78,7 @@ export default function BookmarksSection() {
   };
 
   if (!bookmarks) {
-    return <div className="empty">正在读取收藏…</div>;
+    return <div className="empty">{t("discover.bookmarks.loading")}</div>;
   }
 
   const openInstall = async (favorite: FavoriteInfo) => {
@@ -95,20 +86,20 @@ export default function BookmarksSection() {
     setVersions(null);
     setVersionId("");
     setMode("instance");
-    setHint("正在读取兼容版本…");
+    setHint(t("discover.bookmarks.loadingVersions"));
     const result = await listContentVersions(favorite.id);
     setVersions(result);
     setVersionId(result.items[0]?.id ?? "");
     setHint(
       result.items.length === 0
-        ? `${result.game} · ${result.loader} · 当前实例没有兼容版本，请先在启动页切换实例。`
-        : `${result.game} · ${result.loader} · ${result.items.length} 个兼容版本`,
+        ? t("discover.bookmarks.noCompatVersions", { game: result.game, loader: result.loader })
+        : t("discover.bookmarks.compatCount", { game: result.game, loader: result.loader, count: result.items.length }),
     );
   };
 
   const startInstall = async () => {
     if (!selected || !versions || versionId.length === 0) {
-      notify("请选择要安装的版本。");
+      notify(t("discover.bookmarks.selectVersionFirst"));
       return;
     }
     const localOnly = selected.kind === "modpack" || selected.kind === "datapack";
@@ -122,11 +113,11 @@ export default function BookmarksSection() {
       (item) => item.id === overview?.selectedInstanceId && !item.isPlaceholder,
     );
     if (!targetInstance) {
-      notify("请先在启动页选择一个实例，再安装到实例。");
+      notify(t("discover.bookmarks.selectInstanceFirst"));
       return;
     }
     await queueContentVersion(versions.token, versionId, "instance", "", targetInstance.id);
-    notify(`已提交到 ${targetInstance.displayName}，请查看任务列表。`);
+    notify(t("discover.bookmarks.submittedToInstance", { name: targetInstance.displayName }));
   };
 
   const removeFavorite = async (favorite: FavoriteInfo) => {
@@ -147,14 +138,14 @@ export default function BookmarksSection() {
     <>
       <section className="stack discover-section" style={{ gap: 10 }}>
         <div className="row" style={{ gap: 8 }}>
-          <h2 className="h2">我的收藏</h2>
+          <h2 className="h2">{t("discover.sections.bookmarks")}</h2>
           <span className="spacer" />
-          <span className="muted">{bookmarks.length} 项</span>
+          <span className="muted">{t("discover.bookmarks.count", { count: bookmarks.length })}</span>
         </div>
-        <p className="muted">收藏保存在本机；下载时仍会按当前实例重新检查兼容版本。</p>
+        <p className="muted">{t("discover.bookmarks.hint")}</p>
 
         {bookmarks.length === 0 ? (
-          <div className="empty">没有收藏的资源。在下载页搜索并收藏后会出现在这里。</div>
+          <div className="empty">{t("discover.bookmarks.empty")}</div>
         ) : (
         <div className="stack" style={{ gap: 8 }}>
           {bookmarks.map((favorite) => {
@@ -177,7 +168,7 @@ export default function BookmarksSection() {
                     <div className="stack favorite-copy" style={{ gap: 2 }}>
                       <span className="favorite-name">{favorite.name}</span>
                       <span className="muted">
-                        {kindLabel(favorite.kind)} · 项目 ID {favorite.id}
+                        {kindLabel(favorite.kind)} · {t("discover.bookmarks.projectId", { id: favorite.id })}
                       </span>
                       {favorite.description.length > 0 ? (
                         <span className="muted favorite-desc">{favorite.description}</span>
@@ -186,13 +177,13 @@ export default function BookmarksSection() {
                   </button>
                   <div className="favorite-actions">
                     <button type="button" className="btn ghost" onClick={() => openDetail(favorite)}>
-                      查看详情
+                      {t("discover.bookmarks.viewDetail")}
                     </button>
                     <button type="button" className="btn primary" onClick={() => void openInstall(favorite)}>
-                      选择版本安装
+                      {t("discover.bookmarks.chooseVersionInstall")}
                     </button>
                     <button type="button" className="btn ghost" onClick={() => void removeFavorite(favorite)}>
-                      取消收藏
+                      {t("discover.bookmarks.unbookmark")}
                     </button>
                   </div>
                 </article>
@@ -201,7 +192,7 @@ export default function BookmarksSection() {
 
           {selected ? (
             <section className="card stack" style={{ gap: 8 }}>
-              <h2 className="h2">安装 {selected.name}</h2>
+              <h2 className="h2">{t("discover.bookmarks.installTitle", { name: selected.name })}</h2>
               <p className="muted">{hint}</p>
               {versions && versions.items.length > 0 ? (
                 <>
@@ -222,11 +213,11 @@ export default function BookmarksSection() {
                     onChange={(event) => setMode(event.target.value)}
                   >
                     {selected.kind === "modpack" || selected.kind === "datapack" ? (
-                      <option value="local">下载到目录</option>
+                      <option value="local">{t("discover.bookmarks.downloadToDir")}</option>
                     ) : (
                       <>
-                        <option value="instance">安装到当前实例</option>
-                        <option value="local">下载到目录</option>
+                        <option value="instance">{t("discover.bookmarks.installToCurrentInstance")}</option>
+                        <option value="local">{t("discover.bookmarks.downloadToDir")}</option>
                       </>
                     )}
                   </AppSelect>
@@ -239,10 +230,10 @@ export default function BookmarksSection() {
                   disabled={!versions || versions.items.length === 0}
                   onClick={() => void startInstall()}
                 >
-                  开始下载
+                  {t("discover.bookmarks.startDownload")}
                 </button>
                 <button type="button" className="btn ghost" onClick={closeInstall}>
-                  取消
+                  {t("common.cancel")}
                 </button>
               </div>
             </section>
@@ -253,16 +244,16 @@ export default function BookmarksSection() {
 
       {folderPrompt ? (
         <PathPrompt
-          title="选择下载目录"
-          label="保存位置"
+          title={t("discover.bookmarks.chooseDirTitle")}
+          label={t("discover.bookmarks.saveLocation")}
           initial="D:/Downloads"
-          hint="资源将下载到该目录。"
+          hint={t("discover.bookmarks.saveDirHint")}
           onCancel={() => setFolderPrompt(false)}
           onConfirm={(path) => {
             setFolderPrompt(false);
             if (!versions || versionId.length === 0) return;
             void queueContentVersion(versions.token, versionId, "local", path);
-            notify("下载请求已提交，请查看任务列表。");
+            notify(t("discover.bookmarks.downloadSubmitted"));
           }}
         />
       ) : null}

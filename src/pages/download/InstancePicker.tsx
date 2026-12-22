@@ -2,6 +2,7 @@ import cubeIcon from '../../assets/icons/ui/cube.svg';
 import checkIcon from '../../assets/icons/ui/check.svg';
 import SvgIcon from '../../components/SvgIcon';
 import Modal from '../../components/Modal';
+import { useI18n } from '../../i18n';
 import type { InstanceInfo } from '../../types/launcher';
 
 interface InstancePickerProps {
@@ -29,6 +30,7 @@ export default function InstancePicker({
     onPick,
     onClose,
 }: InstancePickerProps) {
+    const { t } = useI18n();
     const noneActive = !activeId;
 
     return (
@@ -47,9 +49,9 @@ export default function InstancePicker({
                                     <SvgIcon src={cubeIcon} />
                                 </span>
                                 <span className="dl-instance-text">
-                                    <span className="dl-instance-name">不选择实例</span>
+                                    <span className="dl-instance-name">{t('download.noInstanceSelected')}</span>
                                     <span className="dl-instance-sub">
-                                        不限版本与加载器，在详情页按版本和加载器分类浏览
+                                        {t('download.noInstancePickerSub')}
                                     </span>
                                 </span>
                                 {noneActive ? (
@@ -74,10 +76,10 @@ export default function InstancePicker({
                                     <span className="dl-instance-text">
                                         <span className="dl-instance-name">
                                             {item.displayName}
-                                            {home ? <span className="dl-instance-tag">主页启动</span> : null}
+                                            {home ? <span className="dl-instance-tag">{t('download.homeLaunchBadge')}</span> : null}
                                         </span>
                                         <span className="dl-instance-sub">
-                                            {item.minecraft} · {item.loader} · {item.mods} 个模组
+                                            {item.minecraft} · {item.loader} · {t('download.modCount', { count: item.mods })}
                                         </span>
                                     </span>
                                     {active ? (

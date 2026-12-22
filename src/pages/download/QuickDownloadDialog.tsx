@@ -13,6 +13,7 @@ import {
 } from '../../shell/downloadPrefs';
 import { AppSelect } from '../../components/AppInput';
 import { usePresence } from '../../shell/usePresence';
+import { translate, useI18n } from '../../i18n';
 import type {
     ContentItem,
     InstanceInfo,
@@ -58,8 +59,6 @@ const LOADER_DISPLAY: Record<string, string> = {
     rift: 'Rift',
     iris: 'Iris',
     optifine: 'OptiFine',
-    minecraft: '原版',
-    vanilla: '原版',
 };
 
 const LOADER_RANK: Record<string, number> = {
@@ -73,7 +72,8 @@ const LOADER_RANK: Record<string, number> = {
 
 function formatLoaderLabel(raw: string): string {
     const key = raw.trim().toLowerCase();
-    return LOADER_DISPLAY[key] ?? (raw.length > 0 ? raw[0].toUpperCase() + raw.slice(1) : '通用');
+    if (key === 'minecraft' || key === 'vanilla') return translate('download.quickDownload.vanilla');
+    return LOADER_DISPLAY[key] ?? (raw.length > 0 ? raw[0].toUpperCase() + raw.slice(1) : translate('download.quickDownload.generic'));
 }
 
 function isPureReleaseVersion(gameVersion: string): boolean {
@@ -100,9 +100,9 @@ function normalizeChannel(versionType?: string): ReleaseChannel {
 }
 
 function channelBadgeLabel(channel: ReleaseChannel): string {
-    if (channel === 'alpha') return 'Alpha 版';
-    if (channel === 'beta') return 'Beta 版';
-    return '正式版';
+    if (channel === 'alpha') return translate('download.quickDownload.channelAlpha');
+    if (channel === 'beta') return translate('download.quickDownload.channelBeta');
+    return translate('download.quickDownload.channelRelease');
 }
 
 /** 提取指定游戏版本 + 加载器下，每个发布通道（正式 / Beta / Alpha）的最新文件。 */
@@ -160,6 +160,7 @@ export default function QuickDownloadDialog({
     onOpenAllVersions,
     onClose,
 }: QuickDownloadDialogProps) {
+    const { t, locale } = useI18n();
     const presence = usePresence(open, 180);
     const [allVersions, setAllVersions] = useState<ResourceVersionsInfo | null>(null);
     const [loadingAll, setLoadingAll] = useState(false);
@@ -212,7 +213,7 @@ export default function QuickDownloadDialog({
             })
             .catch((error) => {
                 if (cancelled) return;
-                setLoadError(error instanceof Error ? error.message : '读取版本列表失败。');
+                setLoadError(error instanceof Error ? error.message : t('download.quickDownload.loadFailed'));
             })
             .finally(() => {
                 if (!cancelled) setLoadingAll(false);
@@ -354,7 +355,7 @@ export default function QuickDownloadDialog({
     /** 所选游戏版本 + 加载器下，各通道（正式版 / Beta / Alpha）的最新文件。 */
     const compatibleEntries = useMemo(
         () => pickLatestPerChannel(versionItems, selectedGame, selectedLoader),
-        [versionItems, selectedGame, selectedLoader],
+        [versionItems, selectedGame, selectedLoader, locale],
     );
 
     /** 当前选中实例的一键安装推荐版本（遵循设置页「下载偏好」）。 */
@@ -414,7 +415,7 @@ export default function QuickDownloadDialog({
                 className={`dl-qd-dialog${presence.closing ? ' is-closing' : ''}`}
                 role="dialog"
                 aria-modal="true"
-                aria-label={`下载 ${item.name}`}
+                aria-label={t('download.quickDownload.title', { name: item.name })}
                 onClick={(event) => event.stopPropagation()}
             >
                 <div className="dl-qd-head">
@@ -426,12 +427,12 @@ export default function QuickDownloadDialog({
                                 item.name.slice(0, 1).toUpperCase()
                             )}
                         </div>
-                        <h3 className="dl-qd-title">下载 {item.name}</h3>
+                        <h3 className="dl-qd-title">{t('download.quickDownload.title', { name: item.name })}</h3>
                     </div>
                     <button
                         type="button"
                         className="dl-qd-close"
-                        aria-label="关闭"
+                        aria-label={t('common.close')}
                         onClick={onClose}
                     >
                         <SvgIcon src={closeIcon} />
@@ -455,29 +456,29 @@ export default function QuickDownloadDialog({
                                     }}
                                 >
                                     <SvgIcon src={downloadIcon} className="dl-mr-btn-ico" />
-                                    安装到实例「{scopedInstance.name}」
+                                    {t('download.quickDownload.installToScoped', { name: scopedInstance.name })}
                                 </button>
                                 <span className="dl-qd-install-meta">
-                                    {scopedInstance.minecraft} · {scopedInstance.loader || '原版'} ·{' '}
+                                    {scopedInstance.minecraft} · {scopedInstance.loader || t('download.quickDownload.vanilla')} ·{' '}
                                     {instanceQuickTarget.version.name}
                                 </span>
                             </div>
                             <div className="dl-qd-divider">
-                                <span>手动下载</span>
+                                <span>{t('download.quickDownload.manualDownload')}</span>
                             </div>
                         </>
                     ) : canInstallToAnyInstance && allVersions && pickedInstanceEntry ? (
                         <>
                             <div className="dl-qd-quick-install" style={{ gap: 8 }}>
                                 <AppSelect
-                                    aria-label="选择要安装到的实例"
+                                    aria-label={t('download.selectTargetInstanceAria')}
                                     value={pickedInstanceEntry.instance.id}
                                     onChange={(event) => setPickedInstanceId(event.target.value)}
                                 >
                                     {compatibleInstances.map((entry) => (
                                         <option key={entry.instance.id} value={entry.instance.id}>
-                                            {entry.instance.displayName}（{entry.instance.minecraft} ·{' '}
-                                            {entry.instance.loader || '原版'}）
+                                            {entry.instance.displayName} ({entry.instance.minecraft} ·{' '}
+                                            {entry.instance.loader || t('download.quickDownload.vanilla')})
                                         </option>
                                     ))}
                                 </AppSelect>
@@ -494,24 +495,24 @@ export default function QuickDownloadDialog({
                                     }}
                                 >
                                     <SvgIcon src={downloadIcon} className="dl-mr-btn-ico" />
-                                    安装到「{pickedInstanceEntry.instance.displayName}」
+                                    {t('download.quickDownload.installToPicked', { name: pickedInstanceEntry.instance.displayName })}
                                 </button>
                                 <span className="dl-qd-install-meta">
-                                    将安装兼容版本：{pickedInstanceEntry.version.name}
+                                    {t('download.quickDownload.willInstallVersion', { version: pickedInstanceEntry.version.name })}
                                 </span>
                             </div>
                             <div className="dl-qd-divider">
-                                <span>手动下载</span>
+                                <span>{t('download.quickDownload.manualDownload')}</span>
                             </div>
                         </>
                     ) : null}
 
                     {loadingAll ? (
-                        <div className="dl-qd-loading">正在加载全部版本信息…</div>
+                        <div className="dl-qd-loading">{t('download.quickDownload.loadingAll')}</div>
                     ) : loadError ? (
                         <div className="dl-qd-loading">{loadError}</div>
                     ) : versionItems.length === 0 ? (
-                        <div className="dl-qd-loading">暂无可下载的文件。</div>
+                        <div className="dl-qd-loading">{t('download.quickDownload.noFiles')}</div>
                     ) : (
                         <>
                             <div
@@ -530,7 +531,7 @@ export default function QuickDownloadDialog({
                                         }}
                                     >
                                         <span className="dl-qd-trigger-text">
-                                            {selectedGame || '选择游戏版本'}
+                                            {selectedGame || t('download.quickDownload.selectGameVersion')}
                                         </span>
                                         <SvgIcon
                                             src={chevronDownIcon}
@@ -542,7 +543,7 @@ export default function QuickDownloadDialog({
                                         <div
                                             className={`dl-qd-pop dl-qd-gv-pop${gamePopPresence.closing ? ' is-closing' : ''}`}
                                             role="listbox"
-                                            aria-label="选择游戏版本"
+                                            aria-label={t('download.quickDownload.selectGameVersion')}
                                         >
                                             <div className="dl-gv-body">
                                                 <div className="dl-gv-search-wrap">
@@ -562,7 +563,7 @@ export default function QuickDownloadDialog({
                                                     <input
                                                         type="text"
                                                         className="dl-gv-search"
-                                                        placeholder="搜索..."
+                                                        placeholder={t('download.filters.searchPlaceholder')}
                                                         value={gameSearch}
                                                         onChange={(event) => setGameSearch(event.target.value)}
                                                     />
@@ -571,7 +572,7 @@ export default function QuickDownloadDialog({
                                                 <div className="dl-gv-list-wrap">
                                                     <div className="dl-gv-list">
                                                         {visibleGameOptions.length === 0 ? (
-                                                            <span className="dl-gv-empty">无匹配版本</span>
+                                                            <span className="dl-gv-empty">{t('download.filters.noMatchVersion')}</span>
                                                         ) : (
                                                             visibleGameOptions.map((g) => {
                                                                 const active = g.id === selectedGame;
@@ -615,7 +616,7 @@ export default function QuickDownloadDialog({
                                                                 setShowAllGames(event.target.checked)
                                                             }
                                                         />
-                                                        <span>列出所有版本</span>
+                                                        <span>{t('download.filters.showAllVersions')}</span>
                                                     </label>
                                                 ) : null}
                                             </div>
@@ -650,7 +651,7 @@ export default function QuickDownloadDialog({
                                                     </span>
                                                 ) : null}
                                                 <span className="dl-qd-trigger-text">
-                                                    {selectedLoader ? formatLoaderLabel(selectedLoader) : '选择加载器'}
+                                                    {selectedLoader ? formatLoaderLabel(selectedLoader) : t('download.quickDownload.selectLoader')}
                                                 </span>
                                             </span>
                                             <SvgIcon
@@ -663,7 +664,7 @@ export default function QuickDownloadDialog({
                                             <div
                                                 className={`dl-qd-pop dl-qd-loader-pop${loaderPopPresence.closing ? ' is-closing' : ''}`}
                                                 role="listbox"
-                                                aria-label="选择加载器"
+                                                aria-label={t('download.quickDownload.selectLoader')}
                                             >
                                                 {availableLoaders.map((loader) => {
                                                     const active = loader === selectedLoader;
@@ -712,10 +713,10 @@ export default function QuickDownloadDialog({
                                 ) : null}
                             </div>
 
-                            <div className="dl-qd-section-title">兼容版本</div>
+                            <div className="dl-qd-section-title">{t('download.quickDownload.compatVersions')}</div>
 
                             {compatibleEntries.length === 0 ? (
-                                <div className="dl-qd-empty">该游戏版本与加载器下暂无可下载文件。</div>
+                                <div className="dl-qd-empty">{t('download.quickDownload.noCompatFiles')}</div>
                             ) : (
                                 <div className="dl-qd-list">
                                     {compatibleEntries.map((entry, idx) => {
@@ -753,14 +754,14 @@ export default function QuickDownloadDialog({
                                                         }}
                                                     >
                                                         <SvgIcon src={downloadIcon} className="dl-mr-btn-ico" />
-                                                        下载
+                                                        {t('download.downloadBtn')}
                                                     </button>
                                                 ) : (
                                                     <button
                                                         type="button"
                                                         className="dl-qd-row-dl-icon"
-                                                        aria-label={`下载 ${entry.version.name}`}
-                                                        data-tip={`下载 ${entry.label}`}
+                                                        aria-label={t('download.quickDownload.downloadVersionAria', { name: entry.version.name })}
+                                                        data-tip={t('download.quickDownload.downloadChannelTip', { label: entry.label })}
                                                         onClick={() => {
                                                             if (!allVersions) return;
                                                             onDownloadVersion(
@@ -789,7 +790,7 @@ export default function QuickDownloadDialog({
                                         onOpenAllVersions();
                                     }}
                                 >
-                                    查看全部历史版本
+                                    {t('download.quickDownload.viewAllVersions')}
                                 </button>
                             </div>
                         </>

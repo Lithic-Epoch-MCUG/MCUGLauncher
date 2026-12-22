@@ -3,6 +3,7 @@ import { getCachedJava, scanJava as scanJavaCommand } from "../api/commands/sett
 import { AppInput } from "./AppInput";
 import Field from "./Field";
 import Modal from "./Modal";
+import { useI18n } from "../i18n";
 import { cleanJavaPath, formatJavaLabel, useJavaArchShown } from "../shell/javaDisplayPreference";
 import "./JavaPrompt.css";
 
@@ -17,6 +18,7 @@ interface JavaPromptProps {
  * 原先独立「Java 管理」页里的扫描列表已并到这里。
  */
 export default function JavaPrompt({ initial, onCancel, onConfirm }: JavaPromptProps) {
+  const { t } = useI18n();
   const showJavaArch = useJavaArchShown();
   const [value, setValue] = useState(() => cleanJavaPath(initial ?? ""));
   const [items, setItems] = useState<Awaited<ReturnType<typeof scanJavaCommand>>>(
@@ -26,18 +28,18 @@ export default function JavaPrompt({ initial, onCancel, onConfirm }: JavaPromptP
   const [message, setMessage] = useState(() => {
     const cached = getCachedJava();
     if (!cached) return "";
-    return cached.length === 0 ? "没有找到可用的 Java。" : `找到 ${cached.length} 个 Java。`;
+    return cached.length === 0 ? t("javaPrompt.notFound") : t("javaPrompt.foundCount", { count: cached.length });
   });
 
   const scan = async (refresh = false) => {
     setScanning(true);
-    setMessage(refresh ? "正在重新扫描本机 Java…" : "正在读取本机 Java…");
+    setMessage(refresh ? t("javaPrompt.rescanningMsg") : t("javaPrompt.readingMsg"));
     try {
       const found = await scanJavaCommand(refresh);
       setItems(found);
-      setMessage(found.length === 0 ? "没有找到可用的 Java。" : `找到 ${found.length} 个 Java。`);
+      setMessage(found.length === 0 ? t("javaPrompt.notFound") : t("javaPrompt.foundCount", { count: found.length }));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "扫描失败。");
+      setMessage(error instanceof Error ? error.message : t("javaPrompt.scanFailed"));
     } finally {
       setScanning(false);
     }
@@ -51,13 +53,13 @@ export default function JavaPrompt({ initial, onCancel, onConfirm }: JavaPromptP
 
   return (
     <Modal
-      title="选择 Java"
+      title={t("javaPrompt.title")}
       width={560}
       onClose={onCancel}
       footer={(close) => (
         <>
           <button type="button" className="btn ghost" onClick={() => close()}>
-            取消
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -65,16 +67,16 @@ export default function JavaPrompt({ initial, onCancel, onConfirm }: JavaPromptP
             disabled={value.trim().length === 0}
             onClick={() => close(() => onConfirm(value.trim()))}
           >
-            确定
+            {t("common.ok")}
           </button>
         </>
       )}
     >
       {(close) => (
         <div className="stack" style={{ gap: 12 }}>
-          <Field label="javaw.exe 路径" hint="可手动填写，或从下方扫描结果中选择。">
+          <Field label={t("javaPrompt.pathLabel")} hint={t("javaPrompt.pathHint")}>
             <AppInput
-              placeholder="例如 C:\\Program Files\\Java\\bin\\javaw.exe"
+              placeholder={t("javaPrompt.pathPlaceholder")}
               value={value}
               autoFocus
               onChange={(event) => setValue(event.target.value)}
@@ -88,15 +90,15 @@ export default function JavaPrompt({ initial, onCancel, onConfirm }: JavaPromptP
 
           <div className="row" style={{ gap: 8 }}>
             <button type="button" className="btn ghost" disabled={scanning} onClick={() => void scan(true)}>
-              {scanning ? "正在扫描…" : "重新扫描 Java"}
+              {scanning ? t("javaPrompt.scanning") : t("javaPrompt.rescan")}
             </button>
             <span className="muted">{message}</span>
           </div>
 
           <div className="stack java-prompt-results">
-            <span className="field-label">扫描结果</span>
+            <span className="field-label">{t("javaPrompt.resultsTitle")}</span>
             {items.length === 0 ? (
-              <p className="muted">{scanning ? "正在查找可用的 Java…" : "还没有扫描结果。"}</p>
+              <p className="muted">{scanning ? t("javaPrompt.searching") : t("javaPrompt.noResultsYet")}</p>
             ) : (
               <div className="section-group java-prompt-group">
                 {items.map((item) => {

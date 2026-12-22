@@ -4,6 +4,7 @@ import { getCachedJava, openFolder as openFolderCommand, scanJava as scanJavaCom
 import { AppInput, AppSelect, AppTextarea } from "../../components/AppInput";
 import FadeScrollbar from "../../components/FadeScrollbar";
 import { LIMITS } from "../../constants";
+import { useI18n } from "../../i18n";
 import { cleanJavaPath, formatJavaLabel, useJavaArchShown } from "../../shell/javaDisplayPreference";
 import { buildVisibleJavaList, loadJavaListPrefs, normalizeJavaKey } from "../../shell/javaListPreference";
 import type { JavaInfo } from "@mcugl/plugin-sdk/generated";
@@ -39,33 +40,6 @@ interface InstanceLaunchSettingsProps {
 }
 
 type InstanceJavaMode = "auto" | "version_range" | "instance_folder" | "specific";
-
-const RANGE_INPUT_TIP = [
-  "输入允许的 Java 版本区间，例如 [17.0.1, 25.0)。",
-  "方括号代表包含，圆括号代表不包含。不写其中一侧代表不限制。",
-  "",
-  "例如：",
-  "[21.0, ) 代表至少需要 Java 21。",
-  "(, 18.0) 代表允许 Java 17-，但不允许 Java 18+（圆括号代表不包含）。",
-  "[8.0.81, 8.0.141] 则代表仅允许 Java 8u81 ~ 8u141。",
-  "",
-  "你可以在左侧选择“使用指定的 Java”来查看你电脑中已有的 Java 的版本号。",
-].join("\n");
-
-const MODE_RANGE_TIP = [
-  "手动输入一个 Java 版本范围，启动器将选择符合该范围的 Java，如果没有合适的 Java 则自动下载。",
-  "适合部分 Mod 需要特定 Java 版本才能启动的情况。",
-].join("\n");
-
-const MODE_FOLDER_TIP = [
-  "手动在当前版本的文件夹中放置 Java 后，启动器将自动搜索并使用该 Java。",
-  "适合整合包自带 Java 的情况。",
-].join("\n");
-
-const MODE_SPECIFIC_TIP = [
-  "手动指定所使用的 Java 的绝对路径。",
-  "若将该版本打包到其他电脑，此设置可能会失效。",
-].join("\n");
 
 /** 解析 PCL 风格的 Java 版本区间表达式，例如 `[17, 25)`、`[21, )`、`(, 18)`。 */
 function matchJavaVersionRange(major: number, expr: string): boolean | null {
@@ -106,6 +80,7 @@ export default function InstanceLaunchSettings({
   onResetGlobal,
   onReload,
 }: InstanceLaunchSettingsProps) {
+  const { t } = useI18n();
   const showJavaArch = useJavaArchShown();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [javaItems, setJavaItems] = useState<JavaInfo[]>(() => getCachedJava() ?? []);
@@ -134,10 +109,14 @@ export default function InstanceLaunchSettings({
       const found = await scanJavaCommand(refresh);
       setJavaItems(found);
       if (refresh) {
-        onStatusChange(found.length === 0 ? "没有找到可用的 Java。" : `已扫描到 ${found.length} 个 Java。`);
+        onStatusChange(
+          found.length === 0
+            ? t("javaPrompt.notFound")
+            : t("instances.launchSettings.javaScanFound", { count: found.length }),
+        );
       }
     } catch (error) {
-      onStatusChange(error instanceof Error ? error.message : "扫描 Java 失败。");
+      onStatusChange(error instanceof Error ? error.message : t("instances.launchSettings.javaScanFailed"));
     } finally {
       setJavaScanning(false);
     }
@@ -217,29 +196,29 @@ export default function InstanceLaunchSettings({
     <div className="fade-scroll-shell instance-launch-shell">
       <div ref={scrollRef} className="instance-launch-scroll fade-scroll-target">
         <div className="settings-cards">
-          <SettingsCard title="常规">
+          <SettingsCard title={t("instances.launchSettings.cardGeneral")}>
             <SettingRow
-              title="实例显示名"
+              title={t("instances.launchSettings.displayName")}
               control={
                 <AppInput
                   className="setting-control-input-wide"
-                  placeholder="1–120 个字符"
+                  placeholder={t("instances.launchSettings.displayNamePlaceholder")}
                   value={form.displayName}
                   onChange={(event) => onFormChange({ ...form, displayName: event.target.value })}
                 />
               }
             >
-              <span className="setting-subtitle">用于启动页与实例列表展示的名称</span>
+              <span className="setting-subtitle">{t("instances.launchSettings.displayNameSub")}</span>
             </SettingRow>
 
             <SettingRow
-              title="启动时自动设置简体中文"
+              title={t("instances.launchSettings.autoChinese")}
               control={
                 <button
                   type="button"
                   role="switch"
                   aria-checked={form.autoChinese}
-                  aria-label="启动时自动设置简体中文"
+                  aria-label={t("instances.launchSettings.autoChinese")}
                   className={`switch${form.autoChinese ? " on" : ""}`}
                   onClick={() => updateLaunchField({ autoChinese: !form.autoChinese })}
                 >
@@ -247,17 +226,17 @@ export default function InstanceLaunchSettings({
                 </button>
               }
             >
-              <span className="setting-subtitle">仅在实例缺少语言选项时生效</span>
+              <span className="setting-subtitle">{t("instances.launchSettings.autoChineseSub")}</span>
             </SettingRow>
           </SettingsCard>
 
-          <SettingsCard title="Java 与内存">
+          <SettingsCard title={t("instances.launchSettings.cardJavaMem")}>
             {/* PCL 风格 4 模式 Java 选择器 */}
             <div className="inst-java-block" style={{ paddingTop: 0, borderTop: 0 }}>
               <div className="setting-row">
                 <div className="setting-copy">
-                  <span className="setting-title">Java</span>
-                  <span className="setting-subtitle">选择此实例启动时使用的 Java</span>
+                  <span className="setting-title">{t("instances.launchSettings.javaTitle")}</span>
+                  <span className="setting-subtitle">{t("instances.launchSettings.javaSub")}</span>
                 </div>
                 <div className="setting-control inst-java-controls">
                   <AppSelect
@@ -265,38 +244,38 @@ export default function InstanceLaunchSettings({
                     value={javaMode}
                     onChange={(event) => handleModeChange(event.target.value as InstanceJavaMode)}
                   >
-                    <option value="auto">自动选择</option>
+                    <option value="auto">{t("instances.launchSettings.javaModeAuto")}</option>
                     <option
                       value="version_range"
-                      data-tip={MODE_RANGE_TIP}
+                      data-tip={t("instances.launchSettings.javaModeRangeTip")}
                       data-tip-variant="card"
                       data-tip-anchor="cursor"
                     >
-                      自动选择指定版本的 Java
+                      {t("instances.launchSettings.javaModeRange")}
                     </option>
                     <option
                       value="instance_folder"
-                      data-tip={MODE_FOLDER_TIP}
+                      data-tip={t("instances.launchSettings.javaModeFolderTip")}
                       data-tip-variant="card"
                       data-tip-anchor="cursor"
                     >
-                      使用版本文件夹中的 Java
+                      {t("instances.launchSettings.javaModeFolder")}
                     </option>
                     <option
                       value="specific"
-                      data-tip={MODE_SPECIFIC_TIP}
+                      data-tip={t("instances.launchSettings.javaModeSpecificTip")}
                       data-tip-variant="card"
                       data-tip-anchor="cursor"
                     >
-                      使用指定的 Java
+                      {t("instances.launchSettings.javaModeSpecific")}
                     </option>
                   </AppSelect>
                   {javaMode === "version_range" ? (
                     <AppInput
                       className="inst-java-range-input"
-                      aria-label="Java 版本区间"
+                      aria-label={t("instances.launchSettings.javaRangeAria")}
                       placeholder="[21.0, )"
-                      data-tip={RANGE_INPUT_TIP}
+                      data-tip={t("instances.launchSettings.javaRangeTip")}
                       data-tip-variant="card"
                       data-tip-anchor="cursor"
                       value={versionRange}
@@ -309,15 +288,18 @@ export default function InstanceLaunchSettings({
               {javaMode === "version_range" ? (
                 !isValidRangeExpr(versionRange) ? (
                   <div className="inst-java-notice is-danger">
-                    版本区间格式无效，请使用类似 [17, 25) 或 [21, ) 的区间表达式。
+                    {t("instances.launchSettings.javaRangeInvalid")}
                   </div>
                 ) : rangeMatchedJava ? (
                   <div className="inst-java-notice is-info">
-                    将会使用：{formatJavaLabel(rangeMatchedJava, showJavaArch)}：{cleanJavaPath(rangeMatchedJava.path)}
+                    {t("instances.launchSettings.javaWillUse", {
+                      label: formatJavaLabel(rangeMatchedJava, showJavaArch),
+                      path: cleanJavaPath(rangeMatchedJava.path),
+                    })}
                   </div>
                 ) : (
                   <div className="inst-java-notice is-danger">
-                    本机未找到符合区间 {versionRange.trim()} 的 Java，请调整区间或手动导入 Java。
+                    {t("instances.launchSettings.javaRangeNotFound", { range: versionRange.trim() })}
                   </div>
                 )
               ) : null}
@@ -325,7 +307,10 @@ export default function InstanceLaunchSettings({
               {javaMode === "instance_folder" ? (
                 folderMatchedJava ? (
                   <div className="inst-java-notice is-info">
-                    将会使用：{formatJavaLabel(folderMatchedJava, showJavaArch)}：{cleanJavaPath(folderMatchedJava.path)}
+                    {t("instances.launchSettings.javaWillUse", {
+                      label: formatJavaLabel(folderMatchedJava, showJavaArch),
+                      path: cleanJavaPath(folderMatchedJava.path),
+                    })}
                   </div>
                 ) : (
                   <button
@@ -333,9 +318,7 @@ export default function InstanceLaunchSettings({
                     className="inst-java-notice is-danger is-clickable"
                     onClick={() => void openInstanceFolder()}
                   >
-                    该版本的版本文件夹中没有发现任何 Java！
-                    {"\n"}
-                    请点击此处打开版本文件夹，然后将 Java 文件夹复制进去。
+                    {t("instances.launchSettings.javaFolderNotFound")}
                   </button>
                 )
               ) : null}
@@ -347,10 +330,10 @@ export default function InstanceLaunchSettings({
                     scannedItems={javaItems}
                     scanning={javaScanning}
                     hideAutoOption
-                    placeholder="点击选择 Java…"
+                    placeholder={t("instances.launchSettings.javaPickPlaceholder")}
                     onSelect={(nextPath) => {
                       updateLaunchField({ java: cleanJavaPath(nextPath) });
-                      onStatusChange("已选择 Java，保存后生效。");
+                      onStatusChange(t("instances.launchSettings.javaSelectedHint"));
                     }}
                     onRescan={() => void scanJava(true)}
                     onMessage={onStatusChange}
@@ -360,13 +343,13 @@ export default function InstanceLaunchSettings({
             </div>
 
             <SettingRow
-              title="自动分配内存"
+              title={t("instances.launchSettings.autoMemory")}
               control={
                 <button
                   type="button"
                   role="switch"
                   aria-checked={form.autoMemory}
-                  aria-label="自动分配内存"
+                  aria-label={t("instances.launchSettings.autoMemory")}
                   className={`switch${form.autoMemory ? " on" : ""}`}
                   onClick={() => updateLaunchField({ autoMemory: !form.autoMemory })}
                 >
@@ -374,11 +357,11 @@ export default function InstanceLaunchSettings({
                 </button>
               }
             >
-              <span className="setting-subtitle">根据系统可用内存自动计算分配大小</span>
+              <span className="setting-subtitle">{t("instances.launchSettings.autoMemorySub")}</span>
             </SettingRow>
 
             <SettingRow
-              title="最大内存"
+              title={t("instances.launchSettings.maxMemory")}
               control={
                 <div className="setting-control">
                   <AppInput
@@ -391,43 +374,43 @@ export default function InstanceLaunchSettings({
               }
             >
               <span className="setting-subtitle">
-                允许范围 {LIMITS.ramMin}–{LIMITS.ramMax} MB
+                {t("instances.launchSettings.maxMemoryRange", { min: LIMITS.ramMin, max: LIMITS.ramMax })}
               </span>
             </SettingRow>
           </SettingsCard>
 
-          <SettingsCard title="游戏窗口">
+          <SettingsCard title={t("instances.launchSettings.cardWindow")}>
             <SettingRow
-              title="游戏分辨率"
+              title={t("instances.launchSettings.resolution")}
               control={
                 <div className="setting-control">
                   <AppInput
                     className="setting-control-num"
-                    aria-label="游戏窗口宽"
+                    aria-label={t("instances.launchSettings.windowWidthAria")}
                     value={form.width}
                     onChange={(event) => updateLaunchField({ width: event.target.value })}
                   />
                   <span className="setting-control-x">×</span>
                   <AppInput
                     className="setting-control-num"
-                    aria-label="游戏窗口高"
+                    aria-label={t("instances.launchSettings.windowHeightAria")}
                     value={form.height}
                     onChange={(event) => updateLaunchField({ height: event.target.value })}
                   />
                 </div>
               }
             >
-              <span className="setting-subtitle">启动游戏时的默认窗口宽高</span>
+              <span className="setting-subtitle">{t("instances.launchSettings.resolutionSub")}</span>
             </SettingRow>
 
             <SettingRow
-              title="全屏启动"
+              title={t("instances.launchSettings.fullscreen")}
               control={
                 <button
                   type="button"
                   role="switch"
                   aria-checked={form.fullScreen}
-                  aria-label="全屏启动"
+                  aria-label={t("instances.launchSettings.fullscreen")}
                   className={`switch${form.fullScreen ? " on" : ""}`}
                   onClick={() => updateLaunchField({ fullScreen: !form.fullScreen })}
                 >
@@ -435,43 +418,43 @@ export default function InstanceLaunchSettings({
                 </button>
               }
             >
-              <span className="setting-subtitle">启动游戏后直接进入全屏模式</span>
+              <span className="setting-subtitle">{t("instances.launchSettings.fullscreenSub")}</span>
             </SettingRow>
 
             <SettingRow
-              title="窗口标题"
+              title={t("instances.launchSettings.windowTitle")}
               control={
                 <AppInput
                   className="setting-control-input"
-                  placeholder="可留空"
+                  placeholder={t("instances.launchSettings.windowTitlePlaceholder")}
                   value={form.windowTitle}
                   onChange={(event) => updateLaunchField({ windowTitle: event.target.value })}
                 />
               }
             >
-              <span className="setting-subtitle">留空则使用游戏默认标题</span>
+              <span className="setting-subtitle">{t("instances.launchSettings.windowTitleSub")}</span>
             </SettingRow>
           </SettingsCard>
 
-          <SettingsCard title="高级与联机">
+          <SettingsCard title={t("instances.launchSettings.cardAdvanced")}>
             <SettingRow
-              title="自动进入服务器"
+              title={t("instances.launchSettings.autoJoinServer")}
               control={
                 <AppInput
                   className="setting-control-input"
-                  placeholder="例如 play.example.com"
+                  placeholder={t("instances.launchSettings.autoJoinServerPlaceholder")}
                   value={form.server}
                   onChange={(event) => updateLaunchField({ server: event.target.value })}
                 />
               }
             >
-              <span className="setting-subtitle">留空则正常进入游戏主界面</span>
+              <span className="setting-subtitle">{t("instances.launchSettings.autoJoinServerSub")}</span>
             </SettingRow>
 
             <div className="setting-row-block">
               <div className="setting-copy">
-                <span className="setting-title">额外 JVM 参数</span>
-                <span className="setting-subtitle">只接受 - 开头的参数；内存请使用上方设置</span>
+                <span className="setting-title">{t("instances.launchSettings.extraJvmArgs")}</span>
+                <span className="setting-subtitle">{t("instances.launchSettings.extraJvmArgsSub")}</span>
               </div>
               <AppTextarea
                 rows={3}
@@ -483,7 +466,7 @@ export default function InstanceLaunchSettings({
 
           <div className="settings-actions">
             <button type="button" className="btn primary" onClick={onSave}>
-              保存此实例设置
+              {t("instances.launchSettings.saveBtn")}
             </button>
             <button
               type="button"
@@ -491,10 +474,10 @@ export default function InstanceLaunchSettings({
               disabled={inherit}
               onClick={onResetGlobal}
             >
-              恢复全局选项
+              {t("instances.launchSettings.resetGlobalBtn")}
             </button>
             <button type="button" className="btn ghost" onClick={onReload}>
-              重新读取
+              {t("instances.launchSettings.reloadBtn")}
             </button>
           </div>
         </div>

@@ -4,6 +4,7 @@ import cubeIcon from '../../assets/icons/ui/cube.svg';
 import chevronLeftIcon from '../../assets/icons/ui/chevron-left.svg';
 import chevronRightIcon from '../../assets/icons/ui/chevron-right.svg';
 import closeIcon from '../../assets/icons/ui/close.svg';
+import { useI18n } from '../../i18n';
 import { LOADER_CONFLICTS, LOADER_DEFS, type LoaderDef } from './loaders';
 
 export interface LoaderRow extends LoaderDef {
@@ -45,11 +46,12 @@ export default function VanillaInstallPage({
     onClearLoader,
     onBack,
 }: VanillaInstallPageProps) {
+    const { t } = useI18n();
     return (
         <div className="vd-page">
             <button type="button" className="vd-back" onClick={onBack}>
                 <SvgIcon src={chevronLeftIcon} />
-                版本列表
+                {t('download.vanilla.backToList')}
             </button>
 
             <div className="vd-head">
@@ -58,7 +60,7 @@ export default function VanillaInstallPage({
                 </div>
                 <AppInput
                     className="vd-name"
-                    aria-label="实例名称"
+                    aria-label={t('download.vanilla.instanceNameAria')}
                     placeholder={defaultInstanceName}
                     value={instanceName}
                     readOnly={!onInstanceNameChange}
@@ -67,7 +69,9 @@ export default function VanillaInstallPage({
             </div>
 
             <p className="muted">
-                {loading ? '正在读取加载器版本…' : `为 ${minecraft} 选择加载器；不选加载器则安装原版。`}
+                {loading
+                    ? t('download.vanilla.loadingLoaders')
+                    : t('download.vanilla.chooseLoaderHint', { mc: minecraft })}
             </p>
 
             <div className="vn-drawers">
@@ -99,14 +103,14 @@ export default function VanillaInstallPage({
                                     <span className="vn-head-title">{row.label}</span>
                                     <span className={`vd-loader-value${blocked ? ' is-blocked' : ''}`}>
                                         {blocked
-                                            ? `与 ${conflict?.label} 不兼容`
+                                            ? t('download.vanilla.incompatibleWith', { loader: conflict?.label ?? '' })
                                             : rowLoading
-                                              ? '加载中…'
+                                              ? t('common.loading')
                                               : row.failed
-                                                ? '获取失败'
+                                                ? t('download.vanilla.fetchFailed')
                                                 : empty
-                                                  ? '无'
-                                                  : (picked ?? '选择版本')}
+                                                  ? t('common.none')
+                                                  : (picked ?? t('download.vanilla.chooseVersion'))}
                                     </span>
                                 </button>
                                 <span className="vd-loader-tail">
@@ -114,8 +118,8 @@ export default function VanillaInstallPage({
                                         <button
                                             type="button"
                                             className="vd-loader-clear"
-                                            aria-label={`取消选择 ${row.label}`}
-                                            data-tip={`取消选择 ${row.label}`}
+                                            aria-label={t('download.vanilla.clearLoaderAria', { loader: row.label })}
+                                            data-tip={t('download.vanilla.clearLoaderAria', { loader: row.label })}
                                             onClick={() => onClearLoader(row.key)}
                                         >
                                             <SvgIcon src={closeIcon} />

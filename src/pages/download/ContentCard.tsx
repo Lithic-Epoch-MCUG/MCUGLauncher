@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import downloadIcon from '../../assets/icons/ui/download.svg';
 import SvgIcon from '../../components/SvgIcon';
+import { useI18n } from '../../i18n';
 import type { ContentItem } from '@mcugl/plugin-sdk/generated';
 import { formatTagLabel, getTagIcon } from './modIcons';
 
@@ -27,6 +28,7 @@ export default function ContentCard({
     onOpen,
     onToggleBookmark,
 }: ContentCardProps) {
+    const { t } = useI18n();
     const waveStyle = { '--wave-index': Math.min(waveIndex, 12) } as CSSProperties;
     return (
         <article
@@ -99,10 +101,10 @@ export default function ContentCard({
                         {addState === 'idle' ? <SvgIcon src={downloadIcon} /> : null}
                         <span>
                             {addState === 'loading'
-                                ? '安装中…'
+                                ? t('download.card.installing')
                                 : addState === 'done'
-                                  ? '已添加'
-                                  : '添加到实例'}
+                                  ? t('download.card.added')
+                                  : t('download.card.addToInstance')}
                         </span>
                     </button>
                 ) : null}
@@ -115,7 +117,7 @@ export default function ContentCard({
                             onToggleBookmark();
                         }}
                     >
-                        {bookmarked ? '已收藏' : '收藏'}
+                        {bookmarked ? t('download.card.bookmarked') : t('download.card.bookmark')}
                     </button>
                     <button
                         type="button"
@@ -125,7 +127,7 @@ export default function ContentCard({
                             onOpen();
                         }}
                     >
-                        详情
+                        {t('download.card.details')}
                     </button>
                 </div>
             </div>

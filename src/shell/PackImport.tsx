@@ -4,6 +4,7 @@ import { pickFile, pickFolder } from "../api/commands/pathPicker";
 import { listenForFileDrops, mainWindowAcceptsPackDrops } from "../api/window";
 import { AppInput } from "../components/AppInput";
 import Modal from "../components/Modal";
+import { useI18n } from "../i18n";
 import type { PackPreviewInfo } from "../types/launcher";
 import { useToast } from "./toast";
 import "./PackImport.css";
@@ -19,6 +20,7 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : S
 
 export default function PackImport({ open, onOpenChange, standalone, onQueued }: PackImportProps) {
   const { notify } = useToast();
+  const { t } = useI18n();
   const [preview, setPreview] = useState<PackPreviewInfo | null>(null);
   const [name, setName] = useState("");
   const [directory, setDirectory] = useState("");
@@ -59,17 +61,17 @@ export default function PackImport({ open, onOpenChange, standalone, onQueued }:
         void run(() => readPreview(paths[0]));
       } else {
         setPreview(null);
-        setMessage(paths.length ? "请一次拖入一个整合包文件或一个文件夹。" : "无法读取拖入的文件路径，请选择要导入的文件。");
+        setMessage(paths.length ? t("packImport.dropOneOnly") : t("packImport.dropReadFailed"));
       }
     });
     void listener.catch(() => {
-      if (active) notify("无法监听文件拖放，仍可通过「选择文件」导入整合包。");
+      if (active) notify(t("packImport.dropListenFailed"));
     });
     return () => {
       active = false;
       void listener.then((unlisten) => unlisten(), () => {});
     };
-  }, [notify, onOpenChange, readPreview, run, standalone]);
+  }, [notify, onOpenChange, readPreview, run, standalone, t]);
 
   const close = () => {
     setPreview(null);
@@ -78,12 +80,12 @@ export default function PackImport({ open, onOpenChange, standalone, onQueued }:
   };
 
   const chooseArchive = () => run(async () => {
-    const path = await pickFile({ title: "选择要导入的 Modrinth 整合包" });
+    const path = await pickFile({ title: t("packImport.chooseArchiveTitle") });
     if (path) await readPreview(path);
   });
 
   const chooseDirectory = () => run(async () => {
-    const path = await pickFolder({ title: "选择整合包安装位置", defaultDirectory: directory });
+    const path = await pickFolder({ title: t("packImport.chooseDirTitle"), defaultDirectory: directory });
     if (path) setDirectory(path);
   });
 
@@ -97,43 +99,43 @@ export default function PackImport({ open, onOpenChange, standalone, onQueued }:
 
   const content = (
     <section className="pack-import-form">
-      <p className="muted">拖入 Modrinth 整合包或装有单个整合包的文件夹。</p>
+      <p className="muted">{t("packImport.hint")}</p>
       <div className="pack-import-actions">
-        <button className="btn ghost" disabled={busy} onClick={() => void chooseArchive()}>选择文件</button>
+        <button className="btn ghost" disabled={busy} onClick={() => void chooseArchive()}>{t("packImport.chooseFile")}</button>
       </div>
       {preview ? (
         <>
           <p>{preview.name} · Minecraft {preview.game} · {preview.loader}</p>
           <label className="pack-import-field">
-            <span>实例名称</span>
+            <span>{t("packImport.instanceName")}</span>
             <AppInput value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
           </label>
           <div className="pack-import-field">
-            <span>安装位置</span>
+            <span>{t("packImport.installLocation")}</span>
             <p className="muted" style={{ overflowWrap: "anywhere" }}>{directory}</p>
-            <button className="btn ghost" disabled={busy} onClick={() => void chooseDirectory()}>选择安装目录</button>
+            <button className="btn ghost" disabled={busy} onClick={() => void chooseDirectory()}>{t("packImport.chooseDir")}</button>
           </div>
           <div className="pack-import-actions">
             <button className="btn primary" disabled={busy || !name.trim() || !directory} onClick={() => void install()}>
-              安装整合包
+              {t("packImport.install")}
             </button>
           </div>
         </>
       ) : null}
-      {busy ? <p className="muted" role="status">正在处理整合包…</p> : null}
+      {busy ? <p className="muted" role="status">{t("packImport.processing")}</p> : null}
       {message ? <p className="status" role="alert">{message}</p> : null}
     </section>
   );
 
   if (standalone) {
-    return <main className="pack-import-window"><h2>导入整合包</h2>{content}</main>;
+    return <main className="pack-import-window"><h2>{t("packImport.title")}</h2>{content}</main>;
   }
   return open ? (
     <Modal
-      title="导入整合包"
+      title={t("packImport.title")}
       onClose={close}
       dismissOnEscape={!busy}
-      footer={(dismiss) => <button className="btn ghost" disabled={busy} onClick={() => dismiss()}>关闭</button>}
+      footer={(dismiss) => <button className="btn ghost" disabled={busy} onClick={() => dismiss()}>{t("common.close")}</button>}
     >
       {content}
     </Modal>

@@ -21,6 +21,7 @@ import SplitPage from "../components/SplitPage";
 import SvgIcon from "../components/SvgIcon";
 import Markdown from "../components/Markdown";
 import Modal from "../components/Modal";
+import { useI18n } from "../i18n";
 import { useToast } from "../shell/toast";
 import { useLauncher } from "../state/launcher";
 import BookmarksSection from "./discover/BookmarksSection";
@@ -48,22 +49,16 @@ const EMPTY_DRAFT: ServerDraft = { name: "", address: "", instanceId: null };
 
 export type DiscoverSectionKey = "servers" | "bookmarks" | "announcements" | "recommendations";
 
-const NAV_GROUPS: NavItem[][] = [
+const NAV_GROUPS_DEF: { key: DiscoverSectionKey; labelKey: string; icon: string }[][] = [
   [
-    { key: "servers", label: "服务器收藏", icon: navServers },
-    { key: "bookmarks", label: "我的收藏", icon: navBookmarks },
+    { key: "servers", labelKey: "discover.sections.servers", icon: navServers },
+    { key: "bookmarks", labelKey: "discover.sections.bookmarks", icon: navBookmarks },
   ],
   [
-    { key: "announcements", label: "群公告", icon: navAnnouncement },
-    { key: "recommendations", label: "群友推荐", icon: navRecommend },
+    { key: "announcements", labelKey: "discover.sections.announcements", icon: navAnnouncement },
+    { key: "recommendations", labelKey: "discover.sections.recommendations", icon: navRecommend },
   ],
 ];
-
-function pingText(ping: ServerPingInfo | undefined): string {
-  if (!ping) return "尚未查询";
-  if (!ping.online) return "离线";
-  return `${ping.players}/${ping.max} 人 · ${ping.ping} ms`;
-}
 
 /** 发现：服务器收藏、群公告、群友推荐与语录（原主页右栏内容）。 */
 export default function DiscoverPage({
@@ -75,6 +70,15 @@ export default function DiscoverPage({
 }) {
   const { overview, instances: instanceCatalog, servers, community, refreshState, refreshCommunity } = useLauncher();
   const { notify } = useToast();
+  const { t } = useI18n();
+  const navGroups: NavItem[][] = NAV_GROUPS_DEF.map((group) =>
+    group.map(({ key, labelKey, icon }) => ({ key, label: t(labelKey), icon })),
+  );
+  const pingText = (ping: ServerPingInfo | undefined): string => {
+    if (!ping) return t("discover.ping.unknown");
+    if (!ping.online) return t("discover.ping.offline");
+    return t("discover.ping.onlineStats", { players: ping.players, max: ping.max, ping: ping.ping });
+  };
   const [pings, setPings] = useState<Record<string, ServerPingInfo>>({});
   const [pinging, setPinging] = useState<Record<string, boolean>>({});
   const [quoteIndex, setQuoteIndex] = useState(0);
@@ -105,7 +109,7 @@ export default function DiscoverPage({
   if (!overview || !instanceCatalog || !servers || !community) {
     return (
       <div className="page">
-        <div className="empty">正在读取社区内容…</div>
+        <div className="empty">{t("discover.loading")}</div>
       </div>
     );
   }
@@ -127,10 +131,10 @@ export default function DiscoverPage({
     if (!dialog) return;
     const address = dialog.draft.address.trim();
     if (address.length === 0) {
-      setDialog({ ...dialog, status: "请填写服务器网页。" });
+      setDialog({ ...dialog, status: t("discover.servers.addressRequired") });
       return;
     }
-    setDialog({ ...dialog, status: "正在保存…" });
+    setDialog({ ...dialog, status: t("discover.servers.saving") });
     const result = await saveServerCommand(
       dialog.draft.name.trim(),
       address,
@@ -160,7 +164,7 @@ export default function DiscoverPage({
     try {
       const info = await pingServer(server.address);
       setPings((previous) => ({ ...previous, [info.id]: info }));
-      notify("服务器状态已刷新。");
+      notify(t("discover.ping.refreshed"));
     } finally {
       setPinging((previous) => ({ ...previous, [server.address]: false }));
     }
@@ -168,25 +172,25 @@ export default function DiscoverPage({
 
   const openServer = async (server: SavedServerInfo) => {
     if (!server.instanceId) {
-      openServerDialog(server, "先给这台服务器绑定实例，保存后就能一键进服。");
+      openServerDialog(server, t("discover.servers.bindFirstHint"));
       return;
     }
     const instanceName =
       instanceCatalog.items.find((item) => item.id === server.instanceId)?.displayName ?? server.instanceId;
-    notify(`正在用 ${instanceName} 打开 ${server.address}…`);
+    notify(t("discover.servers.openingWith", { instance: instanceName, address: server.address }));
     const result = await launchToServer(server.instanceId, overview.activeAccountId ?? "", server.address);
-    notify(`启动请求已接受：${result.sessionId}`);
+    notify(t("instances.launchAccepted", { sessionId: result.sessionId }));
   };
 
   const favorite = async (item: RecommendationInfo) => {
     setMenu(null);
     const address = item.url.trim();
     if (address.length === 0) {
-      notify("这条推荐没有附带服务器地址，无法收藏。");
+      notify(t("discover.recommendations.noAddress"));
       return;
     }
     if (servers.some((server) => server.address.toLowerCase() === address.toLowerCase())) {
-      notify(`「${item.name.length > 0 ? item.name : address}」已经在收藏里了。`);
+      notify(t("discover.recommendations.alreadyBookmarked", { name: item.name.length > 0 ? item.name : address }));
       return;
     }
     const result = await saveServerCommand(item.name.trim(), address, "");
@@ -199,7 +203,9 @@ export default function DiscoverPage({
       <span className="quote-mark">“</span>
       <div className="stack" style={{ gap: 4 }}>
         <p className="quote-text">
-          {quote ? (quote.type === "image" ? `[图片语录] ${quote.text}` : quote.text) : "暂无语录。"}
+          {quote
+            ? (quote.type === "image" ? t("discover.quote.imagePrefix", { text: quote.text }) : quote.text)
+            : t("discover.quote.empty")}
         </p>
         <p className="muted">
           {[quote?.author ?? "", quote?.source ?? ""].filter((value) => value.length > 0).join(" · ")}
@@ -211,7 +217,7 @@ export default function DiscoverPage({
         disabled={community.quotes.length === 0}
         onClick={() => setQuoteIndex((previous) => (previous + 1) % Math.max(1, community.quotes.length))}
       >
-        换一条
+        {t("discover.quote.next")}
       </button>
     </section>
   );
@@ -219,9 +225,9 @@ export default function DiscoverPage({
   return (
     <>
       <SplitPage
-        title="发现"
-        navLabel="发现分区"
-        groups={NAV_GROUPS}
+        title={t("discover.title")}
+        navLabel={t("discover.navLabel")}
+        groups={navGroups}
         active={section}
         onSelect={(key) => onSectionChange(key as DiscoverSectionKey)}
         contentClassName="discover-content"
@@ -233,23 +239,24 @@ export default function DiscoverPage({
             {shown === "servers" ? (
               <section className="stack discover-section" style={{ gap: 10 }}>
                 <div className="row" style={{ gap: 8 }}>
-                  <h2 className="h2">服务器收藏</h2>
+                  <h2 className="h2">{t("discover.sections.servers")}</h2>
                   <span className="spacer" />
                   <span className="muted">
                     {servers.length > 0
-                      ? `${servers.filter((server) => pings[server.address]?.online).length} 在线 · ${
-                          servers.filter((server) => !pings[server.address]?.online).length
-                        } 离线`
+                      ? t("discover.ping.onlineOfflineSummary", {
+                          online: servers.filter((server) => pings[server.address]?.online).length,
+                          offline: servers.filter((server) => !pings[server.address]?.online).length,
+                        })
                       : ""}
                   </span>
                   <button type="button" className="btn link" onClick={() => openServerDialog()}>
-                    添加服务器
+                    {t("discover.servers.addBtn")}
                   </button>
                 </div>
 
                 {servers.length === 0 ? (
                   <div className="empty">
-                    {"还没有收藏服务器。\n点右上角「添加服务器」，填好网页与实例后就能在这里一键进服。"}
+                    {t("discover.servers.empty")}
                   </div>
                 ) : (
                   <div className="server-grid">
@@ -272,19 +279,22 @@ export default function DiscoverPage({
                           <span className="muted">{server.address}</span>
                           <span className="muted">
                             {server.instanceId
-                              ? `实例 · ${
-                                  instanceCatalog.items.find((item) => item.id === server.instanceId)?.displayName ??
-                                  server.instanceId
-                                }`
-                              : "未绑定实例"}
+                              ? t("discover.servers.instanceBound", {
+                                  name:
+                                    instanceCatalog.items.find((item) => item.id === server.instanceId)?.displayName ??
+                                    server.instanceId,
+                                })
+                              : t("discover.servers.instanceUnbound")}
                           </span>
-                          <span className="muted">{ping ? (ping.online ? ping.motd : "无法连接") : "等待查询"}</span>
+                          <span className="muted">
+                            {ping ? (ping.online ? ping.motd : t("discover.ping.cannotConnect")) : t("discover.ping.waiting")}
+                          </span>
                           <div className="server-actions">
                             <button
                               type="button"
                               className="server-action-btn is-primary"
-                              aria-label="打开"
-                              data-tip="打开"
+                              aria-label={t("discover.servers.open")}
+                              data-tip={t("discover.servers.open")}
                               onClick={() => void openServer(server)}
                             >
                               <SvgIcon src={playIcon} />
@@ -292,8 +302,8 @@ export default function DiscoverPage({
                             <button
                               type="button"
                               className={`server-action-btn${querying ? " is-spinning" : ""}`}
-                              aria-label="查询"
-                              data-tip="查询"
+                              aria-label={t("discover.servers.query")}
+                              data-tip={t("discover.servers.query")}
                               disabled={querying}
                               onClick={() => void queryServer(server)}
                             >
@@ -302,8 +312,8 @@ export default function DiscoverPage({
                             <button
                               type="button"
                               className="server-action-btn"
-                              aria-label="编辑"
-                              data-tip="编辑"
+                              aria-label={t("discover.servers.edit")}
+                              data-tip={t("discover.servers.edit")}
                               onClick={() => openServerDialog(server)}
                             >
                               <SvgIcon src={editIcon} />
@@ -311,8 +321,8 @@ export default function DiscoverPage({
                             <button
                               type="button"
                               className="server-action-btn is-danger"
-                              aria-label="删除"
-                              data-tip="删除"
+                              aria-label={t("common.delete")}
+                              data-tip={t("common.delete")}
                               onClick={() => void deleteServer(server)}
                             >
                               <SvgIcon src={trashIcon} />
@@ -329,13 +339,13 @@ export default function DiscoverPage({
             {shown === "announcements" ? (
               <section className="stack discover-section" style={{ gap: 10 }}>
                 <div className="row" style={{ gap: 8 }}>
-                  <h2 className="h2">群公告</h2>
+                  <h2 className="h2">{t("discover.sections.announcements")}</h2>
                   <span className="spacer" />
-                  <span className="muted">{community.announcements.length} 条</span>
+                  <span className="muted">{t("discover.announcements.count", { count: community.announcements.length })}</span>
                 </div>
 
                 {community.announcements.length === 0 ? (
-                  <div className="empty">暂无公告，新的群公告会出现在这里。</div>
+                  <div className="empty">{t("discover.announcements.empty")}</div>
                 ) : (
                   community.announcements.map((item) => (
                     <button key={item.id} type="button" className="ann-row" onClick={() => setAnnouncement(item)}>
@@ -344,7 +354,7 @@ export default function DiscoverPage({
                       </span>
                       {item.body.length > 0 ? <span className="ann-body">{item.body}</span> : null}
                       <span className="muted">
-                        {[item.author, item.publishedAt?.slice(0, 10) ?? "", item.imageUrl ? "含配图" : ""]
+                        {[item.author, item.publishedAt?.slice(0, 10) ?? "", item.imageUrl ? t("discover.announcements.hasImage") : ""]
                           .filter((value) => value.length > 0)
                           .join(" · ")}
                       </span>
@@ -357,15 +367,15 @@ export default function DiscoverPage({
             {shown === "recommendations" ? (
               <section className="stack discover-section" style={{ gap: 10 }}>
                 <div className="row" style={{ gap: 8 }}>
-                  <h2 className="h2">群友推荐</h2>
+                  <h2 className="h2">{t("discover.sections.recommendations")}</h2>
                   <span className="spacer" />
                   <button type="button" className="btn link" onClick={() => void refreshCommunity()}>
-                    刷新社区内容
+                    {t("discover.recommendations.refresh")}
                   </button>
                 </div>
 
                 {community.recommendations.length === 0 ? (
-                  <div className="empty">暂无群友推荐。</div>
+                  <div className="empty">{t("discover.recommendations.empty")}</div>
                 ) : (
                   community.recommendations.slice(0, 5).map((item) => (
                     <div
@@ -383,8 +393,13 @@ export default function DiscoverPage({
                       <div className="stack" style={{ gap: 2 }}>
                         <span className="rec-name">{item.name}</span>
                         <span className="muted">
-                          {item.type === "material" ? "材质包" : item.type === "shader" ? "光影" : "服务器"} · 由{" "}
-                          {item.author} 推荐
+                          {item.type === "material"
+                            ? t("discover.recommendations.typeMaterial")
+                            : item.type === "shader"
+                              ? t("discover.recommendations.typeShader")
+                              : t("discover.recommendations.typeServer")}
+                          {" · "}
+                          {t("discover.recommendations.byAuthor", { author: item.author })}
                           {item.tags.length > 0 ? ` · ${item.tags.join(" / ")}` : ""}
                         </span>
                         {item.description.length > 0 ? <span className="muted">{item.description}</span> : null}
@@ -400,23 +415,23 @@ export default function DiscoverPage({
 
       {dialog ? (
         <Modal
-          title={dialog.editing ? "编辑服务器" : "添加服务器"}
+          title={dialog.editing ? t("discover.servers.editTitle") : t("discover.servers.addBtn")}
           onClose={() => setDialog(null)}
           footer={(close) => (
             <>
               <button type="button" className="btn ghost" onClick={() => close()}>
-                取消
+                {t("common.cancel")}
               </button>
               <button type="button" className="btn primary" onClick={() => void saveServer(close)}>
-                保存
+                {t("common.save")}
               </button>
             </>
           )}
         >
-          <p className="muted">保存后会作为一张卡片出现在「正在开设的服务器」里。</p>
-          <Field label="服务器名称" hint="可留空，默认显示地址">
+          <p className="muted">{t("discover.servers.modalHint")}</p>
+          <Field label={t("discover.servers.nameLabel")} hint={t("discover.servers.nameHint")}>
             <AppInput maxLength={60}
-              placeholder="例如：MCUG 生存服"
+              placeholder={t("discover.servers.namePlaceholder")}
               value={dialog.draft.name}
               onChange={(event) => setDialog({ ...dialog, draft: { ...dialog.draft, name: event.target.value } })}
               onKeyDown={(event) => {
@@ -424,7 +439,7 @@ export default function DiscoverPage({
               }}
             />
           </Field>
-          <Field label="网页" hint="填域名或 host:port 才能查询人数并直接进服；带 / 的网页链接只能作记录。">
+          <Field label={t("discover.servers.addressLabel")} hint={t("discover.servers.addressHint")}>
             <AppInput placeholder="play.example.com:25565"
               value={dialog.draft.address}
               onChange={(event) => setDialog({ ...dialog, draft: { ...dialog.draft, address: event.target.value } })}
@@ -433,7 +448,7 @@ export default function DiscoverPage({
               }}
             />
           </Field>
-          <Field label="打开所用的实例" hint="绑定后用卡片上的「打开」直连服务器；不绑定只能手动进入。">
+          <Field label={t("discover.servers.instanceLabel")} hint={t("discover.servers.instanceHint")}>
             <AppSelect value={dialog.draft.instanceId ?? ""}
               onChange={(event) =>
                 setDialog({
@@ -445,14 +460,16 @@ export default function DiscoverPage({
                 })
               }
             >
-              <option value="">不绑定实例</option>
+              <option value="">{t("discover.servers.noInstanceOption")}</option>
               {instances.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.displayName} · {item.loader} · {item.minecraft}
                 </option>
               ))}
               {dialog.draft.instanceId && !instances.some((item) => item.id === dialog.draft.instanceId) ? (
-                <option value={dialog.draft.instanceId}>{dialog.draft.instanceId}（当前未安装）</option>
+                <option value={dialog.draft.instanceId}>
+                  {dialog.draft.instanceId}{t("discover.servers.notInstalledSuffix")}
+                </option>
               ) : null}
             </AppSelect>
           </Field>
@@ -467,7 +484,7 @@ export default function DiscoverPage({
           onClose={() => setAnnouncement(null)}
           footer={(close) => (
             <button type="button" className="btn primary" onClick={() => close()}>
-              关闭
+              {t("common.close")}
             </button>
           )}
         >
@@ -486,7 +503,7 @@ export default function DiscoverPage({
       {menu ? (
         <div className="context-menu" style={{ left: menu.x, top: menu.y }}>
           <button type="button" onClick={() => void favorite(menu.item)}>
-            收藏
+            {t("discover.recommendations.bookmark")}
           </button>
         </div>
       ) : null}

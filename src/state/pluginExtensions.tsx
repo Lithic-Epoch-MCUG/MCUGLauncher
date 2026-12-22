@@ -19,6 +19,7 @@ import {
   type PluginWidgetSlot,
 } from "@mcugl/plugin-sdk";
 import ErrorBoundary from "../shell/ErrorBoundary";
+import { translate, useI18n } from "../i18n";
 import { useToast } from "../shell/toast";
 import { usePluginContributions } from "./pluginContributions";
 
@@ -87,6 +88,7 @@ export function PluginMountView({
   pluginName: string;
   className?: string;
 }) {
+  const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const [mountError, setMountError] = useState<string | null>(null);
 
@@ -115,7 +117,9 @@ export function PluginMountView({
     <ErrorBoundary>
       {mountError ? (
         <div className={className} style={{ padding: 12 }}>
-          <span className="status">插件「{pluginName}」界面渲染失败：{mountError}</span>
+          <span className="status">
+            {t("settings.extensions.mountFailed", { name: pluginName, error: mountError })}
+          </span>
         </div>
       ) : (
         <div ref={hostRef} className={className} />
@@ -231,7 +235,7 @@ export function PluginExtensionsProvider({ children }: { children: ReactNode }) 
           const mod = (await import(/* @vite-ignore */ ext.moduleUrl)) as Partial<PluginExtensionModule>;
           if (disposed) return;
           if (typeof mod.activate !== "function") {
-            throw new Error("扩展入口未导出 activate(ctx) 函数");
+            throw new Error(translate("settings.extensions.missingActivateError"));
           }
           const teardown = await mod.activate(ctx);
           if (disposed) {

@@ -13,6 +13,7 @@ import {
   type JavaListPrefs,
 } from "../../shell/javaListPreference";
 import { usePresence } from "../../shell/usePresence";
+import { useI18n } from "../../i18n";
 import type { JavaInfo } from "@mcugl/plugin-sdk/generated";
 
 interface JavaListPickerProps {
@@ -40,6 +41,7 @@ export default function JavaListPicker({
   onRescan,
   onMessage,
 }: JavaListPickerProps) {
+  const { t } = useI18n();
   const showJavaArch = useJavaArchShown();
   const [open, setOpen] = useState(false);
   const [prefs, setPrefs] = useState<JavaListPrefs>(() => loadJavaListPrefs());
@@ -95,7 +97,7 @@ export default function JavaListPicker({
     if (key === selectedKey) {
       onSelect("");
     }
-    onMessage("已从 Java 列表移除该项（点击右侧刷新可重新扫描）。");
+    onMessage(t("settings.javaPicker.removedHint"));
   };
 
   const openFolder = async (path: string) => {
@@ -105,7 +107,7 @@ export default function JavaListPicker({
 
   const importJava = async () => {
     try {
-      const picked = await pickFile({ title: "导入电脑中已有的 Java（javaw.exe / java.exe）" });
+      const picked = await pickFile({ title: t("settings.javaPicker.importTitle") });
       if (!picked) return;
       const cleaned = cleanJavaPath(picked);
       const key = normalizeJavaKey(cleaned);
@@ -119,7 +121,7 @@ export default function JavaListPicker({
       onSelect(cleaned);
       setOpen(false);
     } catch (error) {
-      onMessage(error instanceof Error ? error.message : "导入 Java 路径失败。");
+      onMessage(error instanceof Error ? error.message : t("settings.javaPicker.importFailed"));
     }
   };
 
@@ -129,7 +131,7 @@ export default function JavaListPicker({
   };
 
   const triggerLabel = scanning
-    ? "正在扫描本机 Java…"
+    ? t("settings.javaPicker.scanning")
     : selectedItem
       ? formatJavaLabel(selectedItem, showJavaArch)
       : value.trim()
@@ -137,8 +139,8 @@ export default function JavaListPicker({
         : placeholder
           ? placeholder
           : visibleItems.length > 0
-            ? `共有 ${visibleItems.length} 个 Java…`
-            : "未找到可用 Java";
+            ? t("settings.javaPicker.countSummary", { count: visibleItems.length })
+            : t("settings.javaPicker.noneFound");
 
   return (
     <div className="java-picker-bar" ref={wrapRef}>
@@ -157,7 +159,7 @@ export default function JavaListPicker({
         {pop.mounted ? (
           <div
             role="listbox"
-            aria-label="Java 列表"
+            aria-label={t("settings.javaPicker.listAria")}
             className={`java-picker-pop${pop.closing ? " is-closing" : ""}`}
           >
             {!hideAutoOption ? (
@@ -171,7 +173,7 @@ export default function JavaListPicker({
                   setOpen(false);
                 }}
               >
-                <span>自动选择合适的 Java</span>
+                <span>{t("settings.javaPicker.autoOption")}</span>
                 {selectedKey.length === 0 ? <SvgIcon src={checkIcon} className="java-picker-check" /> : null}
               </button>
             ) : null}
@@ -179,13 +181,13 @@ export default function JavaListPicker({
             <div className="java-picker-list">
               {visibleItems.length === 0 ? (
                 <div className="java-picker-empty">
-                  {scanning ? "正在查找可用的 Java…" : "还没有扫描到可用的 Java，可点击下方手动导入。"}
+                  {scanning ? t("settings.javaPicker.searching") : t("settings.javaPicker.emptyHint")}
                 </div>
               ) : (
                 visibleItems.map((item, index) => {
                   const key = normalizeJavaKey(item.path);
                   const selected = key === selectedKey;
-                  const label = item.major > 0 ? formatJavaLabel(item, showJavaArch) : "自定义 Java";
+                  const label = item.major > 0 ? formatJavaLabel(item, showJavaArch) : t("settings.javaPicker.customJava");
                   return (
                     <div
                       key={item.path}
@@ -206,8 +208,8 @@ export default function JavaListPicker({
                         <button
                           type="button"
                           className="java-row-act"
-                          aria-label="上移"
-                          data-tip="上移"
+                          aria-label={t("settings.javaPicker.moveUp")}
+                          data-tip={t("settings.javaPicker.moveUp")}
                           disabled={index === 0}
                           onClick={() => moveItem(index, -1)}
                         >
@@ -218,8 +220,8 @@ export default function JavaListPicker({
                         <button
                           type="button"
                           className="java-row-act"
-                          aria-label="下移"
-                          data-tip="下移"
+                          aria-label={t("settings.javaPicker.moveDown")}
+                          data-tip={t("settings.javaPicker.moveDown")}
                           disabled={index === visibleItems.length - 1}
                           onClick={() => moveItem(index, 1)}
                         >
@@ -230,8 +232,8 @@ export default function JavaListPicker({
                         <button
                           type="button"
                           className="java-row-act is-danger"
-                          aria-label="从列表移除"
-                          data-tip="移除"
+                          aria-label={t("settings.javaPicker.removeAria")}
+                          data-tip={t("settings.javaPicker.removeTip")}
                           onClick={() => removeItem(item)}
                         >
                           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
@@ -242,8 +244,8 @@ export default function JavaListPicker({
                         <button
                           type="button"
                           className="java-row-act"
-                          aria-label="打开所在文件夹"
-                          data-tip="打开文件夹"
+                          aria-label={t("settings.javaPicker.openFolderAria")}
+                          data-tip={t("settings.javaPicker.openFolderTip")}
                           onClick={() => void openFolder(item.path)}
                         >
                           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -262,7 +264,7 @@ export default function JavaListPicker({
               className="java-picker-import"
               onClick={() => void importJava()}
             >
-              导入电脑中已有的 Java…
+              {t("settings.javaPicker.importBtn")}
             </button>
           </div>
         ) : null}
@@ -271,8 +273,8 @@ export default function JavaListPicker({
       <button
         type="button"
         className={`java-picker-refresh${scanning ? " is-spinning" : ""}`}
-        aria-label="重新扫描 Java"
-        data-tip="重新扫描 Java"
+        aria-label={t("settings.javaPicker.rescanAria")}
+        data-tip={t("settings.javaPicker.rescanAria")}
         disabled={scanning}
         onClick={handleRescan}
       >

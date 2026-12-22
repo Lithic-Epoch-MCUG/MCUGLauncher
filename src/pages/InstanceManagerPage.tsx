@@ -10,6 +10,7 @@ import cubeIcon from "../assets/icons/ui/cube.svg";
 import editIcon from "../assets/icons/ui/edit.svg";
 import gearIcon from "../assets/icons/ui/gear.svg";
 import trashIcon from "../assets/icons/ui/trash.svg";
+import { useI18n } from "../i18n";
 import { useFadeSwap } from "../shell/fade";
 import {
   defaultRootName,
@@ -47,6 +48,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
     useLauncher();
   const { notify } = useToast();
   const { goHome } = useNavigation();
+  const { t } = useI18n();
   const instances = useMemo(
     () => (instanceCatalog ? validInstances(instanceCatalog.items) : []),
     [instanceCatalog],
@@ -207,10 +209,10 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
   /** 添加新游戏目录并立即切换到该目录 */
   const addGameDirectory = async () => {
     try {
-      const path = await pickFolder({ title: "选择游戏目录" });
+      const path = await pickFolder({ title: t("home.pickRootTitle") });
       if (path) await openGameRoot(path, "all");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "无法打开目录选择器。");
+      notify(error instanceof Error ? error.message : t("home.pickRootFailed"));
     }
   };
 
@@ -228,7 +230,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
       await refreshSettingsResources(result.changed);
       setActive("all");
       setConfirmRemoveRoot(false);
-      notify("已从列表移除该游戏目录（不会删除磁盘上的文件）。");
+      notify(t("instances.removedRootNotify"));
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error));
     } finally {
@@ -327,7 +329,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
   return (
     <div className="extras split-page">
       <aside className="extras-nav">
-        <nav className="section-nav" aria-label="实例管理">
+        <nav className="section-nav" aria-label={t("instances.managerNavAria")}>
           {/* 统一后的「游戏目录」下拉框：点击展开具体目录，点击目录在右栏显示该目录实例列表 */}
           <div className="section-group im-dropdown-group">
             <button
@@ -336,7 +338,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
               aria-expanded={rootsOpen}
               onClick={() => setRootsOpen((open) => !open)}
             >
-              <span className="section-label">游戏目录</span>
+              <span className="section-label">{t("instances.gameRoots")}</span>
               <span className={`im-dropdown-caret${rootsOpen ? " is-open" : ""}`} aria-hidden="true">
                 <SvgIcon src={chevronDownIcon} />
               </span>
@@ -346,7 +348,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
               <div className="im-dropdown-inner">
                 <div className="im-dropdown-list">
                   {gameRoots.length === 0 ? (
-                    <span className="im-dropdown-empty">暂无游戏目录</span>
+                    <span className="im-dropdown-empty">{t("instances.noGameRoots")}</span>
                   ) : (
                     gameRoots.map((path) => {
                       const isCurrentRoot = normalizeRootKey(path) === activeRootKey;
@@ -375,7 +377,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                     disabled={switchingRoot || !settings}
                     onClick={() => void addGameDirectory()}
                   >
-                    <span className="section-label">+ 添加游戏目录</span>
+                    <span className="section-label">{t("instances.addGameRoot")}</span>
                   </button>
                 </div>
               </div>
@@ -386,7 +388,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
           {pinnedGroups.map((group) => {
             const isCurrentRootGroup = group.key === activeRootKey;
             const isOpen = pinnedGroupOpen[group.key] ?? isCurrentRootGroup;
-            const groupTitle = group.root ? resolveGameRootName(group.root, rootAliases) : "实例设置";
+            const groupTitle = group.root ? resolveGameRootName(group.root, rootAliases) : t("instances.instanceSettings");
             return (
               <div
                 key={group.key || "__default__"}
@@ -438,7 +440,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                               <button
                                 type="button"
                                 className="im-close"
-                                aria-label={`取消固定 ${tab.displayName}`}
+                                aria-label={t("instances.unpinAria", { name: tab.displayName })}
                                 onClick={() => unpin(tab.id)}
                               >
                                 <SvgIcon src={closeIcon} />
@@ -472,7 +474,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                         className="page-title im-directory-rename-input"
                         value={renameDraft}
                         placeholder={defaultRootName(activeRoot)}
-                        aria-label="重命名游戏目录"
+                        aria-label={t("instances.renameRootAria")}
                         autoFocus
                         onFocus={(event) => event.currentTarget.select()}
                         onChange={(event) => setRenameDraft(event.target.value)}
@@ -495,7 +497,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                       />
                     ) : (
                       <h1 className="page-title">
-                        {activeRoot ? resolveGameRootName(activeRoot, rootAliases) : "游戏目录"}
+                        {activeRoot ? resolveGameRootName(activeRoot, rootAliases) : t("instances.gameRoots")}
                       </h1>
                     )}
                   </div>
@@ -504,8 +506,8 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                       <button
                         type="button"
                         className="im-rename-btn"
-                        aria-label="重命名目录"
-                        data-tip="重命名"
+                        aria-label={t("instances.renameDirAria")}
+                        data-tip={t("common.rename")}
                         data-tip-side="left"
                         onClick={startRenameRoot}
                       >
@@ -520,7 +522,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                               disabled={removingRoot}
                               onClick={() => void handleRemoveActiveRoot()}
                             >
-                              {removingRoot ? "移除中…" : "确认移除"}
+                              {removingRoot ? t("instances.removing") : t("instances.confirmRemove")}
                             </button>
                             <button
                               type="button"
@@ -528,15 +530,15 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                               disabled={removingRoot}
                               onClick={() => setConfirmRemoveRoot(false)}
                             >
-                              取消
+                              {t("common.cancel")}
                             </button>
                           </div>
                         ) : (
                           <button
                             type="button"
                             className="im-rename-btn is-danger"
-                            aria-label="移除该游戏目录"
-                            data-tip="从列表移除目录（不删文件）"
+                            aria-label={t("instances.removeRootAria")}
+                            data-tip={t("instances.removeRootTip")}
                             data-tip-side="left"
                             disabled={removingRoot}
                             onClick={() => void handleRemoveActiveRoot()}
@@ -551,11 +553,14 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                 {activeRoot ? <p className="muted im-directory-path">{activeRoot}</p> : null}
                 {instances.length > 0 ? (
                   <p className="muted">
-                    {`共 ${instances.length} 个实例 · 当前：${current?.displayName ?? "未选择"}`}
+                    {t("instances.summaryCount", {
+                      count: instances.length,
+                      current: current?.displayName ?? t("instances.notSelected"),
+                    })}
                   </p>
                 ) : null}
                 {instances.length === 0 ? (
-                  <div className="empty">当前游戏目录中未找到已安装实例。</div>
+                  <div className="empty">{t("instances.emptyInRoot")}</div>
                 ) : (
                 <div className="im-all-list">
                   {instances.map((item) => {
@@ -592,7 +597,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                         <button
                           type="button"
                           className="im-all-settings"
-                          aria-label={`打开 ${item.displayName} 的实例设置`}
+                          aria-label={t("instances.openSettingsAria", { name: item.displayName })}
                           onClick={() => openInstance(item.id)}
                         >
                           <SvgIcon src={gearIcon} />

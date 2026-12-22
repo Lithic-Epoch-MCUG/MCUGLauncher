@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { translate } from "../i18n";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -46,7 +47,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
             gap: 12,
           }}
         >
-          <strong style={{ fontSize: 16 }}>界面发生异常</strong>
+          <strong style={{ fontSize: 16 }}>{translate("errorBoundary.title")}</strong>
           <p style={{ margin: 0, fontSize: 13, color: "var(--app-muted, #64748b)", overflowWrap: "anywhere" }}>
             {this.state.error.message || String(this.state.error)}
           </p>
@@ -56,14 +57,14 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
               className="btn ghost"
               onClick={() => this.setState({ error: null })}
             >
-              重试渲染
+              {translate("errorBoundary.retryRender")}
             </button>
             <button
               type="button"
               className="btn primary"
               onClick={() => window.location.reload()}
             >
-              重新加载页面
+              {translate("errorBoundary.reloadPage")}
             </button>
           </div>
         </div>

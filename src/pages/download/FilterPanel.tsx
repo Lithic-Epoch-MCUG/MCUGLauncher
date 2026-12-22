@@ -7,6 +7,7 @@ import trashIcon from '../../assets/icons/ui/trash.svg';
 import { AppInput } from '../../components/AppInput';
 import SvgIcon from '../../components/SvgIcon';
 import { usePresence } from '../../shell/usePresence';
+import { useI18n } from '../../i18n';
 import type { VanillaVersionInfo } from '@mcugl/plugin-sdk/generated';
 import { formatTagLabel, getTagIcon } from './modIcons';
 
@@ -30,6 +31,7 @@ function FilterRowGroup({
     onToggleExclude,
     withIcons,
 }: FilterRowGroupProps) {
+    const { t } = useI18n();
     return (
         <div className="dl-group">
             <span className="dl-group-title">{title}</span>
@@ -69,9 +71,9 @@ function FilterRowGroup({
                             <button
                                 type="button"
                                 className="dl-filter-row-exclude"
-                                aria-label={isExcluded ? `取消排除 ${label}` : `排除 ${label}`}
+                                aria-label={isExcluded ? t('download.filters.unexcludeTag', { label }) : t('download.filters.excludeTag', { label })}
                                 aria-pressed={isExcluded}
-                                data-tip={isExcluded ? `取消排除 ${label}` : `排除 ${label}`}
+                                data-tip={isExcluded ? t('download.filters.unexcludeTag', { label }) : t('download.filters.excludeTag', { label })}
                                 data-tip-side="left"
                                 onClick={() => onToggleExclude(value)}
                             >
@@ -93,6 +95,7 @@ interface GameVersionFilterGroupProps {
 
 /** Modrinth 风格的游戏版本筛选区块：可折叠 + 搜索框 + 定高滚动列表 + 底部「列出所有版本」勾选框。 */
 function GameVersionFilterGroup({ versions, selected, onToggle }: GameVersionFilterGroupProps) {
+    const { t } = useI18n();
     const [expanded, setExpanded] = useState(true);
     const [searchText, setSearchText] = useState('');
     const [showAll, setShowAll] = useState(false);
@@ -112,7 +115,7 @@ function GameVersionFilterGroup({ versions, selected, onToggle }: GameVersionFil
                 aria-expanded={expanded}
                 onClick={() => setExpanded((current) => !current)}
             >
-                <span className="dl-gv-title">游戏版本</span>
+                <span className="dl-gv-title">{t('download.filters.gameVersion')}</span>
                 <span className={`dl-gv-caret${expanded ? ' is-open' : ''}`} aria-hidden="true">
                     <SvgIcon src={chevronDownIcon} />
                 </span>
@@ -137,7 +140,7 @@ function GameVersionFilterGroup({ versions, selected, onToggle }: GameVersionFil
                         <input
                             type="text"
                             className="dl-gv-search"
-                            placeholder="搜索..."
+                            placeholder={t('download.filters.searchPlaceholder')}
                             value={searchText}
                             onChange={(event) => setSearchText(event.target.value)}
                         />
@@ -147,7 +150,7 @@ function GameVersionFilterGroup({ versions, selected, onToggle }: GameVersionFil
                         <div className="dl-gv-list">
                             {visibleVersions.length === 0 ? (
                                 <span className="dl-gv-empty">
-                                    {versions.length === 0 ? '正在加载版本列表…' : '无匹配版本'}
+                                    {versions.length === 0 ? t('download.filters.loadingVersions') : t('download.filters.noMatchVersion')}
                                 </span>
                             ) : (
                                 visibleVersions.map((item) => {
@@ -180,7 +183,7 @@ function GameVersionFilterGroup({ versions, selected, onToggle }: GameVersionFil
                             checked={showAll}
                             onChange={(event) => setShowAll(event.target.checked)}
                         />
-                        <span>列出所有版本</span>
+                        <span>{t('download.filters.showAllVersions')}</span>
                     </label>
                 </div>
             ) : null}
@@ -241,6 +244,7 @@ export default function FilterPanel({
     onClear,
     rootRef,
 }: FilterPanelProps) {
+    const { t } = useI18n();
     const { mounted, closing } = usePresence(open, 140);
 
     return (
@@ -248,7 +252,7 @@ export default function FilterPanel({
             <button
                 type="button"
                 className={`dl-icon-btn${open ? ' on' : ''}`}
-                aria-label="筛选"
+                aria-label={t('download.filters.filterAria')}
                 aria-expanded={open}
                 onClick={onToggle}
             >
@@ -259,7 +263,7 @@ export default function FilterPanel({
             {mounted ? (
                 <div className={`dl-filter-pop${closing ? ' is-closing' : ''}`}>
                     <AppInput
-                        placeholder="筛选名称、简介"
+                        placeholder={t('download.filters.searchNameDesc')}
                         value={railQuery}
                         onChange={(event) => onRailQueryChange(event.target.value)}
                     />
@@ -274,7 +278,7 @@ export default function FilterPanel({
                         ) : null}
                         {envTags.length > 0 ? (
                             <FilterRowGroup
-                                title="运行环境"
+                                title={t('download.filters.environment')}
                                 entries={envTags}
                                 included={activeTags}
                                 excluded={excludedTags}
@@ -284,7 +288,7 @@ export default function FilterPanel({
                         ) : null}
                         {loaderTags.length > 0 ? (
                             <FilterRowGroup
-                                title="加载器"
+                                title={t('download.filters.loader')}
                                 entries={loaderTags}
                                 included={activeTags}
                                 excluded={excludedTags}
@@ -295,7 +299,7 @@ export default function FilterPanel({
                         ) : null}
                         {kindTags.length > 0 ? (
                             <FilterRowGroup
-                                title="类别"
+                                title={t('download.filters.category')}
                                 entries={kindTags}
                                 included={activeTags}
                                 excluded={excludedTags}
@@ -324,8 +328,8 @@ export default function FilterPanel({
                         <button
                             type="button"
                             className="dl-filter-clear-btn"
-                            aria-label="清除筛选"
-                            data-tip="清除筛选"
+                            aria-label={t('download.filters.clearFilters')}
+                            data-tip={t('download.filters.clearFilters')}
                             data-tip-side="left"
                             disabled={activeCount === 0 && railQuery.trim().length === 0}
                             onClick={onClear}

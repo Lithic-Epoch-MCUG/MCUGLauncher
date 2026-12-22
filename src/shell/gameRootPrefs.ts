@@ -1,3 +1,5 @@
+import { translate } from "../i18n";
+
 const ORDER_STORAGE_KEY = "mcugl.gameRootOrder.v1";
 const ALIAS_STORAGE_KEY = "mcugl.gameRootAliases.v1";
 
@@ -17,9 +19,9 @@ export function isOfficialLauncherRoot(path: string): boolean {
 
 /** 提取目录默认显示名：官方启动器目录默认显示「官方启动器文件夹」，其余取末级文件夹名。 */
 export function defaultRootName(path: string): string {
-  if (isOfficialLauncherRoot(path)) return "官方启动器文件夹";
+  if (isOfficialLauncherRoot(path)) return translate("shell.defaultOfficialRoot");
   const cleaned = path.trim().replace(/[\\/]+$/, "");
-  if (!cleaned) return "默认目录";
+  if (!cleaned) return translate("shell.defaultRoot");
   const parts = cleaned.split(/[\\/]+/).filter(Boolean);
   return parts[parts.length - 1] ?? cleaned;
 }

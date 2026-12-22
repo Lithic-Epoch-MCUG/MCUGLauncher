@@ -7,6 +7,7 @@ import {
 import { AppInput } from "../../components/AppInput";
 import { LIMITS } from "../../constants";
 import { cleanJavaPath } from "../../shell/javaDisplayPreference";
+import { useI18n } from "../../i18n";
 import type { AppSettingsPatch } from "@mcugl/plugin-sdk/generated";
 import JavaListPicker from "./JavaListPicker";
 import SettingRow from "./SettingRow";
@@ -22,6 +23,7 @@ interface LaunchSettingsProps {
 export default function LaunchSettings({ active }: LaunchSettingsProps) {
   const { settings, resourceVersions, refreshSettingsResources } = useSettingsData();
   const { say } = useSettingsStatus();
+  const { t } = useI18n();
   const [java, setJava] = useState("");
   const [ram, setRam] = useState("4096");
   const [width, setWidth] = useState("1280");
@@ -67,10 +69,15 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
       const found = await scanJavaCommand(refresh);
       setJavaItems(found);
       if (refresh) {
-        say("launch:java", found.length === 0 ? "没有找到可用的 Java。" : `已扫描到 ${found.length} 个 Java。`);
+        say(
+          "launch:java",
+          found.length === 0
+            ? t("settings.launch.javaNotFound")
+            : t("settings.launch.javaFoundCount", { count: found.length }),
+        );
       }
     } catch (error) {
-      say("launch:java", error instanceof Error ? error.message : "扫描 Java 失败。");
+      say("launch:java", error instanceof Error ? error.message : t("settings.launch.javaScanFailed"));
     } finally {
       setJavaScanning(false);
     }
@@ -98,7 +105,7 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
         await refreshSettingsResources(result.changed);
         if (successMessage) say(channel, successMessage);
       } catch (error) {
-        say(channel, error instanceof Error ? error.message : "保存启动设置失败。");
+        say(channel, error instanceof Error ? error.message : t("settings.launch.saveFailed"));
       }
     });
     return saveChainRef.current;
@@ -108,7 +115,7 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
     const value = Number.parseInt(raw, 10);
     if (!Number.isFinite(value) || value < LIMITS.ramMin || value > LIMITS.ramMax) {
       if (announceError) {
-        say("launch:settings", `最大内存需在 ${LIMITS.ramMin}–${LIMITS.ramMax} MB 之间。`);
+        say("launch:settings", t("settings.launch.ramRangeError", { min: LIMITS.ramMin, max: LIMITS.ramMax }));
       }
       return;
     }
@@ -121,13 +128,13 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
     const h = Number.parseInt(rawH, 10);
     if (!Number.isFinite(w) || w < LIMITS.windowWidthMin || w > LIMITS.windowWidthMax) {
       if (announceError) {
-        say("launch:settings", `窗口宽需在 ${LIMITS.windowWidthMin}–${LIMITS.windowWidthMax} 之间。`);
+        say("launch:settings", t("settings.launch.widthRangeError", { min: LIMITS.windowWidthMin, max: LIMITS.windowWidthMax }));
       }
       return;
     }
     if (!Number.isFinite(h) || h < LIMITS.windowHeightMin || h > LIMITS.windowHeightMax) {
       if (announceError) {
-        say("launch:settings", `窗口高需在 ${LIMITS.windowHeightMin}–${LIMITS.windowHeightMax} 之间。`);
+        say("launch:settings", t("settings.launch.heightRangeError", { min: LIMITS.windowHeightMin, max: LIMITS.windowHeightMax }));
       }
       return;
     }
@@ -151,15 +158,15 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
     void persistSettings(
       "launch:java",
       { java: cleaned },
-      cleaned ? "已切换 Java。" : "已恢复自动选择 Java。",
+      cleaned ? t("settings.launch.javaSwitched") : t("settings.launch.javaRestoredAuto"),
     );
   };
 
   return (
     <div className="settings-cards">
-      <SettingsCard title="启动">
+      <SettingsCard title={t("settings.launch.cardTitle")}>
         <SettingRow
-          title="Java 列表"
+          title={t("settings.launch.javaList")}
           control={
             <JavaListPicker
               value={java}
@@ -172,18 +179,18 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
           }
         >
           <span className="setting-subtitle">
-            {java.trim() || "当前由启动核心自动选择合适的 Java"}
+            {java.trim() || t("settings.launch.javaAutoSubtitle")}
           </span>
         </SettingRow>
 
         <SettingRow
-          title="自动分配内存"
+          title={t("settings.launch.autoMemory")}
           control={
             <button
               type="button"
               role="switch"
               aria-checked={autoMemory}
-              aria-label="自动分配内存"
+              aria-label={t("settings.launch.autoMemory")}
               className={`switch${autoMemory ? " on" : ""}`}
               onClick={() => {
                 const next = !autoMemory;
@@ -195,11 +202,11 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
             </button>
           }
         >
-          <span className="setting-subtitle">根据系统可用内存自动计算分配大小</span>
+          <span className="setting-subtitle">{t("settings.launch.autoMemoryHint")}</span>
         </SettingRow>
 
         <SettingRow
-          title="最大内存"
+          title={t("settings.launch.maxMemory")}
           control={
             <div className="setting-control">
               <AppInput
@@ -222,17 +229,17 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
           }
         >
           <span className="setting-subtitle">
-            允许范围 {LIMITS.ramMin}–{LIMITS.ramMax} MB
+            {t("settings.launch.maxMemoryHint", { min: LIMITS.ramMin, max: LIMITS.ramMax })}
           </span>
         </SettingRow>
 
         <SettingRow
-          title="游戏分辨率"
+          title={t("settings.launch.resolution")}
           control={
             <div className="setting-control">
               <AppInput
                 className="setting-control-num"
-                aria-label="游戏窗口宽"
+                aria-label={t("settings.launch.resolutionWidthAria")}
                 value={width}
                 onChange={(event) => {
                   const next = event.target.value;
@@ -249,7 +256,7 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
               <span className="setting-control-x">×</span>
               <AppInput
                 className="setting-control-num"
-                aria-label="游戏窗口高"
+                aria-label={t("settings.launch.resolutionHeightAria")}
                 value={height}
                 onChange={(event) => {
                   const next = event.target.value;
@@ -266,17 +273,17 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
             </div>
           }
         >
-          <span className="setting-subtitle">启动游戏时的默认窗口宽高</span>
+          <span className="setting-subtitle">{t("settings.launch.resolutionHint")}</span>
         </SettingRow>
 
         <SettingRow
-          title="启动时自动设置简体中文"
+          title={t("settings.launch.autoChinese")}
           control={
             <button
               type="button"
               role="switch"
               aria-checked={autoChinese}
-              aria-label="启动时自动设置简体中文"
+              aria-label={t("settings.launch.autoChinese")}
               className={`switch${autoChinese ? " on" : ""}`}
               onClick={() => {
                 const next = !autoChinese;
@@ -288,7 +295,7 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
             </button>
           }
         >
-          <span className="setting-subtitle">仅在实例缺少语言选项时生效</span>
+          <span className="setting-subtitle">{t("settings.launch.autoChineseHint")}</span>
         </SettingRow>
       </SettingsCard>
     </div>

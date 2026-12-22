@@ -192,12 +192,12 @@ export default function DownloadPage({
     useEffect(() => {
         if (!vanillaTaskId) return;
         const task = tasks.find((item) => item.id === vanillaTaskId);
-        if (task?.status === 'succeeded') notify(`${task.name} 已完成。`);
-        else if (task?.status === 'failed') notify(task.error?.message ?? `${task.name}失败。`);
-        else if (task?.status === 'cancelled') notify(`${task.name}已取消。`);
+        if (task?.status === 'succeeded') notify(t('download.taskSucceeded', { name: task.name }));
+        else if (task?.status === 'failed') notify(task.error?.message ?? t('download.taskFailed', { name: task.name }));
+        else if (task?.status === 'cancelled') notify(t('download.taskCancelled', { name: task.name }));
         else return;
         setVanillaTaskId(null);
-    }, [notify, tasks, vanillaTaskId]);
+    }, [notify, t, tasks, vanillaTaskId]);
 
     const remembered = useMemo(() => getRememberedDownloadFilters(), []);
     const category = isContentSection ? section : 'mod';
@@ -211,7 +211,7 @@ export default function DownloadPage({
     const [versions, setVersions] = useState<ResourceVersionsInfo | null>(null);
     const [versionsLoading, setVersionsLoading] = useState(false);
     const [versionsExiting, setVersionsExiting] = useState(false);
-    const [versionsHint, setVersionsHint] = useState('尚未读取兼容版本。');
+    const [versionsHint, setVersionsHint] = useState(() => t('download.versionsNotLoaded'));
     const [versionId, setVersionId] = useState('');
     const [targetMode, setTargetMode] = useState('instance');
     const detailReqSeq = useRef(0);
@@ -247,7 +247,9 @@ export default function DownloadPage({
     const [wikiThemes, setWikiThemes] = useState<VanillaThemeMap>(() => loadCachedVanillaThemes());
     const [vanillaHint, setVanillaHint] = useState(() => {
         const cached = getCachedVanilla();
-        return cached ? `已读取 ${cached.length} 个正式版、快照和远古版本。` : '正在读取 Mojang 版本列表…';
+        return cached
+            ? t('download.vanilla.loadedCount', { count: cached.length })
+            : t('download.vanilla.loadingList');
     });
     /** 三个版本抽屉的开合状态，默认展开正式版 */
     const [openVanilla, setOpenVanilla] = useState<Record<string, boolean>>({ release: true });
@@ -278,9 +280,9 @@ export default function DownloadPage({
                 if (!alive) return;
                 setCachedVanilla(vanillaResult);
                 setVanilla(vanillaResult);
-                setVanillaHint(`已读取 ${vanillaResult.length} 个正式版、快照和远古版本。`);
+                setVanillaHint(t('download.vanilla.loadedCount', { count: vanillaResult.length }));
             }).catch((error) => {
-                if (alive) setVanillaHint(`读取原版版本列表失败：${String(error)}`);
+                if (alive) setVanillaHint(t('download.vanilla.loadFailed', { error: String(error) }));
             });
         }
         void listVanillaThemes(false).then((themes) => {
@@ -301,24 +303,24 @@ export default function DownloadPage({
         const allReleases = vanilla.filter((item) => item.type === 'release');
         const matched = vanilla.filter((item) => item.id.toLowerCase().includes(keyword));
         return [
-            { key: 'release', label: '正式版', items: matched.filter((item) => item.type === 'release') },
+            { key: 'release', label: t('download.vanilla.release'), items: matched.filter((item) => item.type === 'release') },
             {
                 key: 'snapshot',
-                label: '快照版',
+                label: t('download.vanilla.snapshot'),
                 items: matched.filter((item) => item.type === 'snapshot' && !isAprilFoolsVersion(item)),
             },
             {
                 key: 'april_fools',
-                label: '愚人节版',
+                label: t('download.vanilla.aprilFools'),
                 items: matched.filter((item) => isAprilFoolsVersion(item)),
             },
             {
                 key: 'old',
-                label: '远古版',
+                label: t('download.vanilla.old'),
                 items: matched.filter((item) => item.type === 'old_beta' || item.type === 'old_alpha'),
             },
         ].map((drawer) => ({ ...drawer, groups: groupVersions(drawer.items, wikiThemes, allReleases) }));
-    }, [vanilla, vanillaQuery, wikiThemes]);
+    }, [vanilla, vanillaQuery, wikiThemes, t]);
 
     const currentInstance = instanceCatalog?.items.find((item) => item.id === overview?.selectedInstanceId);
     /** 当前用于筛选内容的实例：用户显式选「不选择实例」时为 undefined；未手动切过时跟随主页启动实例 */
@@ -423,12 +425,12 @@ export default function DownloadPage({
         category === 'resourcepack'
             ? [
                   {
-                      title: '功能特点',
+                      title: t('download.filters.features'),
                       entries: RESOURCEPACK_FEATURE_OPTIONS.map((tag) => [tag, undefined]),
                       withIcons: true,
                   },
                   {
-                      title: '分辨率',
+                      title: t('download.filters.resolution'),
                       entries: RESOURCEPACK_RESOLUTION_OPTIONS.map((tag) => [tag, undefined]),
                       withIcons: false,
                   },
@@ -436,12 +438,12 @@ export default function DownloadPage({
             : category === 'shader'
                 ? [
                       {
-                          title: '功能特点',
+                          title: t('download.filters.features'),
                           entries: SHADER_FEATURE_OPTIONS.map((tag) => [tag, undefined]),
                           withIcons: true,
                       },
                       {
-                          title: '性能要求',
+                          title: t('download.filters.performance'),
                           entries: SHADER_PERFORMANCE_OPTIONS.map((tag) => [tag, undefined]),
                           withIcons: true,
                       },
@@ -706,7 +708,10 @@ export default function DownloadPage({
         const result = await requestPromise;
         if (seq !== searchReqSeq.current) return;
         const scope = [filter.game, filter.loader].filter((value) => value.length > 0).join(' · ');
-        const nextStatus = `搜索完成，${scope.length > 0 ? `${scope} · ` : ''}共 ${result.items.length} 项。`;
+        const nextStatus = t('download.searchDoneStatus', {
+            scope: scope.length > 0 ? `${scope} · ` : '',
+            count: result.items.length,
+        });
         setCachedSearch(cacheKey, { items: result.items, status: nextStatus });
         lastSearchKeyRef.current = cacheKey;
         setSearching(false);
@@ -753,7 +758,7 @@ export default function DownloadPage({
         } catch (error) {
             if (seq !== detailReqSeq.current) return;
             setDetail(null);
-            setDetailError(error instanceof Error ? error.message : '读取项目详情失败。');
+            setDetailError(error instanceof Error ? error.message : t('download.detailLoadFailed'));
         } finally {
             if (seq === detailReqSeq.current) {
                 setDetailLoading(false);
@@ -764,7 +769,7 @@ export default function DownloadPage({
     const showDetail = (item: ContentItem) => {
         setSelected(item);
         setVersions(null);
-        setVersionsHint('正在读取兼容版本…');
+        setVersionsHint(t('download.versionsLoading'));
         setVersionId('');
         setTargetMode(contentInstance ? 'instance' : 'local');
         void loadDetail(item);
@@ -791,14 +796,14 @@ export default function DownloadPage({
                         : `${result.game} · ${result.loader}`;
                 setVersionsHint(
                     result.items.length > 0
-                        ? `仅显示兼容 ${compatScope} 的版本，共 ${result.items.length} 个`
-                        : `未找到兼容 ${compatScope} 的版本。`,
+                        ? t('download.versionsCompatCount', { scope: compatScope, count: result.items.length })
+                        : t('download.versionsNoCompat', { scope: compatScope }),
                 );
             } else {
                 setVersionsHint(
                     result.items.length > 0
-                        ? `未选择实例 · 共 ${result.items.length} 个版本，已按游戏版本与加载器分类`
-                        : '暂无可下载的版本。',
+                        ? t('download.versionsAllCount', { count: result.items.length })
+                        : t('download.versionsNone'),
                 );
             }
         };
@@ -818,7 +823,7 @@ export default function DownloadPage({
         const exitMs = shouldExit ? 260 : 0;
 
         setVersionsLoading(true);
-        setVersionsHint('正在读取兼容版本…');
+        setVersionsHint(t('download.versionsLoading'));
 
         const requestPromise = listContentVersions(item.id, {
             requestId: `${item.id}-${seq}`,
@@ -844,7 +849,7 @@ export default function DownloadPage({
         } catch (error) {
             if (seq !== versionReqSeq.current) return;
             setVersions(null);
-            setVersionsHint(error instanceof Error ? error.message : '读取版本失败。');
+            setVersionsHint(error instanceof Error ? error.message : t('download.versionsLoadFailed'));
         } finally {
             if (seq === versionReqSeq.current) {
                 setVersionsExiting(false);
@@ -858,7 +863,7 @@ export default function DownloadPage({
 
     const queueDownload = async () => {
         if (!versions || versionId.length === 0) {
-            notify('请选择资源版本。');
+            notify(t('download.selectVersionFirst'));
             return;
         }
         const localOnly = !contentInstance || category === 'modpack' || category === 'datapack';
@@ -875,9 +880,9 @@ export default function DownloadPage({
                 '',
                 contentInstance.id,
             );
-            notify(result.message || `已提交安装到实例「${contentInstance.displayName}」。`);
+            notify(result.message || t('download.installSubmittedTo', { name: contentInstance.displayName }));
         } catch (error) {
-            notify(error instanceof Error ? error.message : '提交安装任务失败。');
+            notify(error instanceof Error ? error.message : t('download.installSubmitFailed'));
         }
     };
 
@@ -889,7 +894,7 @@ export default function DownloadPage({
         if (!token || !nextVersionId) return;
         if (mode === 'instance') {
             if (!contentInstance) {
-                notify('请先选择目标实例。');
+                notify(t('download.selectInstanceFirst'));
                 return;
             }
             try {
@@ -900,9 +905,9 @@ export default function DownloadPage({
                     '',
                     contentInstance.id,
                 );
-                notify(result.message || `已提交安装到实例「${contentInstance.displayName}」。`);
+                notify(result.message || t('download.installSubmittedTo', { name: contentInstance.displayName }));
             } catch (error) {
-                notify(error instanceof Error ? error.message : '提交安装任务失败。');
+                notify(error instanceof Error ? error.message : t('download.installSubmitFailed'));
             }
             return;
         }
@@ -918,7 +923,7 @@ export default function DownloadPage({
         }
         const filter = contentFilter(itemCategory, contentInstance);
         if (itemCategory === 'mod' && filter.loader === 'vanilla') {
-            notify(`实例「${contentInstance.displayName}」未安装模组加载器，无法添加模组。`);
+            notify(t('download.instanceHasNoLoader', { name: contentInstance.displayName }));
             return;
         }
         if (cardAddStates[item.id] === 'loading') return;
@@ -940,7 +945,12 @@ export default function DownloadPage({
             const picked = pickPreferredVersion(versionResult.items, getPreferReleaseDownload());
             if (!picked || !versionResult.token) {
                 notify(
-                    `未找到兼容 ${contentInstance.displayName}（${game} · ${contentInstance.loader}）的「${item.name}」版本。`,
+                    t('download.noCompatVersionForInstance', {
+                        instance: contentInstance.displayName,
+                        game,
+                        loader: contentInstance.loader,
+                        name: item.name,
+                    }),
                 );
                 setCardAddStates((prev) => ({ ...prev, [item.id]: 'idle' }));
                 return;
@@ -953,7 +963,11 @@ export default function DownloadPage({
                 contentInstance.id,
             );
             notify(
-                `已提交安装 ${item.name}（${picked.name}）到实例「${contentInstance.displayName}」。`,
+                t('download.installedVersionToInstance', {
+                    name: item.name,
+                    version: picked.name,
+                    instance: contentInstance.displayName,
+                }),
             );
             setCardAddStates((prev) => ({ ...prev, [item.id]: 'done' }));
             const timer = window.setTimeout(() => {
@@ -963,7 +977,7 @@ export default function DownloadPage({
             }, 2500);
             slideTimers.current.push(timer);
         } catch (error) {
-            notify(error instanceof Error ? error.message : `安装 ${item.name} 失败。`);
+            notify(error instanceof Error ? error.message : t('download.installItemFailed', { name: item.name }));
             setCardAddStates((prev) => ({ ...prev, [item.id]: 'idle' }));
         }
     };
@@ -975,7 +989,7 @@ export default function DownloadPage({
         version: ResourceVersionInfo,
     ) => {
         await queueContentVersion(token, version.id, 'instance', '', instance.id);
-        notify(`已提交安装 ${version.name} 到实例「${instance.displayName}」。`);
+        notify(t('download.installedBriefToInstance', { version: version.name, instance: instance.displayName }));
     };
 
     const bookmark = async (item: ContentItem) => {
@@ -1046,9 +1060,9 @@ export default function DownloadPage({
         void listVanillaVersions().then((result) => {
             setCachedVanilla(result);
             setVanilla(result);
-            setVanillaHint(`已读取 ${result.length} 个正式版、快照和远古版本。`);
+            setVanillaHint(t('download.vanilla.loadedCount', { count: result.length }));
         }).catch((error) => {
-            setVanillaHint(`读取原版版本列表失败：${String(error)}`);
+            setVanillaHint(t('download.vanilla.loadFailed', { error: String(error) }));
         });
         void listVanillaThemes(true).then((themes) => {
             if (Object.keys(themes).length === 0) return;
@@ -1116,7 +1130,7 @@ export default function DownloadPage({
             (def) => def.key !== 'optifine' && def.key !== 'liteloader' && pickLoader[def.key],
         );
         if (!demo && !base && (pickLoader.optifine || pickLoader.liteloader)) {
-            notify('暂不支持安装所选加载器，请先取消加载器选择。');
+            notify(t('download.unsupportedLoaderNotice'));
             return;
         }
         try {
@@ -1131,12 +1145,12 @@ export default function DownloadPage({
                 const accepted = await installVanilla(vanillaPick.id, effectiveInstanceName);
                 if (!demo) setVanillaTaskId(accepted.entityIds[0] ?? null);
             }
-            notify(`下载请求已提交：${effectiveInstanceName}`);
+            notify(t('download.downloadRequestSubmitted', { name: effectiveInstanceName }));
             if (!demo) await refreshTasks();
         } catch (error) {
             notify(demo
-                ? `安装接口尚未接入，已记录：${effectiveInstanceName}`
-                : `提交安装失败：${error instanceof Error ? error.message : String(error)}`);
+                ? t('download.demoInstallRecorded', { name: effectiveInstanceName })
+                : t('download.submitInstallFailed', { error: error instanceof Error ? error.message : String(error) }));
         }
     };
 
@@ -1144,11 +1158,11 @@ export default function DownloadPage({
         <>
             <SplitPage
                 title={t('download.title')}
-                navLabel="下载分区"
+                navLabel={t('download.navLabel')}
                 groups={[
                     [{ key: 'vanilla', label: t('download.sections.vanilla'), icon: vanillaIcon }],
                     SECTIONS.map(([key, label]) => ({ key, label: t(label), icon: SECTION_ICONS[key] })),
-                    [{ key: 'bookmarks', label: '收藏', icon: navBookmarks, jump: true }],
+                    [{ key: 'bookmarks', label: t('download.sections.bookmarks'), icon: navBookmarks, jump: true }],
                 ]}
                 active={section}
                 onSelect={selectSection}
@@ -1158,7 +1172,7 @@ export default function DownloadPage({
                     section === 'modpack' ? (
                         <div className="vd-bar">
                             <button type="button" className="btn primary" onClick={onImportPack}>
-                                导入本地整合包
+                                {t('download.importLocalPack')}
                             </button>
                         </div>
                     ) : section === 'vanilla' && vanillaPick ? (
@@ -1169,7 +1183,7 @@ export default function DownloadPage({
                                 className="btn primary vd-download"
                                 onClick={() => void submitVanillaInstance()}
                             >
-                                下载
+                                {t('download.downloadBtn')}
                             </button>
                         </div>
                     ) : null
@@ -1238,7 +1252,7 @@ export default function DownloadPage({
                                                 {/* 工具条：排序 / 拉伸 / 显示样式 / 筛选 */}
                                                 <div className="dl-topbar">
                                                     <label className="dl-sort">
-                                                        排序方式：
+                                                        {t('download.sortBy')}
                                                         <AppSelect
                                                             className="dl-sort-select"
                                                             value={sort}
@@ -1250,9 +1264,9 @@ export default function DownloadPage({
                                                                 setPageIndex(0);
                                                             }}
                                                         >
-                                                            <option value="relevance">相关性</option>
-                                                            <option value="downloads">下载量</option>
-                                                            <option value="name">名称</option>
+                                                            <option value="relevance">{t('download.sort.relevance')}</option>
+                                                            <option value="downloads">{t('download.sort.downloads')}</option>
+                                                            <option value="name">{t('download.sort.name')}</option>
                                                         </AppSelect>
                                                     </label>
 
@@ -1262,7 +1276,7 @@ export default function DownloadPage({
                                                         <button
                                                             type="button"
                                                             className="dl-instance"
-                                                            aria-label="选择要安装到的实例"
+                                                            aria-label={t('download.selectTargetInstanceAria')}
                                                             data-guide-tip="lmb+filter+cube"
                                                             data-tip-side="bottom"
                                                             onClick={() => setInstanceOpen(true)}
@@ -1272,12 +1286,12 @@ export default function DownloadPage({
                                                             </span>
                                                             <span className="dl-instance-text">
                                                                 <span className="dl-instance-name">
-                                                                    {contentInstance?.displayName ?? '不选择实例'}
+                                                                    {contentInstance?.displayName ?? t('download.noInstanceSelected')}
                                                                 </span>
                                                                 <span className="dl-instance-sub">
                                                                     {contentInstance
                                                                         ? `${contentInstance.minecraft} · ${contentInstance.loader}`
-                                                                        : '不按实例筛选'}
+                                                                        : t('download.noInstanceFilterSub')}
                                                                 </span>
                                                             </span>
                                                         </button>
@@ -1287,7 +1301,7 @@ export default function DownloadPage({
                                                         type="button"
                                                         className="dl-icon-btn"
                                                         aria-label={
-                                                            view === 'list' ? '切换到网格视图' : '切换到列表视图'
+                                                            view === 'list' ? t('download.switchToGrid') : t('download.switchToList')
                                                         }
                                                         onClick={() =>
                                                             setView((current) => (current === 'list' ? 'grid' : 'list'))
@@ -1353,14 +1367,14 @@ export default function DownloadPage({
                                                     />
                                                 ) : null}
 
-                                                {searching ? <p className="muted">正在搜索…</p> : null}
+                                                {searching ? <p className="muted">{t('download.searching')}</p> : null}
                                                 {!searching && filteredResults.length === 0 ? (
                                                     <p className="muted">
                                                         {viewCategory === 'mod' &&
                                                         contentInstance &&
                                                         instanceLoaderKey(contentInstance) === 'vanilla'
-                                                            ? '该实例没有模组加载器，装不了模组。先给实例装 Forge / Fabric 之类的加载器，或换一个实例。'
-                                                            : '没有匹配的项目。换个关键词，或清除筛选试试。'}
+                                                            ? t('download.vanillaNoLoaderEmpty')
+                                                            : t('download.noMatchEmpty')}
                                                     </p>
                                                 ) : null}
 
@@ -1475,7 +1489,7 @@ export default function DownloadPage({
                     setPrompt(null);
                     if (!target) return;
                     void queueContentVersion(target.token, target.versionId, 'local', path);
-                    notify('下载请求已提交，请查看任务列表。');
+                    notify(t('discover.bookmarks.downloadSubmitted'));
                 }}
             />
 
@@ -1495,12 +1509,12 @@ export default function DownloadPage({
                     })}
                     hint={
                         category === 'mod'
-                            ? '选择实例后仅显示兼容该实例游戏版本与加载器的模组；不选择实例时按版本与加载器分类浏览。'
+                            ? t('download.instanceHint.mod')
                             : category === 'resourcepack'
-                                ? '选择实例后仅显示兼容该实例游戏版本的资源包；不选择实例时可在筛选器中按游戏版本浏览。'
+                                ? t('download.instanceHint.resourcepack')
                                 : category === 'shader'
-                                    ? '选择实例后按实例游戏版本与 Iris / OptiFine 筛选光影包；不选择实例时可在筛选器中按游戏版本与加载器浏览。'
-                                    : '选择实例后仅显示兼容该实例游戏版本的数据包；不选择实例时可在筛选器中按游戏版本浏览。'
+                                    ? t('download.instanceHint.shader')
+                                    : t('download.instanceHint.other')
                     }
                     instances={instanceCatalog?.items ?? []}
                     activeId={contentInstance?.id ?? ''}

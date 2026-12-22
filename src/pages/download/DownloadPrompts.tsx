@@ -1,4 +1,5 @@
 import PathPrompt from '../../components/PathPrompt';
+import { useI18n } from '../../i18n';
 
 export type PromptKind = 'download';
 
@@ -10,14 +11,15 @@ interface DownloadPromptsProps {
 
 /** 下载页的路径输入弹层：选下载目录。 */
 export default function DownloadPrompts({ prompt, onCancel, onPickDownloadDir }: DownloadPromptsProps) {
+    const { t } = useI18n();
     return (
         <>
             {prompt === 'download' ? (
                 <PathPrompt
-                    title="选择下载目录"
-                    label="保存位置"
+                    title={t('discover.bookmarks.chooseDirTitle')}
+                    label={t('discover.bookmarks.saveLocation')}
                     initial="D:/Downloads"
-                    hint="资源将下载到该目录。"
+                    hint={t('discover.bookmarks.saveDirHint')}
                     onCancel={onCancel}
                     onConfirm={onPickDownloadDir}
                 />

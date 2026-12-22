@@ -9,6 +9,7 @@ import saveIcon from "../assets/icons/ui/save.svg";
 import walkIcon from "../assets/icons/ui/walk.svg";
 import { exportSkin } from "../api/commands/accounts";
 import { pickSave } from "../api/commands/pathPicker";
+import { useI18n } from "../i18n";
 import { useToast } from "../shell/toast";
 import { getDefaultSkinUrl, pickDefaultSkinVariant } from "../utils/defaultSkin";
 import { isSkinTextureUrl } from "../utils/skinAvatar";
@@ -51,6 +52,7 @@ export default function SkinPreviewModal({
   onClose,
 }: SkinPreviewModalProps) {
   const { notify } = useToast();
+  const { t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewerRef = useRef<SkinViewer | null>(null);
   const pausedRef = useRef(false);
@@ -162,9 +164,9 @@ export default function SkinPreviewModal({
     const fileName = safeSkinFileName(playerName);
     try {
       const targetPath = await pickSave({
-        title: "保存皮肤到本地",
+        title: t("skinPreview.saveDialogTitle"),
         defaultPath: fileName,
-        filters: [{ name: "PNG 图像", extensions: ["png"] }],
+        filters: [{ name: t("skinPreview.pngFilter"), extensions: ["png"] }],
       });
       if (!targetPath) return;
       const message = await exportSkin(targetPath, skinSource);
@@ -177,9 +179,9 @@ export default function SkinPreviewModal({
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-        notify("皮肤已保存到本地。");
+        notify(t("skinPreview.savedLocal"));
       } catch {
-        notify("保存皮肤失败，请稍后重试。");
+        notify(t("skinPreview.saveFailed"));
       }
     } finally {
       setSaving(false);
@@ -195,7 +197,7 @@ export default function SkinPreviewModal({
             <button
               type="button"
               className="skin-modal-close"
-              aria-label="关闭"
+              aria-label={t("common.close")}
               onClick={() => close()}
             >
               <SvgIcon src={closeIcon} />
@@ -204,7 +206,7 @@ export default function SkinPreviewModal({
 
           <div className="skin-modal-stage">
             <canvas ref={canvasRef} className="skin-modal-canvas" />
-            {loading ? <div className="skin-modal-loading">正在加载皮肤…</div> : null}
+            {loading ? <div className="skin-modal-loading">{t("skinPreview.loading")}</div> : null}
           </div>
 
           <div className="skin-modal-toolbar">
@@ -212,9 +214,9 @@ export default function SkinPreviewModal({
               <button
                 type="button"
                 className={`skin-modal-icon-btn${walking ? " is-active" : ""}`}
-                aria-label="步行"
+                aria-label={t("skinPreview.walk")}
                 aria-pressed={walking}
-                data-tip={walking ? "关闭步行" : "步行"}
+                data-tip={walking ? t("skinPreview.stopWalk") : t("skinPreview.walk")}
                 onClick={() => setWalking((prev) => !prev)}
               >
                 <SvgIcon src={walkIcon} />
@@ -222,9 +224,9 @@ export default function SkinPreviewModal({
               <button
                 type="button"
                 className={`skin-modal-icon-btn${autoRotate ? " is-active" : ""}`}
-                aria-label={autoRotate ? "停止旋转" : "启动旋转"}
+                aria-label={autoRotate ? t("skinPreview.stopRotate") : t("skinPreview.startRotate")}
                 aria-pressed={autoRotate}
-                data-tip={autoRotate ? "停止旋转" : "启动旋转"}
+                data-tip={autoRotate ? t("skinPreview.stopRotate") : t("skinPreview.startRotate")}
                 onClick={() => setAutoRotate((prev) => !prev)}
               >
                 <SvgIcon src={autoRotate ? rotateIcon : rotateOffIcon} />
@@ -232,9 +234,9 @@ export default function SkinPreviewModal({
               <button
                 type="button"
                 className={`skin-modal-icon-btn${paused ? " is-active" : ""}`}
-                aria-label={paused ? "继续" : "暂停"}
+                aria-label={paused ? t("skinPreview.resume") : t("skinPreview.pause")}
                 aria-pressed={paused}
-                data-tip={paused ? "继续" : "暂停"}
+                data-tip={paused ? t("skinPreview.resume") : t("skinPreview.pause")}
                 onClick={() => setPaused((prev) => !prev)}
               >
                 <SvgIcon src={paused ? playIcon : pauseIcon} />
@@ -244,13 +246,13 @@ export default function SkinPreviewModal({
             <div className="skin-modal-right">
               <div
                 className={`skin-modal-cape${!hasCape ? " is-disabled" : ""}`}
-                data-tip={hasCape ? "切换披风显示" : "当前账号未装备披风"}
+                data-tip={hasCape ? t("skinPreview.capeToggleTip") : t("skinPreview.capeNoneTip")}
               >
-                <span className="skin-modal-cape-label">披风</span>
+                <span className="skin-modal-cape-label">{t("skinPreview.cape")}</span>
                 <button
                   type="button"
                   role="switch"
-                  aria-label="披风"
+                  aria-label={t("skinPreview.cape")}
                   aria-checked={hasCape && showCape}
                   disabled={!hasCape}
                   className={`switch${hasCape && showCape ? " on" : ""}`}
@@ -262,8 +264,8 @@ export default function SkinPreviewModal({
               <button
                 type="button"
                 className="skin-modal-icon-btn"
-                aria-label="保存到本地"
-                data-tip="保存到本地"
+                aria-label={t("skinPreview.saveLocal")}
+                data-tip={t("skinPreview.saveLocal")}
                 disabled={saving || loading}
                 onClick={() => void saveSkinToLocal()}
               >
@@ -280,7 +282,7 @@ export default function SkinPreviewModal({
                 disabled={busy || loading}
                 onClick={() => void runAction(onChooseSkin)}
               >
-                选择本地皮肤
+                {t("skinPreview.chooseLocalSkin")}
               </button>
               <button
                 type="button"
@@ -288,7 +290,7 @@ export default function SkinPreviewModal({
                 disabled={busy || loading || fallback}
                 onClick={() => void runAction(onClearSkin)}
               >
-                恢复默认
+                {t("skinPreview.resetDefault")}
               </button>
             </div>
           ) : null}

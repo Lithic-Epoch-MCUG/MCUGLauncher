@@ -10,6 +10,7 @@ import {
     usePreferReleaseDownload,
 } from '../../shell/downloadPrefs';
 import { usePresence } from '../../shell/usePresence';
+import { useI18n } from '../../i18n';
 import type { ContentItem, InstanceInfo, ResourceVersionInfo, ResourceVersionsInfo } from '../../types/launcher';
 import { getLoaderIcon } from './modIcons';
 import { getCachedVersions, makeVersionsCacheKey, setCachedVersions } from './searchCache';
@@ -33,10 +34,10 @@ interface CompatibleInstanceEntry {
     channel: 'release' | 'beta' | 'alpha';
 }
 
-function channelLabel(channel: 'release' | 'beta' | 'alpha'): string {
+function channelLabel(channel: 'release' | 'beta' | 'alpha', releaseText: string): string {
     if (channel === 'alpha') return 'Alpha';
     if (channel === 'beta') return 'Beta';
-    return '正式版';
+    return releaseText;
 }
 
 /**
@@ -52,6 +53,7 @@ export default function AddToInstanceDialog({
     onClose,
     onInstallToInstance,
 }: AddToInstanceDialogProps) {
+    const { t } = useI18n();
     const preferRelease = usePreferReleaseDownload();
     const { mounted, closing } = usePresence(open && item !== null, 170);
 
@@ -100,7 +102,7 @@ export default function AddToInstanceDialog({
             })
             .catch((err) => {
                 if (cancelled) return;
-                setError(err instanceof Error ? err.message : '读取模组版本失败。');
+                setError(err instanceof Error ? err.message : t('download.addToInstance.loadVersionsFailed'));
             })
             .finally(() => {
                 if (!cancelled) setLoading(false);
@@ -171,7 +173,7 @@ export default function AddToInstanceDialog({
         } catch (err) {
             setRowErrors((prev) => ({
                 ...prev,
-                [id]: err instanceof Error ? err.message : '安装失败。',
+                [id]: err instanceof Error ? err.message : t('download.addToInstance.installFailed'),
             }));
         } finally {
             setInstallingIds((prev) => ({ ...prev, [id]: false }));
@@ -192,7 +194,7 @@ export default function AddToInstanceDialog({
                 className={`dl-ai-dialog${closing ? ' is-closing' : ''}`}
                 role="dialog"
                 aria-modal="true"
-                aria-label={`将 ${displayItem.name} 添加到实例`}
+                aria-label={t('download.addToInstance.dialogAria', { name: displayItem.name })}
             >
                 <div className="dl-ai-head">
                     <div className="dl-ai-head-main">
@@ -204,20 +206,24 @@ export default function AddToInstanceDialog({
                             )}
                         </div>
                         <div className="dl-ai-head-text">
-                            <h3 className="dl-ai-title">添加到实例</h3>
+                            <h3 className="dl-ai-title">{t('download.addToInstance.title')}</h3>
                             <p className="dl-ai-sub">
                                 <span className="dl-ai-mod-name">{displayItem.name}</span>
                                 <span className="dl-ai-dot" aria-hidden="true">
                                     ·
                                 </span>
-                                <span>{preferRelease ? '默认优先正式版' : '默认最新版本'}</span>
+                                <span>
+                                    {preferRelease
+                                        ? t('download.addToInstance.preferRelease')
+                                        : t('download.addToInstance.preferLatest')}
+                                </span>
                             </p>
                         </div>
                     </div>
                     <button
                         type="button"
                         className="dl-qd-close"
-                        aria-label="关闭"
+                        aria-label={t('common.close')}
                         onClick={onClose}
                     >
                         ×
@@ -252,7 +258,7 @@ export default function AddToInstanceDialog({
                         <input
                             type="search"
                             className="dl-gv-search"
-                            placeholder="搜索实例…"
+                            placeholder={t('download.addToInstance.searchPlaceholder')}
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}
                         />
@@ -260,15 +266,15 @@ export default function AddToInstanceDialog({
 
                     <div className="dl-ai-list" role="list">
                         {loading ? (
-                            <p className="dl-ai-empty">正在检查兼容实例…</p>
+                            <p className="dl-ai-empty">{t('download.addToInstance.checking')}</p>
                         ) : error ? (
                             <p className="dl-ai-empty is-error">{error}</p>
                         ) : instances.length === 0 ? (
-                            <p className="dl-ai-empty">当前游戏目录还没有可用的实例。</p>
+                            <p className="dl-ai-empty">{t('download.addToInstance.noInstances')}</p>
                         ) : compatibleEntries.length === 0 ? (
-                            <p className="dl-ai-empty">没有兼容此资源的实例。</p>
+                            <p className="dl-ai-empty">{t('download.addToInstance.noCompatible')}</p>
                         ) : visibleEntries.length === 0 ? (
-                            <p className="dl-ai-empty">没有匹配「{query}」的兼容实例。</p>
+                            <p className="dl-ai-empty">{t('download.addToInstance.noMatch', { query })}</p>
                         ) : (
                             visibleEntries.map((entry) => {
                                 const { instance, version, channel } = entry;
@@ -303,7 +309,7 @@ export default function AddToInstanceDialog({
                                                     {instance.minecraft} · {instance.loader}
                                                 </span>
                                                 <span className={`dl-ai-ch is-${channel}`}>
-                                                    {channelLabel(channel)}
+                                                    {channelLabel(channel, t('download.addToInstance.channelRelease'))}
                                                 </span>
                                                 <span className="dl-ai-ver" data-tip={version.name}>
                                                     {version.name}
@@ -321,7 +327,13 @@ export default function AddToInstanceDialog({
                                             onClick={() => void handleInstall(entry)}
                                         >
                                             {!busy && !done ? <SvgIcon src={downloadIcon} /> : null}
-                                            <span>{busy ? '安装中…' : done ? '已添加' : '安装'}</span>
+                                            <span>
+                                                {busy
+                                                    ? t('download.card.installing')
+                                                    : done
+                                                      ? t('download.card.added')
+                                                      : t('download.addToInstance.install')}
+                                            </span>
                                         </button>
                                     </div>
                                 );
@@ -350,12 +362,14 @@ export default function AddToInstanceDialog({
                         </svg>
                         <span>
                             {loading
-                                ? '正在检索兼容实例…'
-                                : `${compatibleEntries.length} 个兼容实例`}
+                                ? t('download.addToInstance.searchingCount')
+                                : t('download.addToInstance.compatibleCount', {
+                                      count: compatibleEntries.length,
+                                  })}
                         </span>
                     </span>
                     <button type="button" className="dl-ai-cancel" onClick={onClose}>
-                        取消
+                        {t('common.cancel')}
                     </button>
                 </div>
             </div>

@@ -45,7 +45,7 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
         }),
       );
     } catch (error) {
-      notify(error instanceof Error ? error.message : "导入失败。");
+      notify(error instanceof Error ? error.message : t("settings.languageImportFailed"));
     } finally {
       if (languageInput.current) languageInput.current.value = "";
     }
@@ -53,16 +53,16 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
 
   return (
     <div className="settings-cards">
-      <SettingsCard title="主题">
+      <SettingsCard title={t("settings.appearance.themeCard")}>
         <SettingRow
-          title="深浅模式"
+          title={t("settings.appearance.themeMode")}
           control={
-            <div className="segmented" role="radiogroup" aria-label="深浅模式">
+            <div className="segmented" role="radiogroup" aria-label={t("settings.appearance.themeMode")}>
               {(
                 [
-                  ["light", "浅色"],
-                  ["dark", "深色"],
-                  ["system", "跟随系统"],
+                  ["light", t("settings.appearance.modeLight")],
+                  ["dark", t("settings.appearance.modeDark")],
+                  ["system", t("settings.appearance.modeSystem")],
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -79,23 +79,24 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
             </div>
           }
         >
-          <span className="setting-subtitle">选择浅色、深色，或自动跟随系统外观</span>
+          <span className="setting-subtitle">{t("settings.appearance.themeModeHint")}</span>
         </SettingRow>
 
         <SettingRow
-          title="主题色"
+          title={t("settings.appearance.accentColor")}
           control={
-            <div className="theme-swatches" role="radiogroup" aria-label="主题色">
+            <div className="theme-swatches" role="radiogroup" aria-label={t("settings.appearance.accentColor")}>
               {ACCENT_PRESETS.map((preset) => {
                 const selected = preset.id === accentId;
+                const accentLabel = t(`settings.appearance.accents.${preset.id}`);
                 return (
                   <button
                     key={preset.id}
                     type="button"
                     role="radio"
                     aria-checked={selected}
-                    aria-label={preset.label}
-                    data-tip={preset.label}
+                    aria-label={accentLabel}
+                    data-tip={accentLabel}
                     className={`theme-swatch${selected ? " is-selected" : ""}`}
                     style={{ "--swatch-color": preset.swatch } as CSSProperties}
                     onClick={() => setAccentId(preset.id)}
@@ -107,11 +108,11 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
             </div>
           }
         >
-          <span className="setting-subtitle">应用到按钮、高亮选中态与焦点边框的主强调色</span>
+          <span className="setting-subtitle">{t("settings.appearance.accentColorHint")}</span>
         </SettingRow>
       </SettingsCard>
 
-      <SettingsCard title="外观">
+      <SettingsCard title={t("settings.appearance.appearanceCard")}>
         <SettingRow
           title={
             <>
@@ -129,7 +130,10 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
               >
                 {packs.map((pack) => (
                   <option key={pack.code} value={pack.code}>
-                    {labelOf(pack)}{pack.source === "plugin" ? `（插件：${pack.pluginName ?? ""}）` : ""}
+                    {labelOf(pack)}
+                    {pack.source === "plugin"
+                      ? t("settings.languagePluginSuffix", { name: pack.pluginName ?? "" })
+                      : ""}
                   </option>
                 ))}
               </AppSelect>
@@ -159,17 +163,13 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
         />
 
         <SettingRow
-          title={
-            <>
-              主页按钮对齐
-            </>
-          }
+          title={t("settings.appearance.homeAlignment")}
           control={
-            <div className="segmented" role="radiogroup" aria-label="主页按钮对齐">
+            <div className="segmented" role="radiogroup" aria-label={t("settings.appearance.homeAlignment")}>
               {(
                 [
-                  ["right", "向右对齐"],
-                  ["center", "居中对齐"],
+                  ["right", t("settings.appearance.alignRight")],
+                  ["center", t("settings.appearance.alignCenter")],
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -187,13 +187,13 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
           }
         />
         <SettingRow
-          title="引导模式"
+          title={t("settings.appearance.guideMode")}
           control={
             <button
               type="button"
               role="switch"
               aria-checked={guideMode}
-              aria-label="引导模式"
+              aria-label={t("settings.appearance.guideMode")}
               className={`switch${guideMode ? " on" : ""}`}
               onClick={() => setGuideMode(!guideMode)}
             >
@@ -201,10 +201,10 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
             </button>
           }
         >
-          <span className="setting-subtitle">开启后悬停核心控件时以图标展示快捷操作提示</span>
+          <span className="setting-subtitle">{t("settings.appearance.guideModeHint")}</span>
         </SettingRow>
         <SettingRow
-          title="恢复默认窗口尺寸"
+          title={t("settings.appearance.resetWindow")}
           control={
             <button
               type="button"
@@ -213,15 +213,15 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
                 void resetWindowCommand()
                   .then((result) => notify(result.message))
                   .catch((error) =>
-                    notify(error instanceof Error ? error.message : "重置窗口尺寸失败。"),
+                    notify(error instanceof Error ? error.message : t("settings.appearance.resetWindowFailed")),
                   )
               }
             >
-              恢复默认
+              {t("settings.appearance.resetWindowBtn")}
             </button>
           }
         >
-          <span className="setting-subtitle">将启动器窗口恢复到默认大小</span>
+          <span className="setting-subtitle">{t("settings.appearance.resetWindowHint")}</span>
         </SettingRow>
       </SettingsCard>
     </div>

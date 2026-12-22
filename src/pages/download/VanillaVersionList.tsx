@@ -76,7 +76,7 @@ export default function VanillaVersionList({
                             <div className={`vn-collapse${expanded ? ' open' : ''}`} inert={!expanded}>
                                 <div className="vn-collapse-inner">
                                     <div className="vn-body">
-                                        {drawer.groups.length === 0 ? <p className="muted">没有匹配的版本。</p> : null}
+                                        {drawer.groups.length === 0 ? <p className="muted">{t('download.vanilla.noMatch')}</p> : null}
                                         {drawer.groups.map((group) => (
                                             <div className="vn-group" key={group.theme}>
                                                 <h4 className="vn-group-title">{group.theme}</h4>

@@ -1,12 +1,15 @@
+import { useI18n } from "../i18n";
+
 /**
  * 演示模式角标：只在 `npm run dev:demo` 出现，
  * 用来提醒「这里的数据都是假的」，避免把演示值当成真实状态。
  */
 export default function DemoBadge() {
+  const { t } = useI18n();
   return (
     <div
       role="status"
-      data-tip="演示模式：数据来自 src/demo，不会读写真实游戏目录"
+      data-tip={t("demo.tip")}
       data-tip-side="bottom"
       style={{
         position: "fixed",
@@ -36,7 +39,7 @@ export default function DemoBadge() {
           boxShadow: "0 0 8px #f0b429",
         }}
       />
-      演示模式 · 假数据
+      {t("demo.badge")}
     </div>
   );
 }

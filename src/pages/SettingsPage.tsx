@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import SplitPage from "../components/SplitPage";
+import { useI18n } from "../i18n";
 import { useLauncher } from "../state/launcher";
 import type { NavItem } from "../components/SectionNav";
 import AboutSettings from "./settings/AboutSettings";
@@ -34,24 +35,6 @@ type SectionKey =
   | "developer"
   | "about";
 
-const NAV_GROUPS: NavItem[][] = [
-  [
-    { key: "appearance", label: "外观", icon: navAppearance },
-    { key: "launch", label: "启动", icon: navLaunch },
-    { key: "download", label: "下载", icon: navDownload },
-    { key: "extensions", label: "扩展", icon: navExtensions },
-  ],
-  [
-    { key: "community", label: "社区", icon: navCommunity },
-    { key: "communityManage", label: "社区管理", icon: navAnnouncement },
-  ],
-  [
-    { key: "maintenance", label: "维护", icon: navRecovery },
-    { key: "developer", label: "开发者选项", icon: navDeveloper },
-  ],
-  [{ key: "about", label: "关于与许可", icon: navAbout }],
-];
-
 /**
  * 设置页只负责左侧导航与分区切换。
  *
@@ -60,12 +43,34 @@ const NAV_GROUPS: NavItem[][] = [
  */
 export default function SettingsPage() {
   const { overview, settings, accounts, resourceVersions, refreshSettingsResources } = useLauncher();
+  const { t } = useI18n();
   const [section, setSection] = useState<SectionKey>("launch");
+
+  const navGroups = useMemo<NavItem[][]>(
+    () => [
+      [
+        { key: "appearance", label: t("settings.sections.appearance"), icon: navAppearance },
+        { key: "launch", label: t("settings.sections.launch"), icon: navLaunch },
+        { key: "download", label: t("settings.sections.download"), icon: navDownload },
+        { key: "extensions", label: t("settings.sections.extensions"), icon: navExtensions },
+      ],
+      [
+        { key: "community", label: t("settings.sections.community"), icon: navCommunity },
+        { key: "communityManage", label: t("settings.sections.communityManage"), icon: navAnnouncement },
+      ],
+      [
+        { key: "maintenance", label: t("settings.sections.maintenance"), icon: navRecovery },
+        { key: "developer", label: t("settings.sections.developer"), icon: navDeveloper },
+      ],
+      [{ key: "about", label: t("settings.sections.about"), icon: navAbout }],
+    ],
+    [t],
+  );
 
   if (!overview || !settings || !accounts) {
     return (
       <div className="page">
-        <div className="empty">正在加载设置…</div>
+        <div className="empty">{t("settings.loading")}</div>
       </div>
     );
   }
@@ -75,9 +80,9 @@ export default function SettingsPage() {
       value={{ overview, settings, accounts, resourceVersions, refreshSettingsResources }}
     >
       <SplitPage
-        title="设置"
-        navLabel="设置分区"
-        groups={NAV_GROUPS}
+        title={t("settings.title")}
+        navLabel={t("settings.navLabel")}
+        groups={navGroups}
         active={section}
         onSelect={(key) => setSection(key as SectionKey)}
         contentClassName="settings-scroll"

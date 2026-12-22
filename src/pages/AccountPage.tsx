@@ -21,6 +21,7 @@ import SkinPreviewModal from "../components/SkinPreviewModal";
 import SplitPage from "../components/SplitPage";
 import SvgIcon from "../components/SvgIcon";
 import type { NavItem } from "../components/SectionNav";
+import { useI18n } from "../i18n";
 import { useToast } from "../shell/toast";
 import { useLauncher } from "../state/launcher";
 import { usePluginContributions } from "../state/pluginContributions";
@@ -41,35 +42,21 @@ type LoginAttempt = { sessionId?: string; source: "microsoft" | "external" };
 type LoginProfile = { id: string; name: string };
 type DeviceCode = Extract<LoginSessionInfo, { state: "awaitingAuthorization" }>;
 
-const SOURCES: { key: AccountSource; label: string; icon: string }[] = [
-  { key: "all", label: "全部来源", icon: navAccount },
-  { key: "offline", label: "离线模式", icon: navOffline },
-  { key: "microsoft", label: "微软账户", icon: navMicrosoft },
-  { key: "external", label: "外置登录", icon: navServers },
+const SOURCES: { key: AccountSource; labelKey: string; icon: string }[] = [
+  { key: "all", labelKey: "account.sources.all", icon: navAccount },
+  { key: "offline", labelKey: "account.sources.offline", icon: navOffline },
+  { key: "microsoft", labelKey: "account.sources.microsoft", icon: navMicrosoft },
+  { key: "external", labelKey: "account.sources.external", icon: navServers },
 ];
 
-const ADD_TABS: { key: AddAccountTab; label: string; icon: string }[] = [
-  { key: "offline", label: "离线模式", icon: navOffline },
-  { key: "microsoft", label: "微软账户", icon: navMicrosoft },
-  { key: "external", label: "外置登录", icon: navServers },
-];
-
-const NAV_GROUPS: NavItem[][] = [
-  SOURCES.map(({ key, label, icon }) => ({ key, label, icon })),
+const ADD_TABS: { key: AddAccountTab; labelKey: string; icon: string }[] = [
+  { key: "offline", labelKey: "account.sources.offline", icon: navOffline },
+  { key: "microsoft", labelKey: "account.sources.microsoft", icon: navMicrosoft },
+  { key: "external", labelKey: "account.sources.external", icon: navServers },
 ];
 
 function isAccountSource(value: string): value is AccountSource {
   return SOURCES.some((source) => source.key === value);
-}
-
-function sourceLabel(source: AccountSource): string {
-  return SOURCES.find((item) => item.key === source)?.label ?? "全部来源";
-}
-
-function modeLabel(mode: string): string {
-  if (mode === "microsoft") return "正版账号 · 在线验证";
-  if (mode === "external") return "外置登录账号";
-  return "离线账号 · 本地启动";
 }
 
 function errorText(error: unknown): string {
@@ -90,6 +77,17 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   const { overview, accounts: accountList, avatar, refreshState, refreshAvatar } = useLauncher();
   const { loginSources: pluginLoginSources } = usePluginContributions();
   const { notify } = useToast();
+  const { t } = useI18n();
+  const navGroups: NavItem[][] = [
+    SOURCES.map(({ key, labelKey, icon }) => ({ key, label: t(labelKey), icon })),
+  ];
+  const sourceLabel = (s: AccountSource) => t(`account.sources.${s}`);
+  const modeLabel = (mode: string) =>
+    mode === "microsoft"
+      ? t("account.mode.microsoft")
+      : mode === "external"
+        ? t("account.mode.external")
+        : t("account.mode.offline");
   const [source, setSource] = useState<AccountSource>("all");
   const [view, setView] = useState<AccountView>("grid");
   const [modalStatus, setModalStatus] = useState("");
@@ -175,12 +173,12 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
     if (current?.sessionId) {
       void accounts.cancelLogin(current.sessionId).then(async (session) => {
         if (showCancelled && session.state === "cancelled") {
-          notify(current.source === "external" ? "外置登录已取消。" : "微软登录已取消。");
+          notify(current.source === "external" ? t("account.modal.externalCancelled") : t("account.modal.microsoftCancelled"));
         }
         if (session.state === "succeeded") await refreshState();
       }).catch((error: unknown) => notify(errorText(error)));
     }
-  }, [notify, refreshState]);
+  }, [notify, refreshState, t]);
 
   useEffect(() => {
     if (!pendingExternalSource || !overview || offlineBusy || savingSource) return;
@@ -265,7 +263,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   if (!overview || !accountList) {
     return (
       <div className="subpage">
-        <div className="empty">正在读取账号…</div>
+        <div className="empty">{t("account.loading")}</div>
       </div>
     );
   }
@@ -283,7 +281,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   };
 
   const selectAccount = async (account: AccountInfo): Promise<boolean> => {
-    notify(`正在切换到 ${account.player || "该账号"}…`);
+    notify(t("account.switchingTo", { name: account.player || t("account.thatAccount") }));
     try {
       const result = await accounts.selectAccount(account.id);
       await Promise.all([refreshState(), refreshAvatar()]);
@@ -296,7 +294,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   };
 
   const forget = async (account: AccountInfo): Promise<boolean> => {
-    notify(`正在移除 ${account.player || "该账号"}…`);
+    notify(t("account.removing", { name: account.player || t("account.thatAccount") }));
     try {
       const result = await accounts.forgetAccount(account.id);
       await Promise.all([refreshState(), refreshAvatar()]);
@@ -349,13 +347,17 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
     if (external && !externalSource) return;
     const usesPassword = externalSource?.authType === "yggdrasil";
     if (usesPassword && (!externalAccount.trim() || !externalPassword)) {
-      setModalStatus("请填写账号和密码。");
+      setModalStatus(t("account.modal.fillAccountAndPassword"));
       return;
     }
     const current: LoginAttempt = { source: mode };
     attempt.current = current;
     setLoginBusy(true);
-    setModalStatus(external ? (usesPassword ? "正在验证外置账号…" : "正在申请设备码…") : "正在向微软申请设备码…");
+    setModalStatus(
+      external
+        ? (usesPassword ? t("account.modal.verifyingExternal") : t("account.modal.requestingDeviceCode"))
+        : t("account.modal.requestingMicrosoftCode"),
+    );
     try {
       let request: Promise<LoginSessionInfo>;
       if (externalSource) {
@@ -375,7 +377,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
       current.sessionId = sessionId;
       if (session.state === "awaitingAuthorization") {
         setDeviceCode(session);
-        setModalStatus("正在等待浏览器授权…");
+        setModalStatus(t("account.modal.waitingBrowserAuth"));
       }
       let showedProfiles = false;
       while (session.state === "awaitingAuthorization" || session.state === "awaitingProfile") {
@@ -388,7 +390,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
             && "id" in profile && typeof profile.id === "string"
             && "name" in profile && typeof profile.name === "string",
           );
-          if (choices.length === 0) throw new Error("外置登录服务未返回可用角色。");
+          if (choices.length === 0) throw new Error(t("account.modal.noExternalProfiles"));
           setProfiles(choices);
         }
         await new Promise<void>((resolve) => window.setTimeout(resolve, 3000));
@@ -410,17 +412,17 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
           }
           if (attempt.current !== current) return;
           setSource(mode);
-          notify(external ? "外置账号已添加并选中。" : "微软账号已添加并选中。");
+          notify(external ? t("account.modal.externalAdded") : t("account.modal.microsoftAdded"));
           close();
           break;
         case "failed":
           setModalStatus(session.error.message);
           break;
         case "cancelled":
-          setModalStatus(external ? "外置登录已取消。" : "微软登录已取消。");
+          setModalStatus(external ? t("account.modal.externalCancelled") : t("account.modal.microsoftCancelled"));
           break;
         case "expired":
-          setModalStatus(external ? "外置登录会话已过期，请重新登录。" : "微软设备码已过期，请重新登录。");
+          setModalStatus(external ? t("account.modal.externalExpired") : t("account.modal.microsoftExpired"));
           break;
       }
     } catch (error) {
@@ -442,7 +444,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
     const current = attempt.current;
     if (!current?.sessionId || selectingProfile) return;
     setSelectingProfile(true);
-    setModalStatus("正在保存外置角色…");
+    setModalStatus(t("account.modal.savingProfile"));
     try {
       await accounts.selectLoginProfile(current.sessionId, profileId);
     } catch (error) {
@@ -455,12 +457,12 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   const createOfflineAccount = async (close: () => void) => {
     const trimmed = offlinePlayer.trim();
     if (trimmed.length === 0) {
-      setModalStatus("请输入账户名。");
+      setModalStatus(t("account.modal.offlineNameRequired"));
       return;
     }
     if (offlineBusy) return;
     setOfflineBusy(true);
-    setModalStatus("正在创建离线账号…");
+    setModalStatus(t("account.modal.offlineCreatingStatus"));
     try {
       const result = await accounts.addOfflineAccount(trimmed);
       await Promise.all([refreshState(), refreshAvatar()]);
@@ -476,7 +478,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
 
   const chooseSkin = async () => {
     try {
-      const path = await pickFile({ title: "选择本地 PNG 皮肤" });
+      const path = await pickFile({ title: t("account.chooseLocalSkinTitle") });
       if (path) await applySkin(path);
     } catch (error) {
       notify(errorText(error));
@@ -484,7 +486,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   };
 
   const applySkin = async (path: string) => {
-    notify("正在应用本地皮肤…");
+    notify(t("account.applyingSkin"));
     try {
       const updated = await accounts.setOfflineSkin(path);
       await refreshAvatar();
@@ -503,7 +505,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
         }
         return next;
       });
-      notify(path.length === 0 ? "已恢复默认皮肤。" : "已应用本地皮肤。");
+      notify(path.length === 0 ? t("account.skinReset") : t("account.skinApplied"));
     } catch (error) {
       notify(errorText(error));
     }
@@ -512,7 +514,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   const copyUuid = async (account: AccountInfo) => {
     const uuid = resolveAccountUuid(account);
     if (!uuid) {
-      notify("当前账号没有可复制的 UUID。");
+      notify(t("account.noCopyableUuid"));
       return;
     }
     try {
@@ -528,9 +530,9 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
         document.execCommand("copy");
         document.body.removeChild(textarea);
       }
-      notify(`已复制 UUID：${uuid}`);
+      notify(t("account.uuidCopied", { uuid }));
     } catch {
-      notify("无法写入剪贴板，请稍后重试。");
+      notify(t("account.clipboardFailed"));
     }
   };
 
@@ -552,7 +554,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
           ? { ...previous, avatar: updated, cape: updatedCape, loading: false }
           : previous,
       );
-      notify(updated.fallback ? "未获取到自定义皮肤，已使用默认皮肤。" : "已刷新账户皮肤。");
+      notify(updated.fallback ? t("account.skinFallbackUsed") : t("account.skinRefreshed"));
     } catch (error) {
       notify(errorText(error));
     } finally {
@@ -591,9 +593,9 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   return (
     <>
       <SplitPage
-        title="账户"
-        navLabel="账户来源"
-        groups={NAV_GROUPS}
+        title={t("account.title")}
+        navLabel={t("account.navLabel")}
+        groups={navGroups}
         active={source}
         onSelect={(key) => {
           if (isAccountSource(key)) setSource(key);
@@ -603,23 +605,23 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
         {(shown) => {
           const shownSource = isAccountSource(shown) ? shown : currentSource;
           const list = accountList.filter((account) => shownSource === "all" || account.kind === shownSource);
-          const empty = shownSource === "all" ? "还没有保存的账号。" : "这个分类下还没有账号。";
+          const empty = shownSource === "all" ? t("account.emptyAll") : t("account.emptyCategory");
           return (
             <div className="account-page">
               <header className="account-head">
                 <div className="account-head-copy">
                   <h2 className="h2">{sourceLabel(shownSource)}</h2>
-                  <span className="muted">{list.length} 个账号</span>
+                  <span className="muted">{t("account.count", { count: list.length })}</span>
                 </div>
                 <div className="account-head-actions">
-                  <div className="account-view-toggle" role="group" aria-label="显示方式">
+                  <div className="account-view-toggle" role="group" aria-label={t("account.viewModeAria")}>
                     <button
                       type="button"
                       className={view === "grid" ? "is-active" : ""}
                       aria-pressed={view === "grid"}
                       onClick={() => setView("grid")}
                     >
-                      网格
+                      {t("account.viewGrid")}
                     </button>
                     <button
                       type="button"
@@ -627,11 +629,11 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                       aria-pressed={view === "list"}
                       onClick={() => setView("list")}
                     >
-                      列表
+                      {t("account.viewList")}
                     </button>
                   </div>
                   <button type="button" className="btn primary" onClick={openAdd}>
-                    + 添加账号
+                    {t("account.addAccountBtn")}
                   </button>
                 </div>
               </header>
@@ -640,7 +642,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                 <div className="empty account-empty">
                   <span>{empty}</span>
                   <button type="button" className="btn ghost" onClick={openAdd}>
-                    添加账号
+                    {t("account.addAccount")}
                   </button>
                 </div>
               ) : (
@@ -674,10 +676,10 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                             fallback={cardAvatar ? cardAvatar.fallback : true}
                             seed={account.id || account.player}
                           />
-                          {isActive ? <span className="account-card-current">当前</span> : null}
+                          {isActive ? <span className="account-card-current">{t("account.currentBadge")}</span> : null}
                         </div>
                         <div className="account-card-info">
-                          <span className="account-card-name">{account.player || "未命名"}</span>
+                          <span className="account-card-name">{account.player || t("account.unnamed")}</span>
                           <span className="muted">{modeLabel(account.kind)}</span>
                         </div>
                         <div className="account-card-actions" onClick={(event) => event.stopPropagation()}>
@@ -687,8 +689,8 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                                 <button
                                   type="button"
                                   className={`account-icon-btn${isRefreshing ? " is-spinning" : ""}`}
-                                  data-tip="刷新皮肤"
-                                  aria-label="刷新皮肤"
+                                  data-tip={t("account.refreshSkin")}
+                                  aria-label={t("account.refreshSkin")}
                                   disabled={refreshingId !== null}
                                   onClick={() => void refreshAccountSkin(account)}
                                 >
@@ -697,8 +699,8 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                                 <button
                                   type="button"
                                   className="account-icon-btn"
-                                  data-tip="复制 UUID"
-                                  aria-label="复制 UUID"
+                                  data-tip={t("account.copyUuid")}
+                                  aria-label={t("account.copyUuid")}
                                   onClick={() => void copyUuid(account)}
                                 >
                                   <SvgIcon src={copyIcon} />
@@ -706,8 +708,8 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                                 <button
                                   type="button"
                                   className="account-icon-btn"
-                                  data-tip="查看皮肤"
-                                  aria-label="查看皮肤"
+                                  data-tip={t("account.viewSkin")}
+                                  aria-label={t("account.viewSkin")}
                                   onClick={() => void openSkinModal(account)}
                                 >
                                   <SvgIcon src={eyeIcon} />
@@ -719,8 +721,8 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                                 <button
                                   type="button"
                                   className="account-icon-btn"
-                                  data-tip="复制 UUID"
-                                  aria-label="复制 UUID"
+                                  data-tip={t("account.copyUuid")}
+                                  aria-label={t("account.copyUuid")}
                                   onClick={() => void copyUuid(account)}
                                 >
                                   <SvgIcon src={copyIcon} />
@@ -728,8 +730,8 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                                 <button
                                   type="button"
                                   className="account-icon-btn"
-                                  data-tip="管理皮肤"
-                                  aria-label="管理皮肤"
+                                  data-tip={t("account.manageSkin")}
+                                  aria-label={t("account.manageSkin")}
                                   onClick={() => void openSkinModal(account)}
                                 >
                                   <SvgIcon src={shirtIcon} />
@@ -739,8 +741,8 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                             <button
                               type="button"
                               className="account-icon-btn is-danger"
-                              data-tip="删除账号"
-                              aria-label="删除账号"
+                              data-tip={t("account.deleteAccount")}
+                              aria-label={t("account.deleteAccount")}
                               onClick={() => setDeleteTarget(account)}
                             >
                               <SvgIcon src={trashIcon} />
@@ -762,11 +764,15 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
           {(close) => (
             <div className="account-add-modal">
               <div className="account-add-head">
-                <h2 className="account-add-heading">{deviceCode ? (addTab === "external" ? "外置设备码登录" : "微软设备码登录") : "添加账号"}</h2>
+                <h2 className="account-add-heading">
+                  {deviceCode
+                    ? (addTab === "external" ? t("account.modal.externalDeviceTitle") : t("account.modal.microsoftDeviceTitle"))
+                    : t("account.addAccount")}
+                </h2>
                 <button
                   type="button"
                   className="account-add-close"
-                  aria-label="关闭"
+                  aria-label={t("common.close")}
                   onClick={() => close()}
                 >
                   <SvgIcon src={closeIcon} />
@@ -775,7 +781,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
 
               {deviceCode ? (
                 <section className="account-add-panel">
-                  <p className="muted">在浏览器中输入设备码并完成授权，然后返回启动器。</p>
+                  <p className="muted">{t("account.modal.deviceCodeHint")}</p>
                   <p className="account-add-code">
                     <strong><code>{deviceCode.userCode}</code></strong>
                   </p>
@@ -786,11 +792,11 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                       onClick={() => {
                         void Promise.resolve()
                           .then(() => navigator.clipboard.writeText(deviceCode.userCode))
-                          .then(() => notify("设备码已复制。"))
-                          .catch(() => notify("无法复制设备码，请手动选择并复制。"));
+                          .then(() => notify(t("account.modal.deviceCodeCopied")))
+                          .catch(() => notify(t("account.modal.deviceCodeCopyFailed")));
                       }}
                     >
-                      复制设备码
+                      {t("account.modal.copyDeviceCode")}
                     </button>
                     <button
                       type="button"
@@ -798,18 +804,18 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                       onClick={() => {
                         void openExternalUrl(deviceCode.authorizationUrl)
                           .then((opened) => {
-                            if (!opened) notify("无法打开登录页。");
+                            if (!opened) notify(t("account.modal.openBrowserFailed"));
                           })
                           .catch((error: unknown) => notify(errorText(error)));
                       }}
                     >
-                      打开浏览器
+                      {t("account.modal.openBrowser")}
                     </button>
                   </div>
                 </section>
               ) : profiles.length > 0 ? (
-                <section className="account-add-panel" aria-label="选择角色">
-                  <p>请选择 Minecraft 角色。</p>
+                <section className="account-add-panel" aria-label={t("account.modal.selectProfileAria")}>
+                  <p>{t("account.modal.selectProfileHint")}</p>
                   {profiles.map((profile) => (
                     <button
                       key={profile.id}
@@ -825,8 +831,8 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
               ) : (
                 <div className="account-add-form">
                   <div className="account-add-field">
-                    <span className="account-add-label">账号类型</span>
-                    <div className="account-add-tabs" role="tablist" aria-label="账号类型">
+                    <span className="account-add-label">{t("account.modal.accountType")}</span>
+                    <div className="account-add-tabs" role="tablist" aria-label={t("account.modal.accountType")}>
                       {ADD_TABS.map((tab) => (
                         <button
                           key={tab.key}
@@ -846,7 +852,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                           }}
                         >
                           <SvgIcon src={tab.icon} />
-                          <span>{tab.label}</span>
+                          <span>{t(tab.labelKey)}</span>
                         </button>
                       ))}
                     </div>
@@ -856,11 +862,11 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                     <section className="account-add-panel" role="tabpanel">
                       <div className="account-add-field">
                         <label className="account-add-label" htmlFor="offline-account-name">
-                          账户名 <span className="account-add-required">*</span>
+                          {t("account.modal.offlineNameLabel")} <span className="account-add-required">*</span>
                         </label>
                         <AppInput
                           id="offline-account-name"
-                          placeholder="1–16 位英文字母、数字或下划线"
+                          placeholder={t("account.modal.offlineNamePlaceholder")}
                           value={offlinePlayer}
                           maxLength={16}
                           autoFocus
@@ -873,7 +879,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                           }}
                         />
                       </div>
-                      <p className="muted">离线账号不依赖网络，仅用于本地单人或离线模式服务器。</p>
+                      <p className="muted">{t("account.modal.offlineHint")}</p>
                       <div className="account-add-actions">
                         <button
                           type="button"
@@ -881,7 +887,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                           disabled={loginBusy || offlineBusy}
                           onClick={() => void createOfflineAccount(close)}
                         >
-                          {offlineBusy ? "正在创建…" : "添加离线账号"}
+                          {offlineBusy ? t("account.modal.offlineCreating") : t("account.modal.offlineAddBtn")}
                         </button>
                       </div>
                     </section>
@@ -889,7 +895,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
 
                   {addTab === "microsoft" ? (
                     <section className="account-add-panel" role="tabpanel">
-                      <p className="muted">在浏览器中完成微软登录，返回后账号会出现在列表中。</p>
+                      <p className="muted">{t("account.modal.microsoftHint")}</p>
                       <div className="account-add-actions">
                         <button
                           type="button"
@@ -897,7 +903,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                           disabled={loginBusy}
                           onClick={() => void login("microsoft", close)}
                         >
-                          {loginBusy ? "正在申请设备码…" : "登录微软账号"}
+                          {loginBusy ? t("account.modal.requestingDeviceCode") : t("account.modal.signInMicrosoft")}
                         </button>
                       </div>
                     </section>
@@ -906,7 +912,9 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                   {addTab === "external" ? (
                     <section className="account-add-panel" role="tabpanel">
                       <div className="account-add-head">
-                        <label className="account-add-label" htmlFor={loginSource ? "external-login-source" : undefined}>登录来源</label>
+                        <label className="account-add-label" htmlFor={loginSource ? "external-login-source" : undefined}>
+                          {t("account.modal.loginSource")}
+                        </label>
                         <button
                           type="button"
                           className="btn ghost"
@@ -918,15 +926,15 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                             setManageSourcesOpen(true);
                           }}
                         >
-                          管理来源
+                          {t("account.modal.manageSources")}
                         </button>
                       </div>
-                      {sourceLibrary.status === "loading" ? <p className="muted" role="status">正在读取登录来源…</p> : null}
+                      {sourceLibrary.status === "loading" ? <p className="muted" role="status">{t("account.modal.loadingSources")}</p> : null}
                       {sourceLibrary.status === "error" ? (
                         <>
-                          <p className="status" role="alert">无法读取登录来源：{sourceLibrary.message}</p>
+                          <p className="status" role="alert">{t("account.modal.loadSourcesFailed", { message: sourceLibrary.message })}</p>
                           <div className="account-add-actions">
-                            <button type="button" className="btn ghost" onClick={reloadLoginSources}>重试</button>
+                            <button type="button" className="btn ghost" onClick={reloadLoginSources}>{t("common.retry")}</button>
                           </div>
                         </>
                       ) : null}
@@ -934,7 +942,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                         <div className="login-source-picker-row">
                           <AppSelect
                             id="external-login-source"
-                            aria-label="登录来源"
+                            aria-label={t("account.modal.loginSource")}
                             value={loginSource.id}
                             disabled={loginBusy || savingSource}
                             onChange={(event) => {
@@ -949,11 +957,11 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                               <option key={item.id} value={item.id} data-sublabel={item.apiUrl}>
                                 {item.name}
                                 {item.id === temporarySource?.id
-                                  ? "（本次登录）"
+                                  ? t("account.modal.tagTemporary")
                                   : item.sourceKind === "preset"
-                                    ? "（预置）"
+                                    ? t("account.modal.tagPreset")
                                     : item.sourceKind === "plugin"
-                                      ? "（插件）"
+                                      ? t("account.modal.tagPlugin")
                                       : ""}
                               </option>
                             ))}
@@ -973,7 +981,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                               setManageSourcesOpen(true);
                             }}
                           >
-                            {temporarySource ? "保存来源" : "设置别名"}
+                            {temporarySource ? t("account.modal.saveSource") : t("account.modal.setAlias")}
                           </button>
                         </div>
                       ) : null}
@@ -981,17 +989,17 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                       {loginSource?.authType === "yggdrasil" ? (
                         <>
                           <AppInput
-                            aria-label="外置账号"
-                            placeholder="账号"
+                            aria-label={t("account.modal.externalAccountLabel")}
+                            placeholder={t("account.modal.externalAccountPlaceholder")}
                             autoComplete="username"
                             value={externalAccount}
                             disabled={loginBusy}
                             onChange={(event) => setExternalAccount(event.target.value)}
                           />
                           <AppInput
-                            aria-label="密码"
+                            aria-label={t("account.modal.passwordLabel")}
                             type="password"
-                            placeholder="密码"
+                            placeholder={t("account.modal.passwordPlaceholder")}
                             autoComplete="current-password"
                             value={externalPassword}
                             disabled={loginBusy}
@@ -1006,7 +1014,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                           disabled={loginBusy || savingSource || !loginSource}
                           onClick={() => void login("external", close)}
                         >
-                          {loginSource?.authType === "oauth" ? "获取设备码" : "登录"}
+                          {loginSource?.authType === "oauth" ? t("account.modal.getDeviceCode") : t("account.modal.signIn")}
                         </button>
                       </div>
                     </section>
@@ -1030,7 +1038,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
 
       {deleteTarget ? (
         <Modal
-          title="删除账号"
+          title={t("account.deleteModal.title")}
           width={380}
           onClose={() => {
             if (!deleting) setDeleteTarget(null);
@@ -1043,7 +1051,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                 disabled={deleting}
                 onClick={() => close()}
               >
-                取消
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
@@ -1051,23 +1059,23 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                 disabled={deleting}
                 onClick={() => void confirmDeleteAccount(close)}
               >
-                {deleting ? "删除中…" : "确认删除"}
+                {deleting ? t("account.deleteModal.deleting") : t("account.deleteModal.confirm")}
               </button>
             </>
           )}
         >
           <p className="account-delete-copy">
             {deleteTarget.kind === "offline"
-              ? `确定要删除离线账号「${deleteTarget.player || "未命名"}」吗？之后仍可在「添加账号」中重新新建。`
-              : `确定要删除账号「${deleteTarget.player || "未命名"}」吗？删除后将从本机移除该账号的登录信息。`}
+              ? t("account.deleteModal.offlineBody", { name: deleteTarget.player || t("account.unnamed") })
+              : t("account.deleteModal.onlineBody", { name: deleteTarget.player || t("account.unnamed") })}
           </p>
         </Modal>
       ) : null}
 
       {skinModal ? (
         <SkinPreviewModal
-          title={skinModal.account.kind === "offline" ? "管理皮肤" : "查看皮肤"}
-          playerName={skinModal.account.player || "未命名"}
+          title={skinModal.account.kind === "offline" ? t("account.manageSkin") : t("account.viewSkin")}
+          playerName={skinModal.account.player || t("account.unnamed")}
           skin={skinModal.avatar?.image}
           cape={skinModal.cape}
           fallback={skinModal.avatar ? skinModal.avatar.fallback : true}

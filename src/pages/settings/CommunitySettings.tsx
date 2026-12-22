@@ -7,6 +7,7 @@ import {
     verifyKey as verifyKeyCommand,
 } from '../../api/commands/settings';
 import { AppInput } from '../../components/AppInput';
+import { useI18n } from '../../i18n';
 import type { DataSourceSet } from '../../types/launcher';
 import SettingRow from './SettingRow';
 import SettingsCard from './SettingsCard';
@@ -27,6 +28,7 @@ const EMPTY_SOURCES: DataSourceSet = {
 
 /** 社区：数据源地址与社区身份密钥。 */
 export default function CommunitySettings({ active }: CommunitySettingsProps) {
+    const { t } = useI18n();
     const { settings, resourceVersions, refreshSettingsResources } = useSettingsData();
     const settingsRevision = resourceVersions.settings?.revision ?? 0;
     const { say } = useSettingsStatus();
@@ -49,14 +51,19 @@ export default function CommunitySettings({ active }: CommunitySettingsProps) {
 
     const testSource = async (label: string, url: string) => {
         if (url.trim().length === 0) {
-            say('community:data', `${label}地址为空。`);
+            say('community:data', t('settings.community.sourceEmpty', { label }));
             return;
         }
-        say('community:data', `正在测试${label}…`);
+        say('community:data', t('settings.community.testingSource', { label }));
         const result = await testDataSourceCommand(label, url.trim());
         say(
             'community:data',
-            `${result.name}：${result.ok ? '可用' : '失败'} · ${result.message} · ${result.ms} ms`,
+            t('settings.community.testResult', {
+                name: result.name,
+                status: result.ok ? t('settings.community.testOk') : t('settings.community.testFail'),
+                message: result.message,
+                ms: result.ms,
+            }),
         );
     };
 
@@ -66,7 +73,7 @@ export default function CommunitySettings({ active }: CommunitySettingsProps) {
             await refreshSettingsResources(result.changed);
             say('community:data', result.message);
         } catch (error) {
-            say('community:data', error instanceof Error ? error.message : '保存数据源失败。');
+            say('community:data', error instanceof Error ? error.message : t('settings.community.saveSourcesFailed'));
         }
     };
 
@@ -79,16 +86,16 @@ export default function CommunitySettings({ active }: CommunitySettingsProps) {
             await refreshSettingsResources(result.changed);
             say('community:identity', result.message);
         } catch (error) {
-            say('community:identity', error instanceof Error ? error.message : '保存匿名模式失败。');
+            say('community:identity', error instanceof Error ? error.message : t('settings.community.saveAnonymousFailed'));
         }
     };
 
     const verifyKey = async (role: string, key: string, clear?: () => void) => {
         if (key.trim().length === 0) {
-            say('community:identity', '请输入密钥。');
+            say('community:identity', t('settings.community.enterKey'));
             return;
         }
-        say('community:identity', '正在验证…');
+        say('community:identity', t('settings.community.verifying'));
         const result = await verifyKeyCommand(role, key.trim());
         say('community:identity', result.message);
         if (result.ok && clear) clear();
@@ -96,15 +103,15 @@ export default function CommunitySettings({ active }: CommunitySettingsProps) {
 
     return (
         <div className="settings-cards">
-            <SettingsCard title="数据源">
+            <SettingsCard title={t('settings.community.sourcesCard')}>
                 {(
                     [
-                        ['announcements', '公告地址'],
-                        ['servers', '服务器地址'],
-                        ['recommendations', '推荐地址'],
-                        ['quotes', '语录地址'],
+                        ['announcements', t('settings.community.announcementsLabel'), t('settings.community.announcementsName')],
+                        ['servers', t('settings.community.serversLabel'), t('settings.community.serversName')],
+                        ['recommendations', t('settings.community.recommendationsLabel'), t('settings.community.recommendationsName')],
+                        ['quotes', t('settings.community.quotesLabel'), t('settings.community.quotesName')],
                     ] as const
-                ).map(([key, label]) => (
+                ).map(([key, label, shortName]) => (
                     <SettingRow
                         key={key}
                         title={label}
@@ -118,9 +125,9 @@ export default function CommunitySettings({ active }: CommunitySettingsProps) {
                                 <button
                                     type="button"
                                     className="btn ghost"
-                                    onClick={() => void testSource(label.replace('地址', ''), sources[key])}
+                                    onClick={() => void testSource(shortName, sources[key])}
                                 >
-                                    测试
+                                    {t('settings.community.testBtn')}
                                 </button>
                             </div>
                         }
@@ -128,10 +135,10 @@ export default function CommunitySettings({ active }: CommunitySettingsProps) {
                 ))}
                 <div className="settings-actions">
                     <button type="button" className="btn primary" onClick={() => void saveSources(false)}>
-                        保存自定义
+                        {t('settings.community.saveCustom')}
                     </button>
                     <button type="button" className="btn ghost" onClick={() => void saveSources(true)}>
-                        使用自定义
+                        {t('settings.community.useCustom')}
                     </button>
                     <button
                         type="button"
@@ -143,24 +150,26 @@ export default function CommunitySettings({ active }: CommunitySettingsProps) {
                                     say('community:data', result.message);
                                 })
                                 .catch((error) => {
-                                    say('community:data', error instanceof Error ? error.message : '切换数据源失败。');
+                                    say('community:data', error instanceof Error ? error.message : t('settings.community.switchSourcesFailed'));
                                 })
                         }
                     >
-                        使用默认
+                        {t('settings.community.useDefault')}
                     </button>
                 </div>
                 <p className="setting-subtitle">
-                    {`当前使用${settings.dataSourceMode === 'custom' ? '自定义' : '默认'}数据源。`}
+                    {settings.dataSourceMode === 'custom'
+                        ? t('settings.community.currentModeCustom')
+                        : t('settings.community.currentModeDefault')}
                 </p>
             </SettingsCard>
 
-            <SettingsCard title="社区身份">
+            <SettingsCard title={t('settings.community.identityCard')}>
                 <SettingRow
                     title={
                         <>
-                            匿名模式
-                            <SettingHint tip="匿名模式影响主页身份展示；密钥只保存在本机" />
+                            {t('settings.community.anonymous')}
+                            <SettingHint tip={t('settings.community.anonymousHint')} />
                         </>
                     }
                     control={
@@ -169,7 +178,7 @@ export default function CommunitySettings({ active }: CommunitySettingsProps) {
                                 type="button"
                                 role="switch"
                                 aria-checked={anonymous}
-                                aria-label="匿名模式"
+                                aria-label={t('settings.community.anonymous')}
                                 className={`switch${anonymous ? ' on' : ''}`}
                                 onClick={() => setAnonymous((current) => !current)}
                             >
@@ -180,22 +189,22 @@ export default function CommunitySettings({ active }: CommunitySettingsProps) {
                                 className="btn ghost"
                                 onClick={() => void saveAnonymous()}
                             >
-                                保存
+                                {t('common.save')}
                             </button>
                         </div>
                     }
                 >
-                    <span className="setting-subtitle">匿名模式影响主页身份展示；密钥只保存在本机</span>
+                    <span className="setting-subtitle">{t('settings.community.anonymousHint')}</span>
                 </SettingRow>
 
                 <SettingRow
-                    title="社区身份密钥"
+                    title={t('settings.community.communityKey')}
                     control={
                         <div className="setting-control">
                             <AppInput
                                 className="setting-control-input"
                                 type="password"
-                                placeholder="向群管理员获取"
+                                placeholder={t('settings.community.communityKeyPlaceholder')}
                                 value={communityKey}
                                 onChange={(event) => setCommunityKey(event.target.value)}
                             />
@@ -204,35 +213,39 @@ export default function CommunitySettings({ active }: CommunitySettingsProps) {
                                 className="btn ghost"
                                 onClick={() => void verifyKey('community', communityKey, () => setCommunityKey(''))}
                             >
-                                验证
+                                {t('settings.community.verifyBtn')}
                             </button>
                         </div>
                     }
                 >
                     <span className="setting-subtitle">
-                        {settings.hasCommunityKey ? '本机已设置身份密钥' : '尚未设置 · 向群管理员获取'}
+                        {settings.hasCommunityKey
+                            ? t('settings.community.communityKeySet')
+                            : t('settings.community.communityKeyUnset')}
                     </span>
                 </SettingRow>
 
                 <SettingRow
-                    title="管理员密钥"
+                    title={t('settings.community.adminKey')}
                     control={
                         <div className="setting-control">
                             <AppInput
                                 className="setting-control-input"
                                 type="password"
-                                placeholder="首次输入即设置本机管理员密钥"
+                                placeholder={t('settings.community.adminKeyPlaceholder')}
                                 value={adminKey}
                                 onChange={(event) => setAdminKey(event.target.value)}
                             />
                             <button type="button" className="btn ghost" onClick={() => void verifyKey('admin', adminKey)}>
-                                验证
+                                {t('settings.community.verifyBtn')}
                             </button>
                         </div>
                     }
                 >
                     <span className="setting-subtitle">
-                        {settings.hasAdminKey ? '本机已设置管理员密钥' : '尚未设置 · 首次输入即设置本机管理员密钥'}
+                        {settings.hasAdminKey
+                            ? t('settings.community.adminKeySet')
+                            : t('settings.community.adminKeyUnset')}
                     </span>
                 </SettingRow>
             </SettingsCard>
