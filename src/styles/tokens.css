@@ -67,3 +67,30 @@
   --control-height: 36px;
   --button-height: 34px;
 }
+
+/* 深色模式语义令牌：低眩光深灰画布 + 清晰几何边界 */
+:root[data-theme="dark"] {
+  --app-bg: #16181c;
+  --app-side: #16181c;
+  --app-card: #1f2228;
+  --app-ink: #eef1f5;
+  --app-ink-2: #b4bcc8;
+  --app-ink-3: #8b94a3;
+
+  --app-line: #2c313a;
+  --app-line-2: #3a414d;
+
+  --app-glass: rgb(31 34 40 / 84%);
+  --app-glass-strong: rgb(31 34 40 / 95%);
+
+  --tip-bg: #eef1f5;
+  --tip-ink: #16181c;
+
+  --app-amber: #fbbf24;
+  --app-amber-bg: rgb(251 191 36 / 14%);
+  --app-red: #f87171;
+  --app-red-bg: rgb(248 113 113 / 14%);
+
+  --shadow-nav: 0 6px 20px rgb(0 0 0 / 38%);
+  --shadow-dialog: 0 18px 48px rgb(0 0 0 / 55%);
+}

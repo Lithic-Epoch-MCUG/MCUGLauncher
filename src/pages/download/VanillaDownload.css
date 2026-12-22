@@ -25,9 +25,10 @@
 
 .vn-drawer {
   overflow: hidden;
-  border-radius: 10px;
-  background: rgb(255 255 255 / 58%);
-  box-shadow: var(--shadow-card);
+  border: 1px solid var(--app-line);
+  border-radius: var(--radius-card);
+  background: var(--app-card);
+  box-shadow: none;
 }
 
 .vn-head {

@@ -43,20 +43,20 @@
   transition: background-color 110ms linear, color 110ms linear;
 }
 
-/* 悬停统一为灰，不随分类变化 */
+/* 悬停统一为柔和中性叠层，浅色深色均自然协调 */
 .section-item:hover {
-  background: rgb(20 30 42 / 6%);
+  background: rgb(128 140 156 / 11%);
   color: var(--app-ink);
 }
 
 .section-item.selected {
-  background: rgb(20 30 42 / 12%);
+  background: rgb(128 140 156 / 18%);
   color: var(--app-ink);
   font-weight: 600;
 }
 
 .section-item.selected:hover {
-  background: rgb(20 30 42 / 14%);
+  background: rgb(128 140 156 / 22%);
 }
 
 .section-icon {

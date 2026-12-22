@@ -3,10 +3,11 @@ import banIcon from '../../assets/icons/ui/ban.svg';
 import checkIcon from '../../assets/icons/ui/check.svg';
 import chevronDownIcon from '../../assets/icons/ui/chevron-down.svg';
 import filterIcon from '../../assets/icons/ui/filter.svg';
+import trashIcon from '../../assets/icons/ui/trash.svg';
 import { AppInput } from '../../components/AppInput';
 import SvgIcon from '../../components/SvgIcon';
 import { usePresence } from '../../shell/usePresence';
-import type { VanillaVersionInfo } from '../../types/launcher';
+import type { VanillaVersionInfo } from '@mcugl/plugin-sdk/generated';
 import { formatTagLabel, getTagIcon } from './modIcons';
 
 interface FilterRowGroupProps {
@@ -222,7 +223,6 @@ interface FilterPanelProps {
 export default function FilterPanel({
     open,
     onToggle,
-    onClose,
     activeCount,
     railQuery,
     onRailQueryChange,
@@ -321,11 +321,16 @@ export default function FilterPanel({
                     </div>
 
                     <div className="dl-filter-foot">
-                        <button type="button" className="btn btn-sm" onClick={onClear}>
-                            清除筛选
-                        </button>
-                        <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>
-                            完成
+                        <button
+                            type="button"
+                            className="dl-filter-clear-btn"
+                            aria-label="清除筛选"
+                            data-tip="清除筛选"
+                            data-tip-side="left"
+                            disabled={activeCount === 0 && railQuery.trim().length === 0}
+                            onClick={onClear}
+                        >
+                            <SvgIcon src={trashIcon} />
                         </button>
                     </div>
                 </div>

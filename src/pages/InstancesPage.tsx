@@ -301,11 +301,12 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     }
   };
 
-  const saveOptions = async () => {
+  const saveOptions = async (overrideInherit?: boolean) => {
     if (!options) {
       notify("请先重新读取此实例的启动设置。");
       return;
     }
+    const nextInherit = overrideInherit ?? inherit;
     const name = form.displayName.trim();
     if (name.length === 0 || name.length > LIMITS.displayNameMax) {
       notify(`实例显示名需为 1–${LIMITS.displayNameMax} 个字符。`);
@@ -342,10 +343,11 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
         server: form.server.trim(),
         autoChinese: form.autoChinese,
       },
-      inherit,
+      nextInherit,
     );
     await refreshState();
-    notify(result.message);
+    await loadOptions(selected);
+    notify(nextInherit ? "已恢复使用全局启动设置。" : result.message);
   };
 
   const clone = async () => {
@@ -560,9 +562,9 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                     );
                   })
                 ) : modsLoading ? (
-                  <p className="muted">正在读取模组列表…</p>
+                  <div className="empty">正在读取模组列表…</div>
                 ) : (
-                  <p className="muted">当前实例没有可管理的模组。</p>
+                  <div className="empty">当前实例没有可管理的模组。</div>
                 )}
               </div>
             </div>
@@ -571,12 +573,14 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
 
         {shownTab === "launch" ? (
           <InstanceLaunchSettings
+            instanceId={selected}
             form={form}
             inherit={inherit}
             onFormChange={setForm}
             onInheritChange={setInherit}
             onStatusChange={notify}
             onSave={() => void saveOptions()}
+            onResetGlobal={() => void saveOptions(true)}
             onReload={() => void loadOptions(selected, true)}
           />
         ) : null}

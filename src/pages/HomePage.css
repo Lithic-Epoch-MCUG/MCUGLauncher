@@ -293,6 +293,14 @@
   overflow: hidden;
 }
 
+.home-dropdown-head {
+  padding: 4px 10px 6px;
+  border-bottom: 1px solid var(--app-line);
+  color: var(--app-ink-3);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .home-instance-list {
   display: flex;
   flex-direction: column;
@@ -317,7 +325,7 @@
   width: 100%;
   padding: 6px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 12px;
   background: transparent;
   color: var(--app-ink);
   font: inherit;
@@ -387,4 +395,43 @@
 
 .home-plugin-widget-card {
   min-width: 220px;
+}
+
+.home-guide-dismiss {
+  position: absolute;
+  top: calc(100% + 14px);
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin: 0 auto;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-card);
+  color: var(--app-ink-2);
+  font-size: 12px;
+  gap: 6px;
+  transition:
+    opacity 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    transform 100ms ease;
+}
+
+.home-guide-dismiss.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.home-guide-dismiss:hover {
+  border-color: var(--app-line-2);
+  background: var(--app-card);
+  color: var(--app-ink);
+}
+
+.home-guide-dismiss-icon {
+  width: 11px;
+  height: 11px;
 }

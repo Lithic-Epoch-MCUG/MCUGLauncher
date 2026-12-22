@@ -49,6 +49,9 @@ interface SelectOptionItem {
   value: string;
   label: string;
   sublabel?: string;
+  tip?: string;
+  tipVariant?: string;
+  tipAnchor?: string;
   disabled: boolean;
 }
 
@@ -68,6 +71,9 @@ function extractOptions(children: ReactNode): SelectOptionItem[] {
         disabled?: boolean;
         children?: ReactNode;
         "data-sublabel"?: string;
+        "data-tip"?: string;
+        "data-tip-variant"?: string;
+        "data-tip-anchor"?: string;
       }>(child)) {
         return;
       }
@@ -86,6 +92,15 @@ function extractOptions(children: ReactNode): SelectOptionItem[] {
           value,
           label,
           sublabel: typeof sublabel === "string" && sublabel.trim() ? sublabel.trim() : undefined,
+          tip: typeof child.props["data-tip"] === "string" ? child.props["data-tip"] : undefined,
+          tipVariant:
+            typeof child.props["data-tip-variant"] === "string"
+              ? child.props["data-tip-variant"]
+              : undefined,
+          tipAnchor:
+            typeof child.props["data-tip-anchor"] === "string"
+              ? child.props["data-tip-anchor"]
+              : undefined,
           disabled: Boolean(child.props.disabled),
         });
       }
@@ -312,6 +327,9 @@ export function AppSelect({
                     role="option"
                     aria-selected={selected}
                     disabled={option.disabled}
+                    data-tip={option.tip}
+                    data-tip-variant={option.tipVariant}
+                    data-tip-anchor={option.tipAnchor}
                     className={`app-select-option${selected ? " is-selected" : ""}${active ? " is-active" : ""}`}
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => commitValue(option.value)}

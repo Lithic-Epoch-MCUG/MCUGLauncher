@@ -511,6 +511,44 @@
   padding-top: 2px;
 }
 
+.dl-filter-clear-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--app-line-2);
+  border-radius: 12px;
+  background: var(--app-card);
+  color: var(--app-ink-2);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    transform 100ms ease;
+}
+
+.dl-filter-clear-btn:hover:not(:disabled) {
+  border-color: rgb(191 68 59 / 45%);
+  background: var(--app-red-bg);
+  color: var(--app-red);
+}
+
+.dl-filter-clear-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.dl-filter-clear-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.dl-filter-clear-btn .svg-icon {
+  width: 15px;
+  height: 15px;
+}
+
 /* ---------- Modrinth 风格游戏版本定高滚动筛选块 ---------- */
 
 .dl-gv-group {
@@ -581,7 +619,7 @@
   padding: 0 10px 0 29px;
   border: 1px solid var(--app-line);
   border-radius: 9px;
-  background: var(--app-surface, #ffffff);
+  background: var(--app-card);
   color: var(--app-ink);
   font-size: 12px;
   outline: none;

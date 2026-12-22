@@ -3,14 +3,14 @@
 .page-title {
   font-size: 24px;
   font-weight: 700;
-  color: #1c252d;
+  color: var(--app-ink);
   letter-spacing: -0.3px;
 }
 
 .h2 {
   font-size: 16px;
   font-weight: 700;
-  color: #232c35;
+  color: var(--app-ink);
 }
 
 .muted {
@@ -134,12 +134,12 @@
 
 .btn.ghost:hover {
   border-color: transparent;
-  background: rgb(15 23 42 / 6%);
+  background: rgb(128 140 156 / 12%);
   color: var(--app-ink);
 }
 
 .btn.ghost:active:not(:disabled) {
-  background: rgb(15 23 42 / 10%);
+  background: rgb(128 140 156 / 18%);
 }
 
 .btn.link {
@@ -267,13 +267,13 @@
 /* 浅色带尖角气泡：用于左侧导航圆形图标栏的悬停文字提示 */
 .app-tooltip.is-light {
   padding: 7px 14px;
-  border: 1px solid #e6e8ec;
+  border: 1px solid var(--app-line);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--app-card);
   color: var(--app-ink);
   font-size: 14px;
   font-weight: 500;
-  box-shadow: 0 6px 20px rgb(15 23 42 / 10%);
+  box-shadow: var(--shadow-nav);
 }
 
 .app-tooltip.is-light[data-side='right']::before {
@@ -283,10 +283,67 @@
   left: -5px;
   width: 8px;
   height: 8px;
-  background: #ffffff;
-  border-left: 1px solid #e6e8ec;
-  border-bottom: 1px solid #e6e8ec;
+  background: var(--app-card);
+  border-left: 1px solid var(--app-line);
+  border-bottom: 1px solid var(--app-line);
   transform: translateY(-50%) rotate(45deg);
+}
+
+/* 卡片式详细说明浮层：用于输入框与下拉选项的多行详细语法/行为说明（锚定鼠标右下方） */
+.app-tooltip.is-card {
+  max-width: min(460px, calc(100vw - 24px));
+  padding: 12px 15px;
+  border: 1px solid var(--app-line);
+  border-radius: 16px;
+  background: var(--app-card);
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.65;
+  white-space: pre-line;
+  box-shadow: var(--shadow-dialog);
+}
+
+/* 引导模式图标化悬停提示：以鼠标/功能线性图标为主，极简留白 */
+.app-tooltip.is-guide {
+  padding: 5px 9px;
+  border-radius: 12px;
+}
+
+.app-guide-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-guide-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.app-guide-chip + .app-guide-chip {
+  padding-left: 8px;
+  border-left: 1px solid rgb(255 255 255 / 22%);
+}
+
+.app-guide-glyph {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.96;
+}
+
+.app-guide-glyph.is-mouse {
+  width: 16px;
+  height: 16px;
+}
+
+.app-guide-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  opacity: 0.88;
 }
 
 /* ---------- 开关与设置行 ---------- */
@@ -458,7 +515,7 @@
   padding: 0 10px;
   border: 1px solid var(--app-line-2);
   border-radius: var(--radius-input);
-  background: #fbfdfc;
+  background: var(--app-card);
   color: var(--app-ink);
   font-size: 12px;
   outline: none;
@@ -469,8 +526,8 @@
 
 .input:focus,
 .select:focus {
-  border-color: #739fc7;
-  box-shadow: 0 0 0 3px rgb(0 0 0 / 9%);
+  border-color: var(--app-accent);
+  box-shadow: 0 0 0 3px var(--app-accent-tint);
 }
 
 .select {
@@ -623,11 +680,16 @@ textarea.input {
 /* ---------- 占位与徽标 ---------- */
 
 .empty {
-  display: grid;
-  place-items: center;
-  min-height: 120px;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 200px;
+  padding: 24px 16px;
   color: var(--app-ink-3);
-  font-size: 10.5px;
+  font-size: 13px;
   text-align: center;
   line-height: 1.7;
   white-space: pre-line;

@@ -83,12 +83,12 @@
 }
 
 .shell-win-btn:hover {
-  background: rgb(15 23 42 / 9%);
+  background: rgb(128 140 156 / 14%);
   color: var(--app-ink);
 }
 
 .shell-win-btn:active {
-  background: rgb(15 23 42 / 14%);
+  background: rgb(128 140 156 / 22%);
   transform: scale(0.92);
 }
 
@@ -105,13 +105,13 @@
 
 /* 模态弹窗打开时：背景调暗模糊，右上角三键浮在遮罩之上并以独立圆形按钮清晰显示 */
 body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop) .shell-win-btn {
-  background: rgb(255 255 255 / 92%);
+  background: var(--app-card);
   color: var(--app-ink);
-  box-shadow: 0 2px 8px rgb(15 23 42 / 14%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 22%);
 }
 
 body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop) .shell-win-btn:hover {
-  background: #ffffff;
+  background: var(--app-card);
   color: var(--app-ink);
 }
 
@@ -187,7 +187,7 @@ body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop) .shell-win-btn.is-clo
 }
 
 .shell-nav-btn:hover {
-  background: rgb(15 23 42 / 7%);
+  background: rgb(128 140 156 / 14%);
 }
 
 .shell-nav-btn:active {
@@ -218,8 +218,8 @@ body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop) .shell-win-btn.is-clo
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-top: 1px solid #e6e8ec;
-  border-left: 1px solid #e6e8ec;
+  border-top: 1px solid var(--app-line);
+  border-left: 1px solid var(--app-line);
   border-top-left-radius: 24px;
   background: var(--app-bg);
 }

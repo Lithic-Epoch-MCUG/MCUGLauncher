@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import checkIcon from "../assets/icons/ui/check.svg";
 import chevronDownIcon from "../assets/icons/ui/chevron-down.svg";
 import closeIcon from "../assets/icons/ui/close.svg";
@@ -9,9 +9,18 @@ import SkinAvatar from "../components/SkinAvatar";
 import SvgIcon from "../components/SvgIcon";
 import { stopGame } from "../api/commands/games";
 import { launchGame } from "../api/commands/launch";
+import { pickFolder } from "../api/commands/pathPicker";
+import { saveSettings } from "../api/commands/settings";
 import { selectInstance as selectInstanceCommand } from "../api/commands/state";
 import { taskAction } from "../api/commands/tasks";
 import type { GameSessionInfo, InstanceInfo } from "../types/launcher";
+import {
+  loadGameRootAliases,
+  normalizeRootKey,
+  orderGameRoots,
+  resolveGameRootName,
+} from "../shell/gameRootPrefs";
+import { setGuideMode, useGuideMode } from "../shell/guideModePreference";
 import { useNavigation } from "../shell/navigation";
 import { usePresence } from "../shell/usePresence";
 import { useToast } from "../shell/toast";
@@ -57,16 +66,20 @@ function accountKindLabel(kind: string): string {
 export default function HomePage() {
   const { openAccount, openInstanceManager } = useNavigation();
   const { notify } = useToast();
+  const guideMode = useGuideMode();
   const { emitHook } = usePluginExtensions();
   const homeWidgets = usePluginWidgets("home.widget");
   const {
     overview,
     accounts,
     instances: instanceCatalog,
+    settings,
+    resourceVersions,
     avatar,
     tasks,
     games,
     refreshState,
+    refreshSettingsResources,
     refreshTasks,
     refreshGames,
   } = useLauncher();
@@ -74,6 +87,7 @@ export default function HomePage() {
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [switchingInstanceId, setSwitchingInstanceId] = useState("");
+  const [switchingRoot, setSwitchingRoot] = useState(false);
   const [tracked, setTracked] = useState<TrackedLaunch | null>(null);
   const [stoppingSessionId, setStoppingSessionId] = useState<string | null>(null);
   const settledLaunchSessionsRef = useRef<Set<string>>(new Set());
@@ -85,10 +99,20 @@ export default function HomePage() {
   const accountWrapRef = useRef<HTMLDivElement>(null);
   const accountPop = usePresence(accountOpen, 140);
 
-  /** 中间实例选择点击下拉 */
+  /** 中间实例选择点击下拉（左键选实例，右键选游戏目录） */
   const [instanceOpen, setInstanceOpen] = useState(false);
+  const [rootMenuOpen, setRootMenuOpen] = useState(false);
   const instanceWrapRef = useRef<HTMLDivElement>(null);
   const instancePop = usePresence(instanceOpen, 140);
+  const rootMenuPop = usePresence(rootMenuOpen, 140);
+
+  const activeRoot = settings?.root ?? "";
+  const activeRootKey = normalizeRootKey(activeRoot);
+  const gameRoots = useMemo(
+    () => orderGameRoots([...(settings?.gameRoots ?? []), activeRoot]),
+    [settings?.gameRoots, activeRoot],
+  );
+  const rootAliases = useMemo(() => loadGameRootAliases(), [rootMenuOpen]);
 
   const instances = (instanceCatalog?.items ?? []).filter(
     (item) => item.name.length > 0 && !item.isPlaceholder,
@@ -102,22 +126,24 @@ export default function HomePage() {
     return matched ? matched.displayName || matched.name : instanceId;
   };
 
-  // 账户下拉与实例下拉：点外部或按 Esc 关闭
+  // 账户下拉、实例下拉与目录右键下拉：点外部或按 Esc 关闭
   useEffect(() => {
-    if (!accountOpen && !instanceOpen) return;
+    if (!accountOpen && !instanceOpen && !rootMenuOpen) return;
     const onDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (accountOpen && accountWrapRef.current && !accountWrapRef.current.contains(target)) {
         setAccountOpen(false);
       }
-      if (instanceOpen && instanceWrapRef.current && !instanceWrapRef.current.contains(target)) {
+      if ((instanceOpen || rootMenuOpen) && instanceWrapRef.current && !instanceWrapRef.current.contains(target)) {
         setInstanceOpen(false);
+        setRootMenuOpen(false);
       }
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setAccountOpen(false);
         setInstanceOpen(false);
+        setRootMenuOpen(false);
       }
     };
     window.addEventListener("mousedown", onDown);
@@ -126,7 +152,7 @@ export default function HomePage() {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [accountOpen, instanceOpen]);
+  }, [accountOpen, instanceOpen, rootMenuOpen]);
 
   // 切回主页或从其他页面发起启动时，自动接管当前实例仍在进行的启动会话
   useEffect(() => {
@@ -422,6 +448,35 @@ export default function HomePage() {
     }
   };
 
+  const chooseGameRoot = async (path: string) => {
+    if (switchingRoot) return;
+    if (normalizeRootKey(path) === activeRootKey) {
+      setRootMenuOpen(false);
+      return;
+    }
+    setSwitchingRoot(true);
+    try {
+      const result = await saveSettings({ root: path }, resourceVersions.settings?.revision ?? 0);
+      await refreshSettingsResources(result.changed);
+      setRootMenuOpen(false);
+      notify(`已切换到目录「${resolveGameRootName(path, rootAliases)}」`);
+    } catch (error) {
+      notify(extractErrorMessage(error) || "切换游戏目录失败。");
+    } finally {
+      setSwitchingRoot(false);
+    }
+  };
+
+  const addGameRootFromHome = async () => {
+    if (switchingRoot) return;
+    try {
+      const picked = await pickFolder({ title: "选择游戏目录" });
+      if (picked) await chooseGameRoot(picked);
+    } catch (error) {
+      notify(extractErrorMessage(error) || "无法打开目录选择器。");
+    }
+  };
+
   const handleLaunchClick = () => {
     if (isLaunching) {
       void cancelLaunch();
@@ -456,8 +511,11 @@ export default function HomePage() {
               className={`home-avatar-btn${accountOpen ? " is-open" : ""}`}
               aria-label={`当前账户：${playerName}`}
               aria-expanded={accountOpen}
+              data-guide-tip="lmb+user"
+              data-tip-side="top"
               onClick={() => {
                 setInstanceOpen(false);
+                setRootMenuOpen(false);
                 setAccountOpen((open) => !open);
               }}
             >
@@ -497,32 +555,90 @@ export default function HomePage() {
             ) : null}
           </div>
 
-          {/* 中：实例选择，点击下拉出简要实例选择栏 */}
+          {/* 中：实例选择，左键下拉出简要实例选择栏，右键下拉出游戏目录选择栏 */}
           <div className="home-instance-wrap" ref={instanceWrapRef}>
             <button
               type="button"
-              className={`home-instance-btn${instanceOpen ? " is-open" : ""}`}
-              aria-expanded={instanceOpen}
+              className={`home-instance-btn${instanceOpen || rootMenuOpen ? " is-open" : ""}`}
+              aria-expanded={instanceOpen || rootMenuOpen}
               aria-haspopup="listbox"
+              data-guide-tip="lmb+cube|rmb+folder"
+              data-tip-side="top"
               onClick={() => {
                 setAccountOpen(false);
+                setRootMenuOpen(false);
                 setInstanceOpen((open) => !open);
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setAccountOpen(false);
+                setInstanceOpen(false);
+                setRootMenuOpen((open) => !open);
               }}
             >
               <SvgIcon src={cubeIcon} className="home-instance-icon" />
               <span className="home-instance-text">
                 <span className="home-instance-name">
-                  {current ? current.displayName || current.name : "未选择实例"}
+                  {current ? current.displayName || current.name : "选择实例"}
                 </span>
-                <span className="home-instance-sub">
-                  {current ? `${current.minecraft} · ${current.loader}` : "点击选择游戏实例"}
-                </span>
+                {current ? (
+                  <span className="home-instance-sub">
+                    {current.minecraft} · {current.loader}
+                  </span>
+                ) : null}
               </span>
               <SvgIcon
                 src={chevronDownIcon}
-                className={`home-instance-caret${instanceOpen ? " is-open" : ""}`}
+                className={`home-instance-caret${instanceOpen || rootMenuOpen ? " is-open" : ""}`}
               />
             </button>
+
+            {rootMenuPop.mounted ? (
+              <div
+                role="listbox"
+                aria-label="选择游戏目录"
+                className={`home-dropdown home-instance-pop${rootMenuPop.closing ? " is-closing" : ""}`}
+              >
+                <div className="home-dropdown-head">选择游戏目录</div>
+                <div className="home-instance-list">
+                  {gameRoots.length === 0 ? (
+                    <div className="home-instance-empty">暂无已登记的游戏目录</div>
+                  ) : (
+                    gameRoots.map((path) => {
+                      const selected = normalizeRootKey(path) === activeRootKey;
+                      const label = resolveGameRootName(path, rootAliases);
+                      return (
+                        <button
+                          key={path}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          disabled={switchingRoot}
+                          className={`home-instance-option${selected ? " is-selected" : ""}`}
+                          onClick={() => void chooseGameRoot(path)}
+                        >
+                          <span className="home-instance-opt-text">
+                            <span className="home-instance-opt-name">{label}</span>
+                            <span className="home-instance-opt-sub">{path}</span>
+                          </span>
+                          {selected ? <SvgIcon src={checkIcon} className="home-instance-check" /> : null}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                <div className="home-instance-foot">
+                  <button
+                    type="button"
+                    className="btn ghost home-instance-manage"
+                    disabled={switchingRoot || !settings}
+                    onClick={() => void addGameRootFromHome()}
+                  >
+                    + 添加游戏目录
+                  </button>
+                </div>
+              </div>
+            ) : null}
 
             {instancePop.mounted ? (
               <div
@@ -571,6 +687,20 @@ export default function HomePage() {
                 </div>
               </div>
             ) : null}
+
+            {guideMode ? (
+              <button
+                type="button"
+                className={`btn ghost home-guide-dismiss${instanceOpen || rootMenuOpen ? " is-hidden" : ""}`}
+                onClick={() => {
+                  setGuideMode(false);
+                  notify("已关闭引导模式，可在「设置 → 外观」中重新开启。");
+                }}
+              >
+                <SvgIcon src={closeIcon} className="home-guide-dismiss-icon" />
+                <span>关闭引导模式</span>
+              </button>
+            ) : null}
           </div>
 
           {/* 右：启动按钮 */}
@@ -578,6 +708,8 @@ export default function HomePage() {
             type="button"
             className={`btn primary home-play-btn${isLaunching ? " is-launching" : ""}${isRunning || isStopping ? " is-running" : ""}`}
             disabled={submitting || isCancelling || isStopping}
+            data-guide-tip={isRunning ? "lmb+stop" : "lmb+play"}
+            data-tip-side="top"
             onClick={handleLaunchClick}
           >
             <SvgIcon

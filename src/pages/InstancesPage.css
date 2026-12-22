@@ -24,11 +24,7 @@
   flex-direction: column;
   gap: 8px;
   padding-top: 10px;
-  border-top: 1px solid rgb(20 30 42 / 7%);
-}
-
-:root[data-bg-style="opaque"] .setting-row-block {
-  border-top-color: var(--opaque-border);
+  border-top: 1px solid var(--app-line);
 }
 
 .instance-card {
@@ -48,6 +44,7 @@
 .mod-list {
   display: flex;
   flex-direction: column;
+  min-height: 100%;
   gap: 2px;
 }
 

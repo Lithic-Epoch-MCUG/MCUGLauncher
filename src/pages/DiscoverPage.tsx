@@ -231,7 +231,7 @@ export default function DiscoverPage({
           <>
             {shown === "bookmarks" ? <BookmarksSection /> : null}
             {shown === "servers" ? (
-              <section className="stack" style={{ gap: 10 }}>
+              <section className="stack discover-section" style={{ gap: 10 }}>
                 <div className="row" style={{ gap: 8 }}>
                   <h2 className="h2">服务器收藏</h2>
                   <span className="spacer" />
@@ -327,7 +327,7 @@ export default function DiscoverPage({
             ) : null}
 
             {shown === "announcements" ? (
-              <section className="stack" style={{ gap: 10 }}>
+              <section className="stack discover-section" style={{ gap: 10 }}>
                 <div className="row" style={{ gap: 8 }}>
                   <h2 className="h2">群公告</h2>
                   <span className="spacer" />
@@ -335,7 +335,7 @@ export default function DiscoverPage({
                 </div>
 
                 {community.announcements.length === 0 ? (
-                  <p className="muted">暂无公告，新的群公告会出现在这里。</p>
+                  <div className="empty">暂无公告，新的群公告会出现在这里。</div>
                 ) : (
                   community.announcements.map((item) => (
                     <button key={item.id} type="button" className="ann-row" onClick={() => setAnnouncement(item)}>
@@ -355,7 +355,7 @@ export default function DiscoverPage({
             ) : null}
 
             {shown === "recommendations" ? (
-              <section className="stack" style={{ gap: 10 }}>
+              <section className="stack discover-section" style={{ gap: 10 }}>
                 <div className="row" style={{ gap: 8 }}>
                   <h2 className="h2">群友推荐</h2>
                   <span className="spacer" />
@@ -365,7 +365,7 @@ export default function DiscoverPage({
                 </div>
 
                 {community.recommendations.length === 0 ? (
-                  <p className="muted">暂无群友推荐。</p>
+                  <div className="empty">暂无群友推荐。</div>
                 ) : (
                   community.recommendations.slice(0, 5).map((item) => (
                     <div

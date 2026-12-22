@@ -10,6 +10,10 @@
   background: transparent;
 }
 
+.discover-section {
+  min-height: 100%;
+}
+
 /* 群友名言常驻右栏底部，不随内容滚动 */
 .discover-quote {
   flex: none;
@@ -236,7 +240,7 @@
 }
 
 .quote-mark {
-  font-family: var(--font-quote);
+  font-family: var(--font-quote), serif;
   font-size: 34px;
   line-height: 1;
   color: #7fa4c7;

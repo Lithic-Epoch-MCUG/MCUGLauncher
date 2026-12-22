@@ -1,26 +1,34 @@
-import { useRef } from "react";
-import { isLiquidGlassAvailable } from "@mcugl/plugin-sdk";
+import { useRef, type CSSProperties } from "react";
 import { resetWindow as resetWindowCommand } from "../../api/commands/settings";
+import checkIcon from "../../assets/icons/ui/check.svg";
 import { AppSelect } from "../../components/AppInput";
+import SvgIcon from "../../components/SvgIcon";
 import { useI18n } from "../../i18n";
-import { setBackgroundStyle, useBackgroundStyle } from "../../shell/backgroundStyle";
+import { setGuideMode, useGuideMode } from "../../shell/guideModePreference";
 import { setHomeAlignment, useHomeAlignment } from "../../shell/homeAlignment";
+import {
+  ACCENT_PRESETS,
+  setAccentId,
+  setThemeMode,
+  useAccentId,
+  useThemeMode,
+} from "../../shell/themePreference";
 import { useToast } from "../../shell/toast";
-import SettingHint from "./SettingHint";
 import SettingRow from "./SettingRow";
 import SettingsCard from "./SettingsCard";
-import WallpaperSettings from "./WallpaperSettings";
 
 interface AppearanceSettingsProps {
   active: boolean;
 }
 
-/** 外观：个性化（背景样式等）、语言、主页对齐与窗口尺寸。 */
+/** 外观：深浅模式、主题色、语言、引导模式与窗口尺寸。 */
 export default function AppearanceSettings({ active }: AppearanceSettingsProps) {
   const { locale, setLocale, t, packs, labelOf, builtinCodes, importPack, removePack } = useI18n();
   const { notify } = useToast();
-  const backgroundStyle = useBackgroundStyle();
+  const themeMode = useThemeMode();
+  const accentId = useAccentId();
   const homeAlignment = useHomeAlignment();
+  const guideMode = useGuideMode();
   const languageInput = useRef<HTMLInputElement>(null);
 
   if (!active) return null;
@@ -45,42 +53,63 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
 
   return (
     <div className="settings-cards">
-      <SettingsCard title="个性化">
+      <SettingsCard title="主题">
         <SettingRow
-          title={
-            <>
-              背景样式
-              {backgroundStyle === "liquid" && !isLiquidGlassAvailable() ? (
-                <SettingHint tip="当前环境未检测到宿主 liquid-rust WebGPU 引擎，已自动回退为磨砂样式。" />
-              ) : null}
-            </>
-          }
+          title="深浅模式"
           control={
-            <div className="segmented" role="radiogroup" aria-label="背景样式">
+            <div className="segmented" role="radiogroup" aria-label="深浅模式">
               {(
                 [
-                  ["frosted", "磨砂"],
-                  ["liquid", "液态玻璃"],
-                  ["opaque", "不透明"],
+                  ["light", "浅色"],
+                  ["dark", "深色"],
+                  ["system", "跟随系统"],
                 ] as const
               ).map(([value, label]) => (
                 <button
                   key={value}
                   type="button"
                   role="radio"
-                  aria-checked={backgroundStyle === value}
-                  className={`segmented-option${backgroundStyle === value ? " is-selected" : ""}`}
-                  onClick={() => setBackgroundStyle(value)}
+                  aria-checked={themeMode === value}
+                  className={`segmented-option${themeMode === value ? " is-selected" : ""}`}
+                  onClick={() => setThemeMode(value)}
                 >
                   {label}
                 </button>
               ))}
             </div>
           }
-        />
-      </SettingsCard>
+        >
+          <span className="setting-subtitle">选择浅色、深色，或自动跟随系统外观</span>
+        </SettingRow>
 
-      <WallpaperSettings />
+        <SettingRow
+          title="主题色"
+          control={
+            <div className="theme-swatches" role="radiogroup" aria-label="主题色">
+              {ACCENT_PRESETS.map((preset) => {
+                const selected = preset.id === accentId;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    aria-label={preset.label}
+                    data-tip={preset.label}
+                    className={`theme-swatch${selected ? " is-selected" : ""}`}
+                    style={{ "--swatch-color": preset.swatch } as CSSProperties}
+                    onClick={() => setAccentId(preset.id)}
+                  >
+                    {selected ? <SvgIcon src={checkIcon} className="theme-swatch-check" /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          }
+        >
+          <span className="setting-subtitle">应用到按钮、高亮选中态与焦点边框的主强调色</span>
+        </SettingRow>
+      </SettingsCard>
 
       <SettingsCard title="外观">
         <SettingRow
@@ -157,6 +186,23 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
             </div>
           }
         />
+        <SettingRow
+          title="引导模式"
+          control={
+            <button
+              type="button"
+              role="switch"
+              aria-checked={guideMode}
+              aria-label="引导模式"
+              className={`switch${guideMode ? " on" : ""}`}
+              onClick={() => setGuideMode(!guideMode)}
+            >
+              <span className="switch-thumb" />
+            </button>
+          }
+        >
+          <span className="setting-subtitle">开启后悬停核心控件时以图标展示快捷操作提示</span>
+        </SettingRow>
         <SettingRow
           title="恢复默认窗口尺寸"
           control={

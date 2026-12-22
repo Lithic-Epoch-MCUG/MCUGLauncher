@@ -1,13 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { isGuideMode, useGuideMode } from "./guideModePreference";
 
 type TipSide = "top" | "bottom" | "left" | "right";
+type TipVariant = "dark" | "light" | "card";
+type TipAnchor = "element" | "cursor";
+
+interface GuideHintItem {
+  icons: string[];
+  label: string;
+}
 
 interface ActiveTip {
   el: HTMLElement;
   text: string;
+  guideItems: GuideHintItem[] | null;
   preferredSide: TipSide;
-  variant: "dark" | "light";
+  variant: TipVariant;
+  anchor: TipAnchor;
+  cursor?: { x: number; y: number };
 }
 
 interface TipLayout {
@@ -27,6 +38,94 @@ function parseSide(value: string | null): TipSide {
   return "top";
 }
 
+function parseGuideTip(raw: string | null): GuideHintItem[] | null {
+  if (!raw || raw.trim().length === 0) return null;
+  const items: GuideHintItem[] = [];
+  for (const segment of raw.split("|")) {
+    const trimmed = segment.trim();
+    if (!trimmed) continue;
+    const colonIdx = trimmed.indexOf(":");
+    const iconPart = colonIdx >= 0 ? trimmed.slice(0, colonIdx) : trimmed;
+    const label = colonIdx >= 0 ? trimmed.slice(colonIdx + 1).trim() : "";
+    const icons = iconPart
+      .split("+")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (icons.length > 0 || label.length > 0) {
+      items.push({ icons, label });
+    }
+  }
+  return items.length > 0 ? items : null;
+}
+
+function GuideGlyph({ name }: { name: string }) {
+  switch (name) {
+    case "lmb":
+      return (
+        <svg className="app-guide-glyph is-mouse" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="3.2" y="1.8" width="9.6" height="12.4" rx="4.5" stroke="currentColor" strokeWidth="1.3" />
+          <path d="M3.4 6.6H8V2.1C5.4 2.2 3.4 4.1 3.4 6.6Z" fill="currentColor" />
+          <path d="M8 2V7M3.4 7H12.6" stroke="currentColor" strokeWidth="1.1" />
+        </svg>
+      );
+    case "rmb":
+      return (
+        <svg className="app-guide-glyph is-mouse" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="3.2" y="1.8" width="9.6" height="12.4" rx="4.5" stroke="currentColor" strokeWidth="1.3" />
+          <path d="M12.6 6.6H8V2.1C10.6 2.2 12.6 4.1 12.6 6.6Z" fill="currentColor" />
+          <path d="M8 2V7M3.4 7H12.6" stroke="currentColor" strokeWidth="1.1" />
+        </svg>
+      );
+    case "cube":
+      return (
+        <svg className="app-guide-glyph" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 1.9L13.2 4.9V11.1L8 14.1L2.8 11.1V4.9L8 1.9Z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+          <path d="M2.8 4.9L8 7.9L13.2 4.9M8 7.9V14.1" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+        </svg>
+      );
+    case "folder":
+      return (
+        <svg className="app-guide-glyph" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M2 4.4C2 3.6 2.6 3 3.4 3H6.2L7.6 4.5H12.6C13.4 4.5 14 5.1 14 5.9V11.6C14 12.4 13.4 13 12.6 13H3.4C2.6 13 2 12.4 2 11.6V4.4Z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+        </svg>
+      );
+    case "user":
+      return (
+        <svg className="app-guide-glyph" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <circle cx="8" cy="5.4" r="2.7" stroke="currentColor" strokeWidth="1.35" />
+          <path d="M3 13.3C3.6 10.9 5.5 9.6 8 9.6C10.5 9.6 12.4 10.9 13 13.3" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
+        </svg>
+      );
+    case "play":
+      return (
+        <svg className="app-guide-glyph" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M4.6 3.2L12.6 8L4.6 12.8V3.2Z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+        </svg>
+      );
+    case "stop":
+      return (
+        <svg className="app-guide-glyph" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="8" height="8" rx="1.6" stroke="currentColor" strokeWidth="1.35" />
+        </svg>
+      );
+    case "gear":
+      return (
+        <svg className="app-guide-glyph" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" aria-hidden="true">
+          <path d="M22.6669 27.3334 29.3333 16 22.6669 4.6667H9.3335L2.6667 16l6.6668 11.3334z" />
+          <path d="M16 19.3334c1.8409 0 3.3333-1.4924 3.3333-3.3334S17.8409 12.6667 16 12.6667 12.6667 14.1591 12.6667 16s1.4923 3.3334 3.3333 3.3334Z" />
+        </svg>
+      );
+    case "filter":
+      return (
+        <svg className="app-guide-glyph" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M2.5 3.4H13.5L9.4 8.2V12.2L6.6 13.4V8.2L2.5 3.4Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+        </svg>
+      );
+    default:
+      return null;
+  }
+}
+
 function readTipText(el: HTMLElement): string {
   const dataTip = el.getAttribute("data-tip");
   if (dataTip && dataTip.trim().length > 0) return dataTip;
@@ -37,25 +136,31 @@ function readTipText(el: HTMLElement): string {
   return "";
 }
 
+function readGuideTip(el: HTMLElement): GuideHintItem[] | null {
+  if (!isGuideMode()) return null;
+  return parseGuideTip(el.getAttribute("data-guide-tip"));
+}
+
 function hasTip(el: Element): el is HTMLElement {
   if (!(el instanceof HTMLElement)) return false;
-  return readTipText(el).length > 0;
+  return readTipText(el).length > 0 || readGuideTip(el) !== null;
 }
 
 function findTipElementFromEvent(target: EventTarget | null, clientX?: number, clientY?: number): HTMLElement | null {
-  // 优先用 elementsFromPoint，可同时命中 disabled 按钮（浏览器不会对 disabled 元素派发 mouseover/pointermove target）
+  // 优先取 elementsFromPoint 最顶层元素（可命中 disabled 按钮），再仅沿该顶层元素的祖先链向上查找，
+  // 避免穿透浮层/弹窗空白区域误触发底层被遮挡元素的悬停提示。
+  let top: Element | null = null;
   if (typeof clientX === "number" && typeof clientY === "number" && typeof document.elementsFromPoint === "function") {
     const stack = document.elementsFromPoint(clientX, clientY);
-    for (const node of stack) {
-      if (hasTip(node)) return node;
-    }
+    top = stack[0] ?? null;
   }
-  if (target instanceof Element) {
-    let cur: Element | null = target;
-    while (cur) {
-      if (hasTip(cur)) return cur;
-      cur = cur.parentElement;
-    }
+  if (!top && target instanceof Element) {
+    top = target;
+  }
+  let cur: Element | null = top;
+  while (cur) {
+    if (hasTip(cur)) return cur;
+    cur = cur.parentElement;
   }
   return null;
 }
@@ -77,6 +182,35 @@ function restoreNativeTitle(el: HTMLElement | null) {
     }
     el.removeAttribute(NATIVE_TITLE_ATTR);
   }
+}
+
+function parseVariant(value: string | null): TipVariant {
+  if (value === "light" || value === "card") return value;
+  return "dark";
+}
+
+function parseAnchor(value: string | null): TipAnchor {
+  return value === "cursor" ? "cursor" : "element";
+}
+
+function computeCursorLayout(x: number, y: number, tipWidth: number, tipHeight: number): TipLayout {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const offsetX = 14;
+  const offsetY = 18;
+  let left = x + offsetX;
+  let top = y + offsetY;
+  if (left + tipWidth + VIEWPORT_MARGIN > vw) {
+    left = clamp(x - offsetX - tipWidth, VIEWPORT_MARGIN, vw - tipWidth - VIEWPORT_MARGIN);
+  } else {
+    left = clamp(left, VIEWPORT_MARGIN, vw - tipWidth - VIEWPORT_MARGIN);
+  }
+  if (top + tipHeight + VIEWPORT_MARGIN > vh) {
+    top = clamp(y - offsetY - tipHeight, VIEWPORT_MARGIN, vh - tipHeight - VIEWPORT_MARGIN);
+  } else {
+    top = clamp(top, VIEWPORT_MARGIN, vh - tipHeight - VIEWPORT_MARGIN);
+  }
+  return { left, top, side: "bottom" };
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -116,8 +250,8 @@ function computeLayout(anchor: DOMRect, tipWidth: number, tipHeight: number, pre
     chosen = candidates.reduce((best, side) => (space[side] > space[best] ? side : best), candidates[0]);
   }
 
-  let left = 0;
-  let top = 0;
+  let left: number;
+  let top: number;
   if (chosen === "top") {
     left = clamp(anchor.left + anchor.width / 2 - tipWidth / 2, VIEWPORT_MARGIN, vw - tipWidth - VIEWPORT_MARGIN);
     top = clamp(anchor.top - GAP - tipHeight, VIEWPORT_MARGIN, vh - tipHeight - VIEWPORT_MARGIN);
@@ -143,12 +277,23 @@ function computeLayout(anchor: DOMRect, tipWidth: number, tipHeight: number, pre
  * - 尊重 `data-tip-side` 并在视口边界不足时自动翻转与钳位。
  */
 export default function GlobalTooltip() {
+  const guideMode = useGuideMode();
   const [active, setActive] = useState<ActiveTip | null>(null);
   const [layout, setLayout] = useState<TipLayout | null>(null);
   const [visible, setVisible] = useState(false);
 
   const activeElRef = useRef<HTMLElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
+
+  // 关闭引导模式时立即收起正在展示的引导提示
+  useEffect(() => {
+    if (!guideMode && active?.guideItems && !active.text) {
+      activeElRef.current = null;
+      setVisible(false);
+      setActive(null);
+      setLayout(null);
+    }
+  }, [guideMode, active]);
 
   useEffect(() => {
     const clear = () => {
@@ -160,21 +305,35 @@ export default function GlobalTooltip() {
       setLayout(null);
     };
 
-    const activate = (el: HTMLElement) => {
+    const activate = (el: HTMLElement, cursor?: { x: number; y: number }) => {
       suppressNativeTitle(el);
       const text = readTipText(el);
-      if (!text) {
+      const guideItems = readGuideTip(el);
+      if (!text && !guideItems) {
         clear();
         return;
       }
       const preferredSide = parseSide(el.getAttribute("data-tip-side"));
-      const variant = el.getAttribute("data-tip-variant") === "light" ? "light" : "dark";
+      const variant = parseVariant(el.getAttribute("data-tip-variant"));
+      const anchor = parseAnchor(el.getAttribute("data-tip-anchor"));
+      const guideRaw = el.getAttribute("data-guide-tip") ?? "";
       if (activeElRef.current === el) {
-        setActive((prev) =>
-          prev && prev.text === text && prev.preferredSide === preferredSide && prev.variant === variant
-            ? prev
-            : { el, text, preferredSide, variant },
-        );
+        setActive((prev) => {
+          const prevRaw = prev?.el.getAttribute("data-guide-tip") ?? "";
+          if (
+            prev
+            && prev.text === text
+            && prevRaw === guideRaw
+            && Boolean(prev.guideItems) === Boolean(guideItems)
+            && prev.preferredSide === preferredSide
+            && prev.variant === variant
+            && prev.anchor === anchor
+            && (anchor !== "cursor" || (prev.cursor?.x === cursor?.x && prev.cursor?.y === cursor?.y))
+          ) {
+            return prev;
+          }
+          return { el, text, guideItems, preferredSide, variant, anchor, cursor };
+        });
         return;
       }
       if (activeElRef.current) {
@@ -183,14 +342,14 @@ export default function GlobalTooltip() {
       activeElRef.current = el;
       setVisible(false);
       setLayout(null);
-      setActive({ el, text, preferredSide, variant });
+      setActive({ el, text, guideItems, preferredSide, variant, anchor, cursor });
     };
 
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
       const hit = findTipElementFromEvent(e.target, e.clientX, e.clientY);
       if (hit) {
-        activate(hit);
+        activate(hit, { x: e.clientX, y: e.clientY });
       } else {
         clear();
       }
@@ -249,7 +408,8 @@ export default function GlobalTooltip() {
         return;
       }
       const nextText = readTipText(el);
-      if (!nextText) {
+      const nextGuide = readGuideTip(el);
+      if (!nextText && !nextGuide) {
         restoreNativeTitle(el);
         activeElRef.current = null;
         setVisible(false);
@@ -258,17 +418,22 @@ export default function GlobalTooltip() {
         return;
       }
       const nextSide = parseSide(el.getAttribute("data-tip-side"));
-      const nextVariant = el.getAttribute("data-tip-variant") === "light" ? "light" : "dark";
-      setActive((prev) =>
-        prev && prev.el === el && prev.text === nextText && prev.preferredSide === nextSide && prev.variant === nextVariant
-          ? prev
-          : { el, text: nextText, preferredSide: nextSide, variant: nextVariant },
-      );
+      const nextVariant = parseVariant(el.getAttribute("data-tip-variant"));
+      const nextAnchor = parseAnchor(el.getAttribute("data-tip-anchor"));
+      setActive((prev) => ({
+        el,
+        text: nextText,
+        guideItems: nextGuide,
+        preferredSide: nextSide,
+        variant: nextVariant,
+        anchor: nextAnchor,
+        cursor: prev?.cursor,
+      }));
     });
 
     observer.observe(el, {
       attributes: true,
-      attributeFilter: ["data-tip", "data-tip-side", "title"],
+      attributeFilter: ["data-tip", "data-guide-tip", "data-tip-side", "data-tip-variant", "data-tip-anchor", "title"],
     });
     return () => observer.disconnect();
   }, [active?.el]);
@@ -280,9 +445,11 @@ export default function GlobalTooltip() {
       setActive(null);
       return;
     }
-    const anchorRect = active.el.getBoundingClientRect();
     const tipRect = tipRef.current.getBoundingClientRect();
-    const nextLayout = computeLayout(anchorRect, tipRect.width, tipRect.height, active.preferredSide);
+    const nextLayout =
+      active.anchor === "cursor" && active.cursor
+        ? computeCursorLayout(active.cursor.x, active.cursor.y, tipRect.width, tipRect.height)
+        : computeLayout(active.el.getBoundingClientRect(), tipRect.width, tipRect.height, active.preferredSide);
     setLayout(nextLayout);
     const raf = window.requestAnimationFrame(() => {
       setVisible(true);
@@ -292,11 +459,15 @@ export default function GlobalTooltip() {
 
   if (!active || typeof document === "undefined") return null;
 
+  const isGuideOnly = Boolean(active.guideItems) && !active.text;
+  const variantClass =
+    active.variant === "light" ? " is-light" : active.variant === "card" ? " is-card" : "";
+
   return createPortal(
     <div
       ref={tipRef}
       role="tooltip"
-      className={`app-tooltip${active.variant === "light" ? " is-light" : ""}${visible ? " is-visible" : ""}`}
+      className={`app-tooltip${variantClass}${isGuideOnly ? " is-guide" : ""}${visible ? " is-visible" : ""}`}
       data-side={layout?.side ?? active.preferredSide}
       style={
         layout
@@ -304,7 +475,20 @@ export default function GlobalTooltip() {
           : { left: "-9999px", top: "-9999px" }
       }
     >
-      {active.text}
+      {active.guideItems ? (
+        <div className="app-guide-row">
+          {active.guideItems.map((item, idx) => (
+            <span key={idx} className="app-guide-chip">
+              {item.icons.map((icon, iIdx) => (
+                <GuideGlyph key={`${icon}-${iIdx}`} name={icon} />
+              ))}
+              {item.label ? <span className="app-guide-label">{item.label}</span> : null}
+            </span>
+          ))}
+        </div>
+      ) : (
+        active.text
+      )}
     </div>,
     document.body,
   );

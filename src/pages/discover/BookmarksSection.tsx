@@ -145,7 +145,7 @@ export default function BookmarksSection() {
 
   return (
     <>
-      <section className="stack" style={{ gap: 10 }}>
+      <section className="stack discover-section" style={{ gap: 10 }}>
         <div className="row" style={{ gap: 8 }}>
           <h2 className="h2">我的收藏</h2>
           <span className="spacer" />
@@ -153,11 +153,11 @@ export default function BookmarksSection() {
         </div>
         <p className="muted">收藏保存在本机；下载时仍会按当前实例重新检查兼容版本。</p>
 
+        {bookmarks.length === 0 ? (
+          <div className="empty">没有收藏的资源。在下载页搜索并收藏后会出现在这里。</div>
+        ) : (
         <div className="stack" style={{ gap: 8 }}>
-          {bookmarks.length === 0 ? (
-            <p className="muted">没有收藏的资源。在下载页搜索并收藏后会出现在这里。</p>
-          ) : (
-            bookmarks.map((favorite) => {
+          {bookmarks.map((favorite) => {
               const detail = details[favorite.id];
               const iconUrl = detail?.iconUrl ?? "";
               return (
@@ -197,8 +197,7 @@ export default function BookmarksSection() {
                   </div>
                 </article>
               );
-            })
-          )}
+            })}
 
           {selected ? (
             <section className="card stack" style={{ gap: 8 }}>
@@ -249,6 +248,7 @@ export default function BookmarksSection() {
             </section>
           ) : null}
         </div>
+        )}
       </section>
 
       {folderPrompt ? (

@@ -10,7 +10,7 @@
   padding: 0 10px 0 12px;
   border: 1px solid var(--app-line-2);
   border-radius: 14px;
-  background: rgb(255 255 255 / 88%);
+  background: var(--app-card);
   color: var(--app-ink);
   font: inherit;
   font-size: 12px;
@@ -25,15 +25,15 @@
 }
 
 .app-select-trigger:hover:not(:disabled) {
-  border-color: rgb(20 30 42 / 22%);
-  background: #ffffff;
+  border-color: var(--app-accent-soft);
+  background: var(--app-card);
 }
 
 .app-select-trigger:focus-visible,
 .app-select-trigger.is-open {
   border-color: var(--app-accent);
-  background: #ffffff;
-  box-shadow: 0 0 0 3px rgb(59 130 246 / 14%);
+  background: var(--app-card);
+  box-shadow: 0 0 0 3px var(--app-accent-tint);
 }
 
 .app-select-trigger:disabled {
@@ -71,10 +71,9 @@
   gap: 2px;
   max-height: 260px;
   padding: 5px;
-  border: 1px solid rgb(20 30 42 / 9%);
+  border: 1px solid var(--app-line);
   border-radius: 18px;
-  background: rgb(255 255 255 / 94%);
-  backdrop-filter: blur(20px) saturate(140%);
+  background: var(--app-card);
   box-shadow: var(--shadow-dialog);
   overflow-x: hidden;
   overflow-y: auto;
@@ -119,7 +118,7 @@
 
 .app-select-option:hover:not(:disabled),
 .app-select-option.is-active:not(:disabled) {
-  background: rgb(20 30 42 / 6%);
+  background: rgb(128 140 156 / 12%);
   color: var(--app-ink);
 }
 

@@ -549,11 +549,14 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                   ) : null}
                 </div>
                 {activeRoot ? <p className="muted im-directory-path">{activeRoot}</p> : null}
-                <p className="muted">
-                  {instances.length === 0
-                    ? "当前游戏目录中未找到已安装实例。"
-                    : `共 ${instances.length} 个实例 · 当前启动：${current?.displayName ?? "未选择"} · 点击实例设为当前实例并回到启动页，悬停后点右侧按钮打开它的设置。`}
-                </p>
+                {instances.length > 0 ? (
+                  <p className="muted">
+                    {`共 ${instances.length} 个实例 · 当前：${current?.displayName ?? "未选择"}`}
+                  </p>
+                ) : null}
+                {instances.length === 0 ? (
+                  <div className="empty">当前游戏目录中未找到已安装实例。</div>
+                ) : (
                 <div className="im-all-list">
                   {instances.map((item) => {
                     const isCurrent = item.id === currentId;
@@ -569,7 +572,13 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                           className="im-all-main"
                           aria-current={isCurrent}
                           disabled={switching.length > 0}
+                          data-guide-tip="lmb+cube|rmb+gear"
+                          data-tip-side="top"
                           onClick={() => void chooseInstance(item)}
+                          onContextMenu={(event) => {
+                            event.preventDefault();
+                            openInstance(item.id);
+                          }}
                         >
                           <SvgIcon src={cubeIcon} className="im-all-icon" />
                           <span className="im-all-text">
@@ -592,6 +601,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                     );
                   })}
                 </div>
+                )}
               </div>
             ) : (
               <InstancesPage selectedId={shown} onSelectInstance={handleInnerSelect} />

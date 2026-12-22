@@ -1263,6 +1263,8 @@ export default function DownloadPage({
                                                             type="button"
                                                             className="dl-instance"
                                                             aria-label="选择要安装到的实例"
+                                                            data-guide-tip="lmb+filter+cube"
+                                                            data-tip-side="bottom"
                                                             onClick={() => setInstanceOpen(true)}
                                                         >
                                                             <span className="dl-instance-icon" aria-hidden="true">
@@ -1384,15 +1386,6 @@ export default function DownloadPage({
                                                                     : undefined
                                                             }
                                                             addState={cardAddStates[item.id] ?? 'idle'}
-                                                            addTooltip={
-                                                                viewCategory === 'mod' ||
-                                                                viewCategory === 'resourcepack' ||
-                                                                viewCategory === 'shader'
-                                                                    ? contentInstance
-                                                                        ? `直接下载并安装到「${contentInstance.displayName}」`
-                                                                        : '选择兼容实例并下载安装'
-                                                                    : undefined
-                                                            }
                                                             onOpen={() => openContentDetail(item)}
                                                             onToggleBookmark={() => void bookmark(item)}
                                                         />

@@ -16,16 +16,14 @@
   align-items: flex-start;
   gap: 14px;
   padding: 14px;
-  border-radius: 14px;
-  background-color: var(--app-glass);
-  background-image: var(--app-glass-grain);
-  background-size: 160px 160px;
-  backdrop-filter: var(--app-glass-blur);
-  box-shadow: var(--shadow-card);
+  border: 1px solid var(--app-line);
+  border-radius: var(--radius-card);
+  background: var(--app-card);
+  box-shadow: none;
   cursor: pointer;
   transition:
-    transform 120ms ease,
-    box-shadow 120ms ease;
+    border-color 120ms ease,
+    background-color 120ms ease;
 }
 
 .dl-card:focus-visible {
@@ -34,10 +32,8 @@
 }
 
 .dl-card:hover {
-  transform: translateY(-1px);
-  box-shadow:
-    0 2px 4px 0 rgb(0 0 0 / 4%),
-    0 12px 28px 0 rgb(0 0 0 / 6%);
+  border-color: var(--app-accent-soft);
+  background: var(--app-card);
 }
 
 /* 网格里把统计挪到底部整行，正文不再被挤窄 */

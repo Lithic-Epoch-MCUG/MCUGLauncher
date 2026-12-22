@@ -42,7 +42,7 @@
 
 .settings-card .setting-row + .setting-row {
   padding-top: 10px;
-  border-top: 1px solid rgb(20 30 42 / 7%);
+  border-top: 1px solid var(--app-line);
 }
 
 /* 左侧标题 + 说明，右侧控件。 */
@@ -225,22 +225,23 @@
   gap: 4px;
 }
 
-/* 两段式选择器：主页按钮对齐 */
+/* 分段式选择器：深浅模式、主页按钮对齐 */
 .segmented {
   display: inline-flex;
   flex: none;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
-  background: rgb(18 31 43 / 6%);
+  border: 1px solid var(--app-line);
+  border-radius: 13px;
+  background: var(--app-bg);
 }
 
 .segmented-option {
   min-width: 76px;
-  height: 26px;
+  height: 28px;
   padding: 0 12px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 10px;
   background: transparent;
   color: var(--app-ink-3);
   font-size: 12px;
@@ -249,8 +250,7 @@
   cursor: pointer;
   transition:
     background-color 120ms linear,
-    color 120ms linear,
-    box-shadow 120ms linear;
+    color 120ms linear;
 }
 
 .segmented-option:hover {
@@ -258,9 +258,368 @@
 }
 
 .segmented-option.is-selected {
-  background: #fff;
+  background: var(--app-card);
   color: var(--app-accent-deep);
-  box-shadow: 0 1px 3px rgb(18 31 43 / 16%);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+}
+
+/* 主题色圆形色板 */
+.theme-swatches {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.theme-swatch {
+  --swatch-color: var(--app-accent);
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--swatch-color);
+  color: #ffffff;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    box-shadow 140ms ease;
+}
+
+.theme-swatch:hover {
+  transform: scale(1.1);
+}
+
+.theme-swatch:active {
+  transform: scale(0.95);
+}
+
+.theme-swatch.is-selected {
+  box-shadow:
+    0 0 0 2px var(--app-card),
+    0 0 0 4px var(--swatch-color);
+}
+
+.theme-swatch-check {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---------- PCL 风格紧凑 Java 列表下拉选择器 ---------- */
+
+.java-picker-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.java-picker-drop-wrap {
+  position: relative;
+  width: 320px;
+  max-width: min(360px, 46vw);
+}
+
+.java-picker-trigger {
+  width: 100%;
+  font-size: 13px;
+}
+
+.java-picker-refresh {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 1px solid var(--app-line-2);
+  border-radius: 13px;
+  background: var(--app-card);
+  color: var(--app-ink-2);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    transform 100ms ease;
+}
+
+.java-picker-refresh:hover:not(:disabled) {
+  border-color: var(--app-accent);
+  background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
+}
+
+.java-picker-refresh:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.java-picker-refresh .svg-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.java-picker-refresh.is-spinning .svg-icon {
+  animation: java-spin 700ms linear infinite;
+}
+
+@keyframes java-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.java-picker-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(480px, calc(100vw - 120px));
+  max-height: 320px;
+  padding: 6px;
+  border: 1px solid var(--app-line);
+  border-radius: 18px;
+  background: var(--app-card);
+  box-shadow: var(--shadow-dialog);
+  animation: app-select-pop-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.java-picker-pop.is-closing {
+  pointer-events: none;
+  animation: app-select-pop-out 135ms ease-in both;
+}
+
+.java-picker-auto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.java-picker-auto:hover {
+  background: rgb(128 140 156 / 11%);
+}
+
+.java-picker-auto.is-selected {
+  background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
+  font-weight: 600;
+}
+
+.java-picker-check {
+  width: 14px;
+  height: 14px;
+  color: var(--app-accent-deep);
+}
+
+.java-picker-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 2px;
+  margin: 4px 0;
+  padding: 4px 0;
+  border-top: 1px solid var(--app-line);
+  border-bottom: 1px solid var(--app-line);
+  overflow-y: auto;
+}
+
+.java-picker-empty {
+  padding: 18px 10px;
+  color: var(--app-ink-3);
+  font-size: 12px;
+  text-align: center;
+}
+
+.java-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px 7px 10px;
+  border-radius: 12px;
+  color: var(--app-ink);
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.java-picker-row:hover {
+  background: rgb(128 140 156 / 10%);
+}
+
+.java-picker-row.is-selected {
+  background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
+}
+
+.java-picker-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.java-picker-row-title {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.java-picker-row-path {
+  overflow: hidden;
+  color: var(--app-ink-3);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.java-picker-row-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.java-picker-row:hover .java-picker-row-actions,
+.java-picker-row:focus-within .java-picker-row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.java-row-act {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-accent);
+  cursor: pointer;
+  transition:
+    background-color 110ms ease,
+    color 110ms ease,
+    opacity 110ms ease;
+}
+
+.java-row-act svg {
+  width: 15px;
+  height: 15px;
+}
+
+.java-row-act:hover:not(:disabled) {
+  background: var(--app-accent-tint);
+  color: var(--app-accent-deep);
+}
+
+.java-row-act.is-danger:hover:not(:disabled) {
+  background: var(--app-red-bg);
+  color: var(--app-red);
+}
+
+.java-row-act:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.java-picker-import {
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--app-accent-deep);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.java-picker-import:hover {
+  background: var(--app-accent-wash);
+}
+
+/* ---------- 实例启动设置：PCL 风格 4 模式 Java 选择块 ---------- */
+
+.inst-java-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--app-line);
+}
+
+.inst-java-controls {
+  gap: 8px;
+}
+
+.inst-java-mode-select {
+  width: 210px;
+}
+
+.inst-java-range-input {
+  width: 124px;
+}
+
+.inst-java-specific {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.inst-java-notice {
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-left: 3px solid var(--app-accent);
+  border-radius: 12px;
+  background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.55;
+  text-align: left;
+  white-space: pre-line;
+  word-break: break-all;
+}
+
+.inst-java-notice.is-danger {
+  border-left-color: var(--app-red);
+  background: var(--app-red-bg);
+  color: var(--app-red);
+}
+
+.inst-java-notice.is-clickable {
+  cursor: pointer;
+  transition: filter 120ms ease;
+}
+
+.inst-java-notice.is-clickable:hover {
+  filter: brightness(0.97);
 }
 
 .log-box {
@@ -321,5 +680,5 @@
 .shortcut-bind-btn.recording {
   border-color: var(--app-accent);
   color: var(--app-accent-deep);
-  background: rgb(var(--app-accent-rgb) / 10%);
+  background: var(--app-accent-wash);
 }

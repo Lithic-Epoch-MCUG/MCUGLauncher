@@ -47,6 +47,7 @@
 .im-all {
   display: flex;
   flex-direction: column;
+  min-height: 100%;
   gap: 10px;
 }
 
@@ -192,7 +193,7 @@
 
 .im-all-item:hover {
   border-color: var(--app-accent-soft);
-  background-color: #ffffff;
+  background-color: var(--app-card);
 }
 
 /* 启动页当前的实例：清晰主题边框 */

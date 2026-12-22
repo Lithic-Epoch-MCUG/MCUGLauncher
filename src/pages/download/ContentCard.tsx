@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import downloadIcon from '../../assets/icons/ui/download.svg';
 import SvgIcon from '../../components/SvgIcon';
-import type { ContentItem } from '../../types/launcher';
+import type { ContentItem } from '@mcugl/plugin-sdk/generated';
 import { formatTagLabel, getTagIcon } from './modIcons';
 
 interface ContentCardProps {
@@ -13,8 +13,6 @@ interface ContentCardProps {
     onAddToInstance?: () => void;
     /** 当前卡片「添加到实例」的即时状态 */
     addState?: 'idle' | 'loading' | 'done';
-    /** 按钮提示文案（如已选实例名） */
-    addTooltip?: string;
     onOpen: () => void;
     onToggleBookmark: () => void;
 }
@@ -26,7 +24,6 @@ export default function ContentCard({
     waveIndex = 0,
     onAddToInstance,
     addState = 'idle',
-    addTooltip,
     onOpen,
     onToggleBookmark,
 }: ContentCardProps) {
@@ -85,7 +82,7 @@ export default function ContentCard({
             </div>
 
             <div className="dl-stats">
-                <span className="dl-stat" data-tip="下载量">
+                <span className="dl-stat">
                     <SvgIcon src={downloadIcon} />
                     {item.downloads.length > 0 ? item.downloads : '—'}
                 </span>
@@ -94,7 +91,6 @@ export default function ContentCard({
                         type="button"
                         className={`dl-add-inst${addState === 'done' ? ' is-done' : ''}`}
                         disabled={addState === 'loading'}
-                        data-tip={addTooltip}
                         onClick={(event) => {
                             event.stopPropagation();
                             onAddToInstance();
