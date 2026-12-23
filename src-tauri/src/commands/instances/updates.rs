@@ -11,7 +11,7 @@ use crate::{
     core::{
         instance_files::Instance,
         mod_sources::{
-            self,
+            self, identify,
             records::{self, Installed},
             updates::{self, Change},
         },
@@ -180,10 +180,63 @@ pub(super) async fn check(app: AppHandle, id: String) -> Result<ContentUpdatesIn
 async fn query(
     backend: &Backend,
     target: Target,
-    probes: Vec<Probe>,
+    mut probes: Vec<Probe>,
 ) -> Result<ContentUpdatesInfo, ApiError> {
     let client = mod_sources::client().map_err(|e| error("NETWORK_ERROR", e.without_url()))?;
+    let config = backend.config_dir().to_owned();
+    let root = target.root.clone();
+    let instance = target.id.clone();
+    let known = probes.iter().map(|p| p.old.path.clone()).collect();
+    let mut manual = tauri::async_runtime::spawn_blocking(move || {
+        identify::Scan::read(&config, &root, &instance, &known)
+    })
+    .await
+    .map_err(|e| error("INTERNAL_ERROR", e))?
+    .map_err(failure)?;
+    let discovered = manual.resolve(&client, &target.id).await;
     let mut items = Vec::new();
+    for (filename, problem) in std::mem::take(&mut manual.issues) {
+        items.push(ContentUpdateInfo {
+            id: format!("local:{filename}"),
+            name: filename,
+            before: String::new(),
+            after: String::new(),
+            available: false,
+            origin: Some(
+                if problem.is_some() {
+                    "failed"
+                } else {
+                    "unknown"
+                }
+                .into(),
+            ),
+            error: problem.unwrap_or_else(|| "未识别模组来源。".into()),
+        });
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = manual.save() {
+            eprintln!("[mcugl] 无法保存模组识别缓存：{e}");
+        }
+    })
+    .await
+    .map_err(|e| error("INTERNAL_ERROR", e))?;
+    let mut positions: HashMap<_, _> = probes
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.old.project_id.clone(), i))
+        .collect();
+    for old in discovered {
+        if let Some(&index) = positions.get(&old.project_id) {
+            let probe = &mut probes[index];
+            probe.problem = Some(format!(
+                "同一项目存在多个文件（{}、{}），请先处理重复文件。",
+                probe.old.filename, old.filename
+            ));
+        } else {
+            positions.insert(old.project_id.clone(), probes.len());
+            probes.push(Probe { old, problem: None });
+        }
+    }
     let mut changes = Vec::new();
     let mut pending = tokio::task::JoinSet::new();
     let mut iter = probes.into_iter();
@@ -207,6 +260,7 @@ async fn query(
         };
         let (old, result) = result.map_err(|e| error("INTERNAL_ERROR", e))?;
         let mut item = ContentUpdateInfo {
+            origin: Some(if old.discovered { "manual" } else { "managed" }.into()),
             id: old.project_id.clone(),
             name: old.filename.clone(),
             before: old.name.clone(),
