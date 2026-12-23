@@ -19,8 +19,6 @@ Minecraft 及相关商标、游戏内容与资产归其各自权利人所有。�
 
 - 正版登录采用 Microsoft OAuth 设备码流程，经 Xbox Live 和 Minecraft Services 验证账号及游戏权益。
 - Microsoft 账号密码由用户在 Microsoft 官方登录页面输入，启动器不收集该密码。微软登录令牌保存在操作系统凭据库中。
-- 离线及外置角色不能替代正版所有权验证。当前开发版本仍包含离线账号及第三方 Yggdrasil/OAuth 的启动实现，尚未对所有启动路径强制执行统一的正版所有权校验；具体实现以 [后端契约](docs/BACKEND_CONTRACT.md) 为准。
-- 前端演示模式仅使用内存模拟数据，不启动真实 Minecraft 游戏。
 
 ## 架构概览
 
