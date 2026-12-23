@@ -393,3 +393,49 @@ fn live_mod_dependencies() {
             .is_empty()
     );
 }
+
+#[test]
+fn quilt_unless_checks_the_complete_enabled_inventory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let dir = root.join("mods");
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("a.jar"),
+        jar(
+            "quilt.mod.json",
+            r#"{"quilt_loader":{"id":"a","depends":[
+        {"id":"b","versions":">=2","unless":"c"},
+        {"id":"d","unless":["other",{"id":"example:c","versions":">=2"}]},
+        {"id":"e","optional":true,"unless":"missing"}
+    ]}}"#,
+        ),
+    )
+    .unwrap();
+    let scan = || {
+        Inventory::scan(&root, "quilt")
+            .unwrap()
+            .problems()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(scan(), ["a 缺少依赖 b", "a 缺少依赖 d"]);
+    fs::write(
+        dir.join("b.jar"),
+        jar("fabric.mod.json", r#"{"id":"b","version":"1"}"#),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("c.jar.disabled"),
+        jar("fabric.mod.json", r#"{"id":"c","version":"1"}"#),
+    )
+    .unwrap();
+    assert_eq!(scan(), ["a 需要 b >=2，当前为 1", "a 缺少依赖 d"]);
+    fs::rename(dir.join("c.jar.disabled"), dir.join("c.jar")).unwrap();
+    assert_eq!(scan(), ["a 缺少依赖 d"]);
+    fs::write(
+        dir.join("c.jar"),
+        jar("fabric.mod.json", r#"{"id":"c","version":"2"}"#),
+    )
+    .unwrap();
+    assert!(scan().is_empty());
+}

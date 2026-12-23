@@ -10,12 +10,40 @@ use std::{
 };
 use zip::ZipArchive;
 
+struct Requirement {
+    owner: String,
+    id: String,
+    ranges: Vec<String>,
+    unless: Option<Value>,
+}
+
+fn dependency_id(dep: &Value) -> Option<&str> {
+    dep.as_str()
+        .or_else(|| dep["id"].as_str())?
+        .rsplit(':')
+        .next()
+}
+
+fn builtin(id: &str) -> bool {
+    matches!(
+        id,
+        "minecraft"
+            | "java"
+            | "fabricloader"
+            | "quilt_loader"
+            | "forge"
+            | "neoforge"
+            | "lowcodefml"
+            | "javafml"
+    )
+}
+
 #[derive(Default)]
 pub(crate) struct Inventory {
     ids: HashMap<String, String>,
     primary: HashSet<String>,
     disabled: HashSet<String>,
-    needs: Vec<(String, String, Vec<String>)>,
+    needs: Vec<Requirement>,
 }
 
 impl Inventory {
@@ -80,19 +108,41 @@ impl Inventory {
         Ok(())
     }
 
+    // 扫描完所有启用的模组后再判断，否则结果会依赖目录枚举顺序。
+    // 无法确定的内置组件版本或自定义版本交给加载器判断，避免误拦安装。
+    fn unless_matches(&self, dep: &Value) -> bool {
+        if let Some(options) = dep.as_array() {
+            return options.iter().any(|option| self.unless_matches(option));
+        }
+        let Some(id) = dependency_id(dep) else {
+            return false;
+        };
+        if builtin(id)
+            || dep
+                .get("unless")
+                .is_some_and(|nested| self.unless_matches(nested))
+        {
+            return true;
+        }
+        let Some(version) = self.ids.get(id) else {
+            return false;
+        };
+        let ranges = constraints(&dep["versions"]);
+        ranges.is_empty()
+            || ranges
+                .iter()
+                .any(|r| ranges::matches(version, r) != Some(false))
+    }
+
     pub fn problems(&self) -> impl Iterator<Item = String> + '_ {
-        self.needs.iter().filter_map(|(owner, id, ranges)| {
-            if matches!(
-                id.as_str(),
-                "minecraft"
-                    | "java"
-                    | "fabricloader"
-                    | "quilt_loader"
-                    | "forge"
-                    | "neoforge"
-                    | "lowcodefml"
-                    | "javafml"
-            ) {
+        self.needs.iter().filter_map(|need| {
+            let Requirement {
+                owner,
+                id,
+                ranges,
+                unless,
+            } = need;
+            if builtin(id) || unless.as_ref().is_some_and(|dep| self.unless_matches(dep)) {
                 return None;
             }
             match self.ids.get(id) {
@@ -205,19 +255,24 @@ impl Inventory {
         }
         if let Some(map) = data["depends"].as_object() {
             for (id, r) in map {
-                self.needs.push((owner.into(), id.clone(), constraints(r)))
+                self.needs.push(Requirement {
+                    owner: owner.into(),
+                    id: id.clone(),
+                    ranges: constraints(r),
+                    unless: None,
+                })
             }
         }
         for dep in array(&data["depends"]) {
-            if dep["optional"] == true || dep.get("unless").is_some() {
-                continue;
-            }
-            if let Some(id) = dep.as_str().or_else(|| dep["id"].as_str()) {
-                self.needs.push((
-                    owner.into(),
-                    id.rsplit(':').next().unwrap_or(id).into(),
-                    constraints(&dep["versions"]),
-                ))
+            if dep["optional"] != true
+                && let Some(id) = dependency_id(dep)
+            {
+                self.needs.push(Requirement {
+                    owner: owner.into(),
+                    id: id.into(),
+                    ranges: constraints(&dep["versions"]),
+                    unless: dep.get("unless").cloned(),
+                })
             }
         }
     }
@@ -265,14 +320,15 @@ impl Inventory {
                     && field("side") != Some("SERVER")
                     && let Some(id) = field("modId")
                 {
-                    self.needs.push((
-                        owner.into(),
-                        id.into(),
-                        field("versionRange")
+                    self.needs.push(Requirement {
+                        owner: owner.into(),
+                        id: id.into(),
+                        unless: None,
+                        ranges: field("versionRange")
                             .map(String::from)
                             .into_iter()
                             .collect(),
-                    ))
+                    })
                 }
             }
         }
