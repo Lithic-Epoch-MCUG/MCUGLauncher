@@ -214,7 +214,8 @@ impl Journal {
             for (swap, from, to) in [
                 (
                     &entry.receipt,
-                    records::location(config, &old)?,
+                    // 手动模组首次更新时只创建新记录，没有需要恢复的旧记录。
+                    records::location(config, if entry.receipt.created { &new } else { &old })?,
                     records::location(config, &new)?,
                 ),
                 (&entry.asset, old, new),

@@ -356,3 +356,70 @@ fn live_managed_updates() {
             .all(|i| !i.available && i.error.is_empty())
     );
 }
+
+#[test]
+fn manual_update_rolls_back_without_receipts_then_adopts_only_on_success() {
+    let fixture = Fixture::open();
+    let config = fixture.backend.config_dir();
+    let root = &fixture.target.root;
+    let mut batch = fixture.batch();
+    // 第一个手动文件改名，第二个受管文件故意暂存损坏，触发整批回滚。
+    batch.changes.swap(0, 1);
+    let old = &mut batch.changes[0].old;
+    let receipt = fs::read_dir(config.join("content-installs"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            let value: serde_json::Value = serde_json::from_slice(&fs::read(p).unwrap()).unwrap();
+            value["filename"] == old.filename
+        })
+        .unwrap();
+    fs::remove_file(receipt).unwrap();
+    old.discovered = true;
+    let renamed = old.path.with_file_name("custom.jar");
+    fs::rename(&old.path, &renamed).unwrap();
+    old.path = renamed.clone();
+    old.filename = "custom.jar".into();
+    let stage = |bytes: &[u8]| {
+        let mut tmp = NamedTempFile::new_in(root.join("mods")).unwrap();
+        tmp.write_all(bytes).unwrap();
+        tmp
+    };
+    let destination = batch.changes[0].destination();
+    batch.validate(&fixture.backend).unwrap();
+    assert!(
+        updates::commit(
+            config,
+            root,
+            &batch.changes,
+            vec![stage(b"new"), stage(b"bad")],
+            "fail",
+            || Ok(())
+        )
+        .is_err()
+    );
+    assert_eq!(fs::read(&renamed).unwrap(), b"old");
+    assert!(!destination.exists());
+    assert_eq!(records::list(config, &batch.target.id).unwrap().len(), 1);
+    fs::write(&renamed, b"mod").unwrap();
+    assert!(batch.validate(&fixture.backend).is_err());
+    fs::write(&renamed, b"old").unwrap();
+    updates::commit(
+        config,
+        root,
+        &batch.changes,
+        vec![stage(b"new"), stage(b"new")],
+        "ok",
+        || Ok(()),
+    )
+    .unwrap();
+    assert!(!renamed.exists());
+    assert_eq!(fs::read(&destination).unwrap(), b"new");
+    let managed = records::list(config, &batch.target.id).unwrap();
+    assert_eq!(managed.len(), 2);
+    assert!(
+        managed
+            .iter()
+            .all(|r| !r.discovered && r.verify(root).is_ok())
+    );
+}
