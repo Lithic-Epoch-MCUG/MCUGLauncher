@@ -23,7 +23,7 @@ export const cloneInstance = (instanceId: string, displayName: string, saves = f
 export const exportInstance = (instanceId: string, path: string, servers = false, saves = false) =>
   call<SavedInfo>("export_instance", { instanceId, path, servers, saves });
 
-/** 检查实例中由启动器管理的内容更新。 */
+/** 检查受管内容和通过文件哈希识别的手动模组更新。 */
 export const checkUpdates = (instanceId: string) => call<ContentUpdatesInfo>("check_updates", { instanceId });
 
 /** 为所选项目生成更新预览。 */
