@@ -301,6 +301,16 @@ fn competing_plans_and_cancellation_leave_files_untouched() {
 #[test]
 #[ignore = "需要访问 Modrinth API 和 CDN，下载三个项目的新旧版本"]
 fn live_managed_updates() {
+    live_updates(false);
+}
+
+#[test]
+#[ignore = "通过 Modrinth API 和 CDN 验证手动改名模组的识别、更新和接管"]
+fn live_manual_mod_update() {
+    live_updates(true);
+}
+
+fn live_updates(manual: bool) {
     let fixture = Fixture::open();
     let backend = &fixture.backend;
     let target = &fixture.target;
@@ -312,6 +322,9 @@ fn live_managed_updates() {
         (ContentKind::Resourcepack, "50dA9Sha", "aQjwvDfY"),
         (ContentKind::Shader, "HVnmMxH1", "RKfUB9VC"),
     ] {
+        if manual && kind != ContentKind::Mod {
+            continue;
+        }
         let versions = runtime
             .block_on(modrinth::versions(&client, id, &target.game, "", kind))
             .unwrap();
@@ -330,25 +343,50 @@ fn live_managed_updates() {
             },
         )
         .unwrap();
-        fixture.install(old, &fs::read(staged.path()).unwrap());
+        if manual {
+            fs::create_dir_all(target.root.join("mods")).unwrap();
+            fs::copy(staged.path(), target.root.join("mods/custom.jar")).unwrap();
+        } else {
+            fixture.install(old, &fs::read(staged.path()).unwrap());
+        }
     }
     let check = || {
         let (target, probes) = scan(backend, &target.id).unwrap();
         runtime.block_on(query(backend, target, probes)).unwrap()
     };
     let info = check();
-    assert_eq!(info.items.len(), 3);
+    let count = if manual { 1 } else { 3 };
+    assert_eq!(info.items.len(), count);
+    if manual {
+        assert_eq!(
+            info.items[0].origin.as_deref(),
+            Some("manual"),
+            "{}",
+            info.items[0].error
+        );
+        assert!(
+            records::list(backend.config_dir(), &target.id)
+                .unwrap()
+                .is_empty()
+        );
+    }
     for item in &info.items {
         assert!(item.available, "{} {}", item.name, item.error);
         println!("{} -> {}", item.name, item.after);
     }
     let preview = preview(backend, &info.check_id, None).unwrap();
-    assert_eq!(preview.changes.len(), 3);
+    assert_eq!(preview.changes.len(), count);
     let (job, ticket) = queued(backend, &preview.plan_id);
     let tasks = worker::run(backend, job, ticket);
     assert_eq!(tasks[0].status, "succeeded", "{:?}", tasks[0].error);
     let latest = check();
-    assert_eq!(latest.items.len(), 3);
+    assert_eq!(latest.items.len(), count);
+    assert!(
+        latest
+            .items
+            .iter()
+            .all(|item| item.origin.as_deref() == Some("managed"))
+    );
     assert!(
         latest
             .items
