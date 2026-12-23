@@ -325,6 +325,41 @@ struct Hashes {
     sha1: String,
 }
 
+/// 只接受实际包含请求哈希的发布文件，不能按返回顺序或文件名猜测版本。
+pub(super) async fn identify(
+    client: &Client,
+    url: &str,
+    hashes: &[String],
+) -> Result<std::collections::HashMap<String, super::identify::Identity>, reqwest::Error> {
+    let versions = client
+        .post(url)
+        .json(&serde_json::json!({"algorithm":"sha1","hashes":hashes}))
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<std::collections::HashMap<String, Version>>()
+        .await?;
+    Ok(versions
+        .into_iter()
+        .filter_map(|(hash, v)| {
+            let file = v.files.iter().find(|f| {
+                f.hashes.sha1.eq_ignore_ascii_case(&hash)
+                    && f.size > 0
+                    && ContentKind::Mod.valid_file(&f.filename, &hash)
+            })?;
+            Some((
+                hash,
+                super::identify::Identity {
+                    project: project_key(ContentKind::Mod, &v.project_id),
+                    version: format!("{PROJECT_PREFIX}{}", v.id),
+                    name: v.name,
+                    size: file.size,
+                },
+            ))
+        })
+        .collect())
+}
+
 pub(crate) async fn versions(
     client: &Client,
     slug: &str,

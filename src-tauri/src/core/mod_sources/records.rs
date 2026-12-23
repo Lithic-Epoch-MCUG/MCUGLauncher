@@ -19,10 +19,13 @@ const DIR: &str = "content-installs";
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Installed {
-    schema_version: u32,
+    // 仅在内存中标记反查结果。磁盘记录不能自行声明为手动文件。
+    #[serde(skip)]
+    pub discovered: bool,
+    pub(super) schema_version: u32,
     pub instance_id: String,
     pub path: PathBuf,
-    category: String,
+    pub(super) category: String,
     pub project_id: String,
     pub version_id: String,
     pub name: String,
