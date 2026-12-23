@@ -191,13 +191,17 @@ Modrinth 模组搜索直接按关键词、游戏版本和加载器筛选，列�
 | `apply_uninstall` | `planId` | `SavedInfo` | 原生确认并复核计划后，移至游戏目录下的 `.mcugl-trash` |
 | `clone_instance` | `instanceId`, `displayName`, `saves?`, `servers?` | `SavedInfo` | 克隆实例 |
 | `export_instance` | `instanceId`, `path`, `servers?`, `saves?` | `SavedInfo` | 导出整合包 |
-| `check_updates` | `instanceId` | `ContentUpdatesInfo` | 检查内容更新，桌面端返回 `UNSUPPORTED` |
-| `preview_updates` | `checkId`, `projects?` | `ContentUpdatePreviewInfo` | 生成更新计划；桌面端返回 `UNSUPPORTED` |
-| `apply_updates` | `planId` | `SavedInfo` | 按计划执行更新；桌面端返回 `UNSUPPORTED` |
+| `check_updates` | `instanceId` | `ContentUpdatesInfo` | 检查受管资源及通过 Modrinth 文件哈希识别的手动模组 |
+| `preview_updates` | `checkId`, `projects?` | `ContentUpdatePreviewInfo` | 校验原文件和目标路径，为选择的项目生成更新计划 |
+| `apply_updates` | `planId` | `SavedInfo` | 加入更新队列，批量提交失败时回滚 |
 | `toggle_mod` | `instanceId`, `modId`, `enabled` | `SavedInfo` | 按扫描返回的模组 ID 在 `.jar` 与 `.jar.disabled` 之间重命名，返回刷新键和操作后 ID |
 | `delete_mod` | `instanceId`, `modId` | `SavedInfo` | 删除磁盘文件，返回刷新键和已删除的 ID |
 | `read_launch_options` | `instanceId`, `requestId?` | `LaunchOptionsInfo` | 返回实例覆盖或当前全局默认值。继承时 `inherited=true` |
 | `save_launch_options` | `token`, `instanceId`, `displayName`, `settings`, `inherit?` | `SavedInfo` | 保存整个实例覆盖，或在 `inherit=true` 时删除覆盖。返回 `instanceLaunchSettings(instanceId)` 刷新键 |
+
+`ContentUpdateInfo.origin` 是可选字段。启动器管理的内容为 `managed`，按文件识别的手动模组为 `manual`，未匹配到来源为 `unknown`，无法读取文件或识别请求失败为 `failed`。已知来源的版本查询错误仍通过 `error` 返回。仅 `available=true` 的项目可加入计划。
+
+检查更新时，启动器向 Modrinth 批量提交未登记且已启用的 JAR 文件的 SHA-1，不发送本地路径或文件内容。每个游戏目录和实例独立缓存，匹配结果保留 24 小时，未匹配结果保留 30 分钟，网络错误不作为未匹配结果缓存。预览和执行会重新校验原文件。更新成功后新文件使用发布文件名，并写入安装记录。
 
 查询和管理均要求实例已登记且版本目录存在。缺少 `mods/` 视为空列表，扫描时读取 JAR 元数据，无法读取时使用文件名。同一文件名的 ID 在重复扫描中保持稳定，重命名后的 ID 随 `SavedInfo.entityIds` 返回。重复设置当前启用状态成功。无效 ID 或不安全路径返回 `VALIDATION_ERROR`，实例或目标文件不存在返回 `NOT_FOUND`，切换目的文件已存在返回 `CONFLICT`，其他文件系统错误返回 `IO_ERROR`。成功的磁盘变更更新 `instanceMods` 修订号。读取刷新后的资源快照时重新扫描磁盘。
 
