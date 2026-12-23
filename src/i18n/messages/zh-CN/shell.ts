@@ -153,6 +153,12 @@ export const shellZhCN = {
   },
   skinPreview: {
     loading: "正在加载皮肤…",
+    animGroupAria: "预览动作",
+    animIdle: "待机",
+    animWalk: "步行",
+    animRun: "奔跑",
+    animWave: "挥手",
+    animCrouch: "潜行",
     walk: "步行",
     stopWalk: "关闭步行",
     startRotate: "启动旋转",
@@ -169,6 +175,7 @@ export const shellZhCN = {
     saveFailed: "保存皮肤失败，请稍后重试。",
     chooseLocalSkin: "选择本地皮肤",
     resetDefault: "恢复默认",
+    resetCameraTip: "双击舞台重置视角",
   },
   demo: {
     badge: "演示模式 · 假数据",

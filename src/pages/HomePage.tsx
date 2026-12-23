@@ -14,6 +14,7 @@ import { saveSettings } from "../api/commands/settings";
 import { selectInstance as selectInstanceCommand } from "../api/commands/state";
 import { taskAction } from "../api/commands/tasks";
 import { translate, useI18n } from "../i18n";
+import { resolveAccountUuid } from "../utils/playerUuid";
 import type { GameSessionInfo, InstanceInfo } from "../types/launcher";
 import {
   loadGameRootAliases,
@@ -506,25 +507,32 @@ export default function HomePage() {
         ) : null}
 
         <div className="home-launch-bar">
-          {/* 左：账户头像，点击下拉出账户信息与切换按钮 */}
+          {/* 左：账户头像，左键下拉出账户信息与切换按钮，右键直达账户页 */}
           <div className="home-account-wrap" ref={accountWrapRef}>
             <button
               type="button"
               className={`home-avatar-btn${accountOpen ? " is-open" : ""}`}
               aria-label={t("home.currentAccountAria", { name: playerName })}
               aria-expanded={accountOpen}
-              data-guide-tip="lmb+user"
+              data-guide-tip="lmb+user|rmb+goto"
               data-tip-side="top"
               onClick={() => {
                 setInstanceOpen(false);
                 setRootMenuOpen(false);
                 setAccountOpen((open) => !open);
               }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setAccountOpen(false);
+                setInstanceOpen(false);
+                setRootMenuOpen(false);
+                openAccount();
+              }}
             >
               <SkinAvatar
                 skin={activeSkinImage}
                 fallback={avatar?.fallback}
-                seed={activeAccount?.id || playerName}
+                seed={activeAccount ? (resolveAccountUuid(activeAccount) ?? activeAccount.player) : playerName}
                 className="home-avatar-img"
               />
             </button>
@@ -535,7 +543,7 @@ export default function HomePage() {
                   <SkinAvatar
                     skin={activeSkinImage}
                     fallback={avatar?.fallback}
-                    seed={activeAccount?.id || playerName}
+                    seed={activeAccount ? (resolveAccountUuid(activeAccount) ?? activeAccount.player) : playerName}
                     className="home-account-avatar"
                   />
                   <div className="home-account-meta">

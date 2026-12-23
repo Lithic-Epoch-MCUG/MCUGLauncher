@@ -112,6 +112,18 @@ export const homeAccountZhCN = {
     applyingSkin: "正在应用本地皮肤…",
     skinReset: "已恢复默认皮肤。",
     skinApplied: "已应用本地皮肤。",
+    capePanel: {
+      title: "披风",
+      none: "无披风",
+      equipped: "已装备披风",
+      loading: "正在读取披风…",
+      emptyHint: "当前账号暂无可用披风",
+      offlineHint: "离线账号暂不支持披风",
+    },
+    wheel: {
+      ariaLabel: "账户切换器",
+      hint: "滑动或点击卡片切换账号",
+    },
     modal: {
       externalDeviceTitle: "外置设备码登录",
       microsoftDeviceTitle: "微软设备码登录",

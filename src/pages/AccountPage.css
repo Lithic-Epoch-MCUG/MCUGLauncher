@@ -1,18 +1,31 @@
+@font-face {
+  font-family: "MinecraftSeven";
+  src: url("../assets/fonts/Minecraft-Seven_v2.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 .account-scroll {
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding-right: 11px;
   padding-bottom: 12px;
 }
 
 .account-page {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 14px;
-  min-height: 100%;
+  min-height: 0;
+  height: 100%;
 }
 
 .account-head {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
@@ -35,158 +48,491 @@
   gap: 8px;
 }
 
-.account-view-toggle {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--app-line);
-  border-radius: 8px;
-  background: rgb(128 140 156 / 10%);
-}
+/* ---------- 三栏工作区：左 3D 皮肤模型 / 中 披风切换 / 右 卡片滚轮切换器 ---------- */
 
-.account-view-toggle button {
-  padding: 5px 9px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--app-ink-3);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 120ms, color 120ms;
-}
-
-.account-view-toggle button:hover {
-  color: var(--app-ink);
-}
-
-.account-view-toggle button.is-active {
-  background: var(--app-card);
-  color: var(--app-accent-deep);
-}
-
-.account-status {
-  min-height: 18px;
-}
-
-.account-list {
+.account-workbench {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(250px, 1.15fr) minmax(200px, 0.95fr) 216px;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
 }
 
-.account-list.is-grid {
-  grid-template-columns: repeat(auto-fill, minmax(168px, 184px));
-}
-
-.account-list.is-list {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.account-card {
-  position: relative;
+/* 左栏：无卡片边框的 3D 皮肤模型舞台 */
+.account-skin-panel {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
   min-width: 0;
-  text-align: center;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.account-skin-stage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 220px;
+  overflow: hidden;
+}
+
+.account-skin-stage-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  opacity: 1;
+  transform: translateX(0);
+  will-change: transform, opacity;
+}
+
+.account-skin-stage-inner.is-out-left {
+  opacity: 0;
+  transform: translateX(-36px);
+  transition: transform 135ms cubic-bezier(0.4, 0, 1, 1), opacity 120ms ease;
+}
+
+.account-skin-stage-inner.is-out-right {
+  opacity: 0;
+  transform: translateX(36px);
+  transition: transform 135ms cubic-bezier(0.4, 0, 1, 1), opacity 120ms ease;
+}
+
+.account-skin-stage-inner.is-prep-left {
+  opacity: 0;
+  transform: translateX(-36px);
+  transition: none;
+}
+
+.account-skin-stage-inner.is-prep-right {
+  opacity: 0;
+  transform: translateX(36px);
+  transition: none;
+}
+
+.account-skin-stage-inner.is-in {
+  opacity: 1;
+  transform: translateX(0);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out;
+}
+
+.account-skin-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+.account-skin-canvas:active {
+  cursor: grabbing;
+}
+
+.account-skin-nametag {
+  position: absolute;
+  top: 16%;
+  left: 50%;
+  transform: translate(-50%, -100%);
+  z-index: 2;
+  max-width: calc(100% - 24px);
+  padding: 5px 12px 4px;
+  border: 1px solid color-mix(in srgb, var(--app-ink) 8%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--app-ink) 11%, transparent);
+  color: var(--app-ink-2);
+  font-family: "MinecraftSeven", ui-monospace, "Cascadia Mono", monospace;
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* 中栏：无卡片边框的披风切换区 */
+.account-cape-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px 4px;
+  overflow: hidden;
+}
+
+.account-panel-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.account-panel-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--app-ink-2);
+}
+
+.account-cape-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.account-cape-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 12px;
+}
+
+.account-cape-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--app-ink-2);
+  font: inherit;
   cursor: pointer;
-  transition: box-shadow 120ms ease, background-color 120ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
-.account-card:hover:not(.is-active) {
-  box-shadow: inset 0 0 0 1px rgb(59 130 246 / 20%), var(--shadow-card);
+.account-cape-option:hover {
+  background: color-mix(in srgb, var(--app-ink) 6%, transparent);
+  color: var(--app-ink);
 }
 
-.account-card:focus-visible {
+.account-cape-option.is-selected {
+  color: var(--app-ink);
+}
+
+.account-cape-option.is-selected .account-cape-thumb {
   outline: 2px solid var(--app-accent);
   outline-offset: 2px;
 }
 
-.account-list.is-list .account-card {
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-  text-align: left;
-}
-
-.account-card.is-active {
-  cursor: default;
-  box-shadow: inset 0 0 0 1px rgb(59 130 246 / 32%), var(--shadow-card);
-}
-
-.account-card-top {
+.account-cape-thumb {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  width: 100%;
+  width: 60px;
+  height: 96px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--app-ink) 6%, transparent);
+  transition: outline-color 140ms ease;
 }
 
-.account-list.is-list .account-card-top {
-  flex: 0 0 auto;
-  justify-content: flex-start;
-  width: auto;
+.account-cape-thumb.is-none {
+  color: var(--app-ink-3);
 }
 
-.account-card-avatar {
-  width: 52px;
-  height: 52px;
+.account-cape-thumb.is-none svg {
+  width: 24px;
+  height: 24px;
+}
+
+.account-cape-preview-canvas {
+  display: block;
+  width: 60px;
+  height: 96px;
+  image-rendering: pixelated;
+}
+
+.account-cape-name {
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.account-cape-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 账户卡片右键菜单（全屏模糊，z-index 9000 低于三键 10000） */
+.account-ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  background: rgb(15 23 42 / 24%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: account-ctx-fade-in 150ms ease forwards;
+}
+
+.account-ctx-backdrop.is-closing {
+  animation: account-ctx-fade-out 150ms ease forwards;
+  pointer-events: none;
+}
+
+.account-ctx-spotlight-card {
+  position: fixed;
+  z-index: 9001;
+  margin: 0;
+  opacity: 1;
+  transform: none;
+  cursor: default;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 16%);
+  transition: none;
+}
+
+.account-ctx-spotlight-card:hover:not(.is-centered) {
+  opacity: 1;
+  transform: none;
+}
+
+.account-ctx-spotlight-card.is-closing {
+  animation: account-ctx-fade-out 140ms ease forwards;
+}
+
+.account-ctx-menu-anchor {
+  position: fixed;
+  z-index: 9001;
+  transform: translateY(-50%);
+}
+
+.account-ctx-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 48px;
+  padding: 6px;
+  border: 1px solid var(--app-line);
+  border-radius: 14px;
+  background: var(--app-card);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 18%);
+  transform-origin: center right;
+  animation: account-ctx-pop-in 160ms cubic-bezier(0.22, 0.9, 0.3, 1) forwards;
+}
+
+.account-ctx-menu.is-closing {
+  animation: account-ctx-pop-out 140ms ease forwards;
+}
+
+.account-ctx-divider {
+  width: 24px;
+  height: 1px;
+  margin: 2px 0;
+  background: var(--app-line);
+}
+
+.account-ctx-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--app-ink-2);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.account-ctx-item .svg-icon {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  color: currentColor;
+}
+
+.account-ctx-item:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--app-ink) 8%, transparent);
+  color: var(--app-ink);
+}
+
+.account-ctx-item.is-danger {
+  color: var(--app-red);
+}
+
+.account-ctx-item.is-danger .svg-icon {
+  color: var(--app-red);
+}
+
+.account-ctx-item.is-danger:hover:not(:disabled) {
+  background: var(--app-red-bg);
+}
+
+.account-ctx-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.account-ctx-item.is-spinning .svg-icon {
+  animation: account-spin 700ms linear infinite;
+}
+
+@keyframes account-ctx-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes account-ctx-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes account-ctx-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes account-ctx-pop-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+}
+
+/* 右栏（红框）：卡片式滚轮账户切换器（边缘渐隐，中间停驻即选中） */
+.account-wheel-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
+  overflow: hidden;
+}
+
+.account-wheel-viewport {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 18%,
+    #000 82%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 18%,
+    #000 82%,
+    transparent 100%
+  );
+}
+
+.account-wheel-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.account-wheel-track {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-inline: 6px;
+  padding-block: calc(50cqh - 62px);
+}
+
+.account-wheel-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 124px;
+  padding: 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 14px;
+  background: var(--app-card);
+  text-align: center;
+  cursor: pointer;
+  opacity: 0.58;
+  transform: scale(0.92);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    background-color 220ms ease;
+}
+
+.account-wheel-card:hover:not(.is-centered) {
+  opacity: 0.82;
+  transform: scale(0.96);
+}
+
+.account-wheel-card:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: 2px;
+}
+
+.account-wheel-card.is-centered {
+  opacity: 1;
+  transform: scale(1);
+  border-color: var(--app-accent);
+  background: var(--app-card);
+}
+
+.account-wheel-avatar {
+  width: 48px;
+  height: 48px;
   object-fit: contain;
   filter: drop-shadow(0 2px 4px rgb(0 0 0 / 16%));
 }
 
-.account-card-current {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  padding: 2px 7px;
-  border-radius: 999px;
+.account-wheel-name {
+  max-width: 100%;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--app-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-wheel-kind {
+  font-size: 11.5px;
+}
+
+.account-icon-btn.is-active {
+  border-color: var(--app-accent);
   background: var(--app-accent-wash);
   color: var(--app-accent-deep);
-  font-size: 10.5px;
-  font-weight: 600;
 }
 
-.account-list.is-list .account-card-current {
-  position: static;
-}
-
-.account-card-info {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  text-align: center;
-}
-
-.account-list.is-list .account-card-info {
-  align-items: flex-start;
-  text-align: left;
-}
-
-.account-card-name {
-  font-size: 14px;
-  font-weight: 600;
-  word-break: break-word;
-}
-
-.account-card-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  width: 100%;
-}
-
-.account-card-icon-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+@media (max-width: 820px) {
+  .account-workbench {
+    grid-template-columns: minmax(210px, 1fr) minmax(160px, 0.85fr) 176px;
+    gap: 10px;
+  }
 }
 
 .account-icon-btn {

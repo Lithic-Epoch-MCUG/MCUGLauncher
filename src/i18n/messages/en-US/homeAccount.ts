@@ -114,6 +114,18 @@ export const homeAccountEnUS: typeof homeAccountZhCN = {
     applyingSkin: "Applying local skin…",
     skinReset: "Restored default skin.",
     skinApplied: "Applied local skin.",
+    capePanel: {
+      title: "Capes",
+      none: "No Cape",
+      equipped: "Equipped Cape",
+      loading: "Loading cape…",
+      emptyHint: "No capes available on this account",
+      offlineHint: "Capes are not available for offline accounts",
+    },
+    wheel: {
+      ariaLabel: "Account switcher",
+      hint: "Scroll or click a card to switch account",
+    },
     modal: {
       externalDeviceTitle: "External Device Code Sign-in",
       microsoftDeviceTitle: "Microsoft Device Code Sign-in",
