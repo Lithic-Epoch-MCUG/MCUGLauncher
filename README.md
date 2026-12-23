@@ -2,12 +2,32 @@
 
 MCUGLauncher 是基于 Tauri、Rust、React 与 TypeScript 的前后端解耦 Minecraft 启动器，支持通过 `.mcuglf` 前端包自定义或热切换界面。
 
+## 独立第三方声明（Disclaimer）
+
+**MCUGLauncher 是由 Lithic-Epoch-MCUG 社区及其贡献者独立开发和维护的开源第三方启动器。它不是 Minecraft 官方产品，未获 Mojang Studios 或 Microsoft 的认可或授权背书，与二者不存在官方隶属关系。**
+
+**MCUGLauncher is an unofficial, independent Minecraft launcher. It is not approved by or affiliated with Mojang Studios or Microsoft.**
+
+Minecraft 及相关商标、游戏内容与资产归其各自权利人所有。本项目的开源许可证仅适用于项目自身代码，不授予 Minecraft 游戏或相关资产的使用、复制或再分发权利。
+
+- 使用本项目时，请遵守 [Minecraft EULA](https://www.minecraft.net/en-us/eula) 和 [Minecraft Usage Guidelines](https://www.minecraft.net/en-us/usage-guidelines)。
+- 项目主页：[岩石纪元 Minecraft 社区](https://www.mcug.cn/)；问题反馈：[GitHub Issues](https://github.com/Lithic-Epoch-MCUG/MCUGLauncher/issues)。
+
+## 正版使用与账号认证政策
+
+本项目仅面向拥有 Minecraft: Java Edition 合法游戏授权的玩家。完整游戏体验应以 Microsoft 官方登录及有效游戏所有权验证为前提；本项目不允许以离线档案、外置认证或其他方式规避游戏购买及所有权验证要求。
+
+- 正版登录采用 Microsoft OAuth 设备码流程，经 Xbox Live 和 Minecraft Services 验证账号及游戏权益。
+- Microsoft 账号密码由用户在 Microsoft 官方登录页面输入，启动器不收集该密码。微软登录令牌保存在操作系统凭据库中。
+- 离线及外置角色不能替代正版所有权验证。当前开发版本仍包含离线账号及第三方 Yggdrasil/OAuth 的启动实现，尚未对所有启动路径强制执行统一的正版所有权校验；具体实现以 [后端契约](docs/BACKEND_CONTRACT.md) 为准。
+- 前端演示模式仅使用内存模拟数据，不启动真实 Minecraft 游戏。
+
 ## 架构概览
 
 本仓库采用 **npm workspaces Monorepo** 结构：
 
 - `src-tauri/`：原生 Rust/Tauri 启动器内核，实现 `mcugl.kernel/v1` 协议（实例管理、游戏启动、微软与第三方 Yggdrasil/OAuth 登录、模组/整合包下载、存档备份、WebGPU 液态玻璃运行时、第三方前端包宿主管理等）。
-- `src/`：官方桌面前端（React + TypeScript + Chakra UI），所有业务调用均通过 `@mcugl/plugin-sdk` 转发，同时保留 `dev:demo` 内存演示模式用于离线调试 UI。
+- `src/`：内置桌面前端（React + TypeScript），所有业务调用均通过 `@mcugl/plugin-sdk` 转发，同时保留 `dev:demo` 内存演示模式用于不连接真实后端的 UI 调试。
 - `packages/plugin-sdk/`：`@mcugl/plugin-sdk`，面向官方与第三方前端的强类型内核 SDK（DTO 由 `schemas/*.schema.json` 统一生成）。
 - `packages/plugin-buildtool/`：`@mcugl/plugin-buildtool`，用于脚手架创建、调试与打包 `.mcuglf` 第三方前端包。
 
