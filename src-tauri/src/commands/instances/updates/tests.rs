@@ -461,3 +461,32 @@ fn manual_update_rolls_back_without_receipts_then_adopts_only_on_success() {
             .all(|r| !r.discovered && r.verify(root).is_ok())
     );
 }
+
+#[test]
+fn shared_install_records_and_duplicate_projects_are_not_adopted() {
+    let fixture = Fixture::open();
+    fixture.install(&sample("demo", "old"), b"old");
+    let target = &fixture.target;
+    let scan_other = identify::Scan::read(
+        fixture.backend.config_dir(),
+        &target.root,
+        "other",
+        &HashSet::new(),
+    )
+    .unwrap();
+    assert_eq!(scan_other.issues.len(), 1);
+    assert_eq!(scan_other.issues[0].0, "demo-old.jar");
+    assert!(scan_other.issues[0].1.is_some());
+
+    let (_, mut probes) = scan(&fixture.backend, &target.id).unwrap();
+    let mut copy = probes[0].old.clone();
+    copy.discovered = true;
+    copy.filename = "copy.jar".into();
+    probes.push(Probe {
+        old: copy,
+        problem: None,
+    });
+    let merged = unique_projects(probes);
+    assert_eq!(merged.len(), 1);
+    assert!(merged[0].problem.as_ref().unwrap().contains("copy.jar"));
+}

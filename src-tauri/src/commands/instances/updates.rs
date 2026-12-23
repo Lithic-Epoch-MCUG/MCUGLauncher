@@ -154,7 +154,6 @@ struct Probe {
 fn scan(backend: &Backend, id: &str) -> Result<(Target, Vec<Probe>), ApiError> {
     let target = Target::capture(backend, id)?;
     let mut probes: Vec<Probe> = Vec::new();
-    let mut positions = HashMap::<String, usize>::new();
     for old in records::list(backend.config_dir(), id).map_err(failure)? {
         let problem = match old.verify(&target.root) {
             Ok(()) => None,
@@ -162,14 +161,26 @@ fn scan(backend: &Backend, id: &str) -> Result<(Target, Vec<Probe>), ApiError> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => Some(e.to_string()),
         };
-        if let Some(&index) = positions.get(&old.project_id) {
-            probes[index].problem = Some("同一项目存在多个已安装版本，请先处理重复文件。".into());
-            continue;
-        }
-        positions.insert(old.project_id.clone(), probes.len());
         probes.push(Probe { old, problem });
     }
     Ok((target, probes))
+}
+
+// 所有文件都参与冲突判断，避免受管副本与手动副本分别进入更新计划。
+fn unique_projects(probes: Vec<Probe>) -> Vec<Probe> {
+    let mut by_project = HashMap::<String, Probe>::new();
+    for probe in probes {
+        by_project
+            .entry(probe.old.project_id.clone())
+            .and_modify(|first| {
+                first.problem = Some(format!(
+                    "同一项目存在多个文件（{}、{}），请先处理重复文件。",
+                    first.old.filename, probe.old.filename
+                ));
+            })
+            .or_insert(probe);
+    }
+    by_project.into_values().collect()
 }
 
 pub(super) async fn check(app: AppHandle, id: String) -> Result<ContentUpdatesInfo, ApiError> {
@@ -220,23 +231,12 @@ async fn query(
     })
     .await
     .map_err(|e| error("INTERNAL_ERROR", e))?;
-    let mut positions: HashMap<_, _> = probes
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.old.project_id.clone(), i))
-        .collect();
-    for old in discovered {
-        if let Some(&index) = positions.get(&old.project_id) {
-            let probe = &mut probes[index];
-            probe.problem = Some(format!(
-                "同一项目存在多个文件（{}、{}），请先处理重复文件。",
-                probe.old.filename, old.filename
-            ));
-        } else {
-            positions.insert(old.project_id.clone(), probes.len());
-            probes.push(Probe { old, problem: None });
-        }
-    }
+    probes.extend(
+        discovered
+            .into_iter()
+            .map(|old| Probe { old, problem: None }),
+    );
+    let probes = unique_projects(probes);
     let mut changes = Vec::new();
     let mut pending = tokio::task::JoinSet::new();
     let mut iter = probes.into_iter();

@@ -87,6 +87,16 @@ impl Scan {
             let filename = item.file_name().to_string_lossy().into_owned();
             let read = || -> io::Result<_> {
                 let path = existing_child(&dir, &item.file_name())?;
+                // 共享游戏目录中的其他实例可能已经管理该路径。损坏的记录也不能被接管。
+                match super::records::location(config, &path).and_then(fs::symlink_metadata) {
+                    Ok(_) => {
+                        return Err(io::Error::other(
+                            "文件已有其他实例的安装记录或记录损坏，请检查来源。",
+                        ));
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
                 let handle = fs::File::open(&path)?;
                 let size = handle.metadata()?.len();
                 let stamp = file_identity(&handle, size);
