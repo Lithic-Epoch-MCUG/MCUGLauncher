@@ -201,6 +201,10 @@
         "error": {
           "type": "string",
           "description": "error 字段。"
+        },
+        "origin": {
+          "type": "string",
+          "description": "来源状态：managed、manual、unknown 或 failed。"
         }
       },
       "additionalProperties": false,

@@ -1074,6 +1074,10 @@ export interface ContentUpdateInfo {
    * error 字段。
    */
   error: string;
+  /**
+   * 来源状态：managed、manual、unknown 或 failed。
+   */
+  origin?: string;
 }
 /**
  * ContentUpdatesInfo：通过 Tauri 命令在前后端之间传输的数据对象。
