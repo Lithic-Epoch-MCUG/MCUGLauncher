@@ -3,6 +3,7 @@
 pub(crate) mod archive;
 pub mod curseforge;
 pub(crate) mod dependencies;
+pub(crate) mod identify;
 pub mod mcmod;
 pub mod modrinth;
 pub(crate) mod modrinth_search;

@@ -11,7 +11,7 @@
 | [账号登录](../../src-tauri/src/commands/accounts.rs) | `start_login`、`get_login_session`、`select_login_profile`、`cancel_login` | 支持微软设备码登录、会话查询、角色确认和取消。第三方登录使用独立入口 `start_third_party_login`。 |
 | [存档管理](../../src-tauri/src/commands/saves.rs) | `backup_saves`、`restore_save` | 可创建备份、列出备份并按备份 ID 和世界名称恢复存档。 |
 | [实例维护](../../src-tauri/src/commands/instances.rs) | `apply_uninstall`、`clone_instance`、`export_instance` | 支持执行卸载计划、克隆实例和导出 ZIP。导出默认不包含存档和服务器列表。 |
-| [内容更新](../../src-tauri/src/commands/instances/updates.rs) | `check_updates`、`preview_updates`、`apply_updates` | [PR #7](https://github.com/Lithic-Epoch-MCUG/MCUGLauncher/pull/7) 已合入。仅更新有安装记录且来源能确认当前版本的资源，支持预览、批量应用及失败回滚。 |
+| [内容更新](../../src-tauri/src/commands/instances/updates.rs) | `check_updates`、`preview_updates`、`apply_updates` | [PR #7](https://github.com/Lithic-Epoch-MCUG/MCUGLauncher/pull/7) 已合入。支持受管资源和 Modrinth 可识别的手动模组，可预览、批量应用及失败回滚。手动文件不使用文件名猜测来源，暂不支持 CurseForge 指纹反查。 |
 
 ## 主线其他进展
 

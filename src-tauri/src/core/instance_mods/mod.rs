@@ -4,6 +4,7 @@ pub(crate) mod dependencies;
 mod files;
 mod metadata;
 mod scan;
+pub(crate) use scan::{MODRINTH_VERSION_FILES_URL, enabled, sha1_file_hex};
 
 pub(crate) use files::{
     content_destination, delete, install_destination, publish, recovery_destination, stage_install,
@@ -83,7 +84,7 @@ fn content_dir(
     Ok(directory)
 }
 
-fn optional_mods_dir(root: &Path) -> io::Result<Option<PathBuf>> {
+pub(crate) fn optional_mods_dir(root: &Path) -> io::Result<Option<PathBuf>> {
     match mods_dir(root, false) {
         Ok(directory) => Ok(Some(directory)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),

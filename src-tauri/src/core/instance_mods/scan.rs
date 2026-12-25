@@ -18,7 +18,7 @@ use crate::{
 
 use super::{metadata, optional_mods_dir};
 
-const MODRINTH_VERSION_FILES_URL: &str = "https://api.modrinth.com/v2/version_files";
+pub(crate) const MODRINTH_VERSION_FILES_URL: &str = "https://api.modrinth.com/v2/version_files";
 const MODRINTH_PROJECTS_URL: &str = "https://api.modrinth.com/v2/projects";
 const LOCAL_META_BATCH_SIZE: usize = 8;
 const MODRINTH_BATCH_SIZE: usize = 20;
@@ -83,7 +83,7 @@ pub(crate) struct ModMetadataPatch {
     pub(crate) version: Option<String>,
 }
 
-pub(super) fn enabled(name: &OsStr) -> Option<bool> {
+pub(crate) fn enabled(name: &OsStr) -> Option<bool> {
     let path = Path::new(name);
     let extension = path.extension()?;
     if extension.eq_ignore_ascii_case(OsStr::new("jar")) {
@@ -476,7 +476,7 @@ fn build_network_patch(
     })
 }
 
-fn sha1_file_hex(path: &Path) -> Option<String> {
+pub(crate) fn sha1_file_hex(path: &Path) -> Option<String> {
     let mut file = File::open(path).ok()?;
     let mut hasher = Sha1::new();
     let mut buffer = [0u8; 64 * 1024];

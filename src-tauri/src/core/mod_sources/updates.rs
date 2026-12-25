@@ -1,4 +1,4 @@
-//! 只更新有安装记录、平台仍能确认当前版本的实例资源。
+//! 只更新平台能确认当前版本的实例资源。
 pub(super) mod journal;
 mod transaction;
 pub(crate) use journal::recover;
@@ -56,7 +56,7 @@ fn select(
             v.id == old.version_id
                 && v.file.sha1.eq_ignore_ascii_case(&old.sha1)
                 && v.file.size == old.size
-                && v.file.filename == old.filename
+                && (old.discovered || v.file.filename == old.filename)
         })
         .ok_or("来源未返回当前文件，无法确认更新方向。")?;
     let published = current.published.ok_or("当前版本缺少发布时间。")?;
@@ -121,13 +121,21 @@ pub(crate) async fn lookup(
 
 /// 预览、入队、提交都重新从磁盘验证，不能用较早的检查结果覆盖用户修改。
 pub(crate) fn validate(config: &Path, root: &Path, changes: &[Change]) -> io::Result<()> {
+    if changes.iter().any(|c| c.old.discovered) {
+        records::ensure_directory(config)?;
+    }
     let mut targets: Vec<PathBuf> = Vec::new();
     for change in changes {
         let old = &change.old;
         let new = &change.new;
         old.verify(root)?;
         let receipt = records::location(config, &old.path)?;
-        if records::read(&receipt)? != *old
+        let changed = if old.discovered {
+            receipt.try_exists()? || new.kind != ContentKind::Mod
+        } else {
+            records::read(&receipt)? != *old
+        };
+        if changed
             || old.kind()? != new.kind
             || old.project_id != new.project_id
             || !new.kind.valid_file(&new.file.filename, &new.file.sha1)
@@ -209,6 +217,24 @@ mod tests {
             "modrinth:3"
         );
         assert!(select(&old, rows, "1.20.1", "forge").is_err());
+    }
+
+    #[test]
+    fn manual_files_may_be_renamed_but_must_match_the_published_bytes() {
+        let config = tempfile::tempdir().unwrap();
+        records::save(config.path(), "demo", Path::new("mod-2.jar"), &version(2)).unwrap();
+        let mut old = records::list(config.path(), "demo").unwrap().pop().unwrap();
+        old.filename = "renamed.jar".into();
+        let check =
+            |file: &Installed| select(file, vec![version(2), version(3)], "1.20.1", "fabric");
+        assert!(check(&old).is_err());
+        old.discovered = true;
+        assert_eq!(check(&old).unwrap().unwrap().id, "modrinth:3");
+        old.size += 1;
+        assert!(check(&old).is_err());
+        old.size -= 1;
+        old.sha1 = "a".repeat(40);
+        assert!(check(&old).is_err());
     }
 
     #[test]

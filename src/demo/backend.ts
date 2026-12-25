@@ -170,7 +170,7 @@ const DEMO_METHODS = [
   "save_server", "delete_server", "ping_server", "start_login", "get_login_session",
   "select_login_profile", "cancel_login", "scan_java", "verify_key", "test_data_source",
   "list_vanilla_versions", "list_loaders", "search_content", "list_content_versions",
-  "check_updates", "open_folder", "read_log", "pick_file", "pick_folder", "pick_save", "reset_window",
+  "check_updates", "preview_updates", "apply_updates", "open_folder", "read_log", "pick_file", "pick_folder", "pick_save", "reset_window",
   "backup_saves", "list_save_backups", "restore_save", "queue_content_version",
   "save_recommendations", "save_custom_sources", "use_data_sources", "remove_game_root",
   "set_offline_skin",
@@ -601,7 +601,16 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
       return result as T;
     }
     case "check_updates":
-      return { checkId: nextId("check"), minecraftVersion: "1.21.1", items: [] } as T;
+      return { checkId: nextId("check"), minecraftVersion: "1.21.1", items: [
+        { id: "modrinth:demo", name: "custom.jar", origin: "manual", before: "1.0", after: "1.1", available: true, error: "" },
+        { id: "modrinth:sample", name: "sample.jar", origin: "managed", before: "2.0", after: "2.0", available: false, error: "" },
+        { id: "local:extra.jar", name: "extra.jar", origin: "unknown", before: "", after: "", available: false, error: "未识别来源" },
+      ] } as T;
+    case "preview_updates":
+      return { planId: nextId("plan"), targetId: "demo", targetRevision: 1, expiresAt: new Date(Date.now() + 300000).toISOString(),
+        minecraftVersion: "1.21.1", bytes: 1048576, changes: [
+          { project: "modrinth:demo", before: "1.0", after: "1.1", oldPath: "mods/custom.jar", path: "mods/demo-1.1.jar" },
+        ] } as T;
 
     default:
       throw unsupported(command);

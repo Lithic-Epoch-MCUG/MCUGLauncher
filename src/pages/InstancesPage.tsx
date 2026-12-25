@@ -1,3 +1,4 @@
+import { UpdateList } from "./instances/UpdateList";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   applyUninstall as applyUninstallCommand,
@@ -417,13 +418,31 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     }
   };
 
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const requestId = useRef(0);
+  useEffect(() => {
+    requestId.current++;
+    setCheckingUpdates(false);
+    setUpdates(null);
+    setSelectedUpdates([]);
+    setUpdatePreview(null);
+  }, [selected]);
+
   const checkUpdates = async () => {
+    const request = ++requestId.current;
+    setCheckingUpdates(true);
     setUpdates(null);
     setUpdatePreview(null);
-    notify(t("instances.maintenance.checkingUpdates"));
-    const info = await checkUpdatesCommand(selected);
-    setUpdates(info);
-    setSelectedUpdates(info.items.filter((item) => item.available).map((item) => item.id));
+    try {
+      const info = await checkUpdatesCommand(selected);
+      if (request !== requestId.current) return;
+      setUpdates(info);
+      setSelectedUpdates(info.items.filter((item) => item.available).map((item) => item.id));
+    } catch (error) {
+      if (request === requestId.current) notify(String(error));
+    } finally {
+      if (request === requestId.current) setCheckingUpdates(false);
+    }
   };
 
   const previewUpdates = async () => {
@@ -434,8 +453,13 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
     }
     setUpdatePreview(null);
     notify(t("instances.maintenance.resolvingUpdates"));
-    const preview = await previewUpdatesCommand(updates.checkId, selectedUpdates);
-    setUpdatePreview(preview);
+    const request = ++requestId.current;
+    try {
+      const preview = await previewUpdatesCommand(updates.checkId, selectedUpdates);
+      if (request === requestId.current) setUpdatePreview(preview);
+    } catch (error) {
+      if (request === requestId.current) notify(String(error));
+    }
   };
 
   const applyUpdates = async () => {
@@ -724,10 +748,10 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                   type="button"
                   className="btn ghost"
                   style={{ alignSelf: "flex-start" }}
-                  disabled={!current}
+                  disabled={!current || checkingUpdates}
                   onClick={() => void checkUpdates()}
                 >
-                  {t("instances.maintenance.checkUpdates")}
+                  {checkingUpdates ? t("instances.maintenance.checkingUpdates") : t("instances.maintenance.checkUpdates")}
                 </button>
                 <div className="stack" style={{ gap: 6 }}>
                   {updates ? (
@@ -735,27 +759,18 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                       <p className="muted">{t("instances.maintenance.noManagedContent")}</p>
                     ) : (
                       <>
-                        {updates.items.map((item) => (
-                          <label className="checkbox" key={item.id}>
-                            <input
-                              type="checkbox"
-                              disabled={!item.available}
-                              checked={selectedUpdates.includes(item.id)}
-                              onChange={(event) =>
-                                setSelectedUpdates((previous) =>
-                                  event.target.checked
-                                    ? [...previous, item.id]
-                                    : previous.filter((id) => id !== item.id),
-                                )
-                              }
-                            />
-                            {item.name} · {item.before} → {item.after.length > 0 ? item.after : item.error}
-                          </label>
-                        ))}
+                        <UpdateList items={updates.items} selected={selectedUpdates}
+                          onSelect={(ids) => {
+                            requestId.current++;
+                            setSelectedUpdates(ids);
+                            setUpdatePreview(null);
+                          }}
+                        />
                         <button
                           type="button"
                           className="btn ghost"
                           style={{ alignSelf: "flex-start" }}
+                          disabled={!selectedUpdates.length}
                           onClick={() => void previewUpdates()}
                         >
                           {t("instances.maintenance.previewUpdates")}
@@ -763,7 +778,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                       </>
                     )
                   ) : (
-                    <p className="muted">{t("instances.maintenance.noUpdatesChecked")}</p>
+                    <p className="muted">{checkingUpdates ? null : t("instances.maintenance.noUpdatesChecked")}</p>
                   )}
                 </div>
                 <div className="stack" style={{ gap: 6 }}>
@@ -778,7 +793,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
                         <span className="muted" key={`${change.project}-${change.path}`}>
                           {change.project}: {change.before} → {change.after}
                           {"\n"}
-                          {change.path}
+                          {change.oldPath !== change.path ? `${change.oldPath} → ` : ""}{change.path}
                         </span>
                       ))}
                       <button

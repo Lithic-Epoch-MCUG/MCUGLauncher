@@ -103,7 +103,11 @@ pub(crate) fn commit(
             before: old.filename.clone(),
             after: file.filename.clone(),
             asset: Swap::new(staged, old.sha1.clone(), file.sha1.clone())?,
-            receipt: Swap::new(&record, hash(&source)?, hash(record.path())?)?,
+            receipt: if old.discovered {
+                Swap::create(&record, hash(record.path())?)?
+            } else {
+                Swap::new(&record, hash(&source)?, hash(record.path())?)?
+            },
         });
         receipts.push(record);
     }
