@@ -12,6 +12,8 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  padding: 12px 6px 12px 16px;
+  background: var(--app-content);
 }
 
 /*

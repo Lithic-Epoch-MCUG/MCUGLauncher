@@ -8,6 +8,14 @@ import {
   useVanillaReleaseTimeShown,
 } from "../../shell/releaseTimePreference";
 import { setJavaArchShown, useJavaArchShown } from "../../shell/javaDisplayPreference";
+import {
+  setAlwaysShowTasksButton,
+  useAlwaysShowTasksButton,
+} from "../../shell/tasksButtonPreference";
+import {
+  setPluginDetailsShown,
+  usePluginDetailsShown,
+} from "../../shell/pluginDisplayPreference";
 import { useI18n } from "../../i18n";
 import SettingRow from "./SettingRow";
 import SettingsCard from "./SettingsCard";
@@ -60,6 +68,8 @@ export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
   const { t } = useI18n();
   const showReleaseTime = useVanillaReleaseTimeShown();
   const showJavaArch = useJavaArchShown();
+  const alwaysShowTasksButton = useAlwaysShowTasksButton();
+  const showPluginDetails = usePluginDetailsShown();
   const { say } = useSettingsStatus();
   const [log, setLog] = useState("");
   const [escapeEnabled, setEscapeEnabled] = useState(false);
@@ -176,6 +186,36 @@ export default function DeveloperSettings({ active }: DeveloperSettingsProps) {
               aria-label={t("settings.developer.showJavaArch")}
               className={`switch${showJavaArch ? " on" : ""}`}
               onClick={() => setJavaArchShown(!showJavaArch)}
+            >
+              <span className="switch-thumb" />
+            </button>
+          }
+        />
+        <SettingRow
+          title={t("settings.developer.alwaysShowTasksButton")}
+          control={
+            <button
+              type="button"
+              role="switch"
+              aria-checked={alwaysShowTasksButton}
+              aria-label={t("settings.developer.alwaysShowTasksButton")}
+              className={`switch${alwaysShowTasksButton ? " on" : ""}`}
+              onClick={() => setAlwaysShowTasksButton(!alwaysShowTasksButton)}
+            >
+              <span className="switch-thumb" />
+            </button>
+          }
+        />
+        <SettingRow
+          title={t("settings.developer.showPluginDetails")}
+          control={
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showPluginDetails}
+              aria-label={t("settings.developer.showPluginDetails")}
+              className={`switch${showPluginDetails ? " on" : ""}`}
+              onClick={() => setPluginDetailsShown(!showPluginDetails)}
             >
               <span className="switch-thumb" />
             </button>

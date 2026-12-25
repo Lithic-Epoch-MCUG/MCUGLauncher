@@ -3,6 +3,10 @@ export const discoverDownloadZhCN = {
     title: "发现",
     navLabel: "发现分区",
     loading: "正在读取社区内容…",
+    navGroups: {
+      saved: "我的",
+      community: "社区",
+    },
     sections: {
       servers: "服务器收藏",
       bookmarks: "我的收藏",
@@ -91,6 +95,11 @@ export const discoverDownloadZhCN = {
   download: {
     title: "下载",
     navLabel: "下载分区",
+    navGroups: {
+      game: "游戏本体",
+      resources: "资源",
+      quick: "快捷入口",
+    },
     sections: {
       vanilla: "原版游戏",
       mod: "模组",

@@ -4,9 +4,13 @@
  */
 :root {
   /* 底色与文字 */
+  --app-shell: #fafafa;
+  --app-content: #ffffff;
   --app-bg: #f8f8f8;
-  --app-side: #f8f8f8;
+  --app-side: #fafafa;
   --app-card: #ffffff;
+  --app-input-bg: #f3f3f3;
+  --app-input-bg-hover: #e8e8ea;
   --app-ink: #1e252b;
   --app-ink-2: #545d66;
   --app-ink-3: #616a72;
@@ -61,6 +65,9 @@
   --shadow-nav: 0 4px 12px rgb(15 23 42 / 8%);
   --shadow-dialog: 0 12px 32px rgb(15 23 42 / 14%);
   --shadow-avatar: none;
+  --shadow-host-inset:
+    inset 6px 6px 14px -6px rgb(15 23 42 / 7%),
+    inset 2px 2px 4px -2px rgb(15 23 42 / 4%);
 
   /* 尺寸 */
   --titlebar-height: 52px;
@@ -68,11 +75,15 @@
   --button-height: 34px;
 }
 
-/* 深色模式语义令牌：低眩光深灰画布 + 清晰几何边界 */
+/* 深色模式语义令牌：低眩光深灰画布 + 清晰层级色差 */
 :root[data-theme="dark"] {
+  --app-shell: #14161a;
+  --app-content: #1a1d23;
   --app-bg: #16181c;
-  --app-side: #16181c;
-  --app-card: #1f2228;
+  --app-side: #14161a;
+  --app-card: #21252d;
+  --app-input-bg: color-mix(in srgb, var(--app-ink) 7%, transparent);
+  --app-input-bg-hover: color-mix(in srgb, var(--app-ink) 11%, transparent);
   --app-ink: #eef1f5;
   --app-ink-2: #b4bcc8;
   --app-ink-3: #8b94a3;
@@ -93,4 +104,5 @@
 
   --shadow-nav: 0 6px 20px rgb(0 0 0 / 38%);
   --shadow-dialog: 0 18px 48px rgb(0 0 0 / 55%);
+  --shadow-host-inset: none;
 }

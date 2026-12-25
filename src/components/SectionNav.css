@@ -1,82 +1,127 @@
-/* 左侧分区导航：分类圆角块 + 图标条目（手机设置页的那种分组列表） */
+/* 左侧分区导航：无边框扁平侧栏 + 分组小标题 + 圆角胶囊高亮 */
 
 .section-nav {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  padding-right: 2px;
+  padding-right: 0;
 }
 
 .section-title {
-  margin: 0 6px 2px;
+  margin: 0 8px -2px;
   font-size: 16px;
   font-weight: 700;
   color: var(--app-ink);
 }
 
-/* 分类块：纯白几何圆角矩形 + 1px 清晰边框，无阴影 */
+/* 扁平分组：去掉外层白卡片与边框，直接落在侧栏画布上 */
 .section-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--app-line);
-  border-radius: 18px;
-  background: var(--app-card);
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.section-group + .section-group.no-title {
+  padding-top: 12px;
+  border-top: 1px solid var(--app-line);
+}
+
+.section-group-title {
+  padding: 0 8px;
+  margin: 0 0 3px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--app-ink-3);
+  user-select: none;
 }
 
 .section-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
   border: 0;
-  border-radius: 13px;
+  border-radius: 9px;
   background: transparent;
   color: var(--app-ink-2);
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 450;
+  line-height: 1.4;
   text-align: left;
   cursor: pointer;
-  transition: background-color 110ms linear, color 110ms linear;
+  transition: background-color 110ms ease, color 110ms ease;
 }
 
-/* 悬停统一为柔和中性叠层，浅色深色均自然协调 */
+/* 悬停与选中态：低饱和中性圆角底色，浅色深色均柔和通透 */
 .section-item:hover {
-  background: rgb(128 140 156 / 11%);
+  background: color-mix(in srgb, var(--app-ink) 5.5%, transparent);
   color: var(--app-ink);
 }
 
 .section-item.selected {
-  background: rgb(128 140 156 / 18%);
+  background: color-mix(in srgb, var(--app-ink) 9.5%, transparent);
   color: var(--app-ink);
   font-weight: 600;
 }
 
 .section-item.selected:hover {
-  background: rgb(128 140 156 / 22%);
+  background: color-mix(in srgb, var(--app-ink) 12%, transparent);
 }
 
 .section-icon {
   flex: none;
-  width: 18px;
-  height: 18px;
-  opacity: 0.72;
+  width: 17px;
+  height: 17px;
+  color: var(--app-ink-3);
+  opacity: 0.9;
+  transition: color 110ms ease, opacity 110ms ease;
 }
 
 .section-item:hover .section-icon,
 .section-item.selected .section-icon {
+  color: var(--app-ink);
   opacity: 1;
 }
 
-.section-label {
+.section-label-wrap {
+  display: grid;
   flex: 1 1 auto;
+  min-width: 0;
+}
+
+.section-label {
+  grid-area: 1 / 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 预留选中加粗后的文本宽度，防止点击切换分区时侧栏宽度轻微抖动 */
+.section-label-reserve {
+  grid-area: 1 / 1;
+  min-width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+  font-weight: 600;
+  pointer-events: none;
+  user-select: none;
 }
 
 /* 跳转条目：右侧的箭头只做提示，点击整行仍然跳转 */

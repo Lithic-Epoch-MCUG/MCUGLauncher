@@ -74,6 +74,9 @@ export const homeAccountZhCN = {
     title: "账户",
     navLabel: "账户来源",
     loading: "正在读取账号…",
+    navGroups: {
+      sources: "来源筛选",
+    },
     sources: {
       all: "全部来源",
       offline: "离线模式",

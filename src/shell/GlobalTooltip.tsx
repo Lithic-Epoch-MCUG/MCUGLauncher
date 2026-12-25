@@ -95,6 +95,12 @@ function GuideGlyph({ name }: { name: string }) {
           <path d="M3.2 8H12.5M8.8 4.2L12.6 8L8.8 11.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       );
+    case "close":
+      return (
+        <svg className="app-guide-glyph" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M4.2 4.2L11.8 11.8M11.8 4.2L4.2 11.8" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" />
+        </svg>
+      );
     case "cube":
       return (
         <svg className="app-guide-glyph" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -145,7 +151,15 @@ function GuideGlyph({ name }: { name: string }) {
   }
 }
 
+function isTipTargetTruncated(el: HTMLElement): boolean {
+  const target = el.querySelector<HTMLElement>("[data-tip-truncate-target]") ?? el;
+  return target.scrollWidth > target.clientWidth + 1;
+}
+
 function readTipText(el: HTMLElement): string {
+  if (el.hasAttribute("data-tip-if-truncated") && !isTipTargetTruncated(el)) {
+    return "";
+  }
   const dataTip = el.getAttribute("data-tip");
   if (dataTip && dataTip.trim().length > 0) return dataTip;
   const savedTitle = el.getAttribute(NATIVE_TITLE_ATTR);
@@ -494,8 +508,9 @@ export default function GlobalTooltip() {
           : { left: "-9999px", top: "-9999px" }
       }
     >
+      {active.text ? <div className="app-tooltip-text">{active.text}</div> : null}
       {active.guideItems ? (
-        <div className="app-guide-row">
+        <div className={`app-guide-row${active.text ? " has-text-above" : ""}`}>
           {active.guideItems.map((item, idx) => (
             <span key={idx} className="app-guide-chip">
               {item.icons.map((icon, iIdx) => (
@@ -505,9 +520,7 @@ export default function GlobalTooltip() {
             </span>
           ))}
         </div>
-      ) : (
-        active.text
-      )}
+      ) : null}
     </div>,
     document.body,
   );

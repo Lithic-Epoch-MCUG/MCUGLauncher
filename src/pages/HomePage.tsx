@@ -5,7 +5,6 @@ import chevronDownIcon from "../assets/icons/ui/chevron-down.svg";
 import closeIcon from "../assets/icons/ui/close.svg";
 import cubeIcon from "../assets/icons/ui/cube.svg";
 import playIcon from "../assets/icons/ui/play.svg";
-import stopIcon from "../assets/icons/ui/stop.svg";
 import SkinAvatar from "../components/SkinAvatar";
 import SvgIcon from "../components/SvgIcon";
 import { stopGame } from "../api/commands/games";
@@ -16,7 +15,7 @@ import { selectInstance as selectInstanceCommand } from "../api/commands/state";
 import { taskAction } from "../api/commands/tasks";
 import { translate, useI18n } from "../i18n";
 import { resolveAccountUuid } from "../utils/playerUuid";
-import type { GameSessionInfo, InstanceInfo } from "../types/launcher";
+import type { InstanceInfo } from "../types/launcher";
 import {
   loadGameRootAliases,
   normalizeRootKey,
@@ -33,7 +32,6 @@ import {
   usePluginExtensions,
   usePluginWidgets,
 } from "../state/pluginExtensions";
-import LaunchToast from "./home/LaunchToast";
 import {
   deriveLaunchPresentation,
   extractErrorMessage,
@@ -94,7 +92,6 @@ export default function HomePage() {
   const [switchingInstanceId, setSwitchingInstanceId] = useState("");
   const [switchingRoot, setSwitchingRoot] = useState(false);
   const [tracked, setTracked] = useState<TrackedLaunch | null>(null);
-  const [stoppingSessionId, setStoppingSessionId] = useState<string | null>(null);
   const settledLaunchSessionsRef = useRef<Set<string>>(new Set());
   const notifiedCrashSessionsRef = useRef<Set<string>>(new Set());
   const observedRunningRef = useRef<Map<string, string>>(new Map());
@@ -225,15 +222,7 @@ export default function HomePage() {
         }
       }
       setTracked((previous) =>
-        previous && previous.sessionId === tracked.sessionId
-          ? {
-              ...previous,
-              outcome: next.outcome,
-              detail: next.detail,
-              targetProgress: next.targetProgress,
-              settled: true,
-            }
-          : previous,
+        previous && previous.sessionId === tracked.sessionId ? null : previous,
       );
       return;
     }
@@ -265,20 +254,6 @@ export default function HomePage() {
         continue;
       }
 
-      if (
-        stoppingSessionId === game.sessionId &&
-        (game.status === "exited" || game.status === "stopped" || game.status === "failed")
-      ) {
-        setStoppingSessionId(null);
-        observedRunningRef.current.delete(game.sessionId);
-        if (game.status === "failed") {
-          notify(extractErrorMessage(game.error) || t("home.crashedNotify", { name }));
-        } else {
-          notify(t("home.stoppedNotify", { name }));
-        }
-        continue;
-      }
-
       if (game.status === "failed" && observedRunningRef.current.has(game.sessionId)) {
         const runningName = observedRunningRef.current.get(game.sessionId) ?? name;
         observedRunningRef.current.delete(game.sessionId);
@@ -291,14 +266,14 @@ export default function HomePage() {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [games, stoppingSessionId, tracked?.sessionId, notify]);
+  }, [games, tracked?.sessionId, notify]);
 
   // 启动或关闭过渡阶段启用高频轮询
   const hasPendingForCurrent = Boolean(
     current && games.some((game) => game.instanceId === current.id && isPendingGameStatus(game.status)),
   );
   const needsFastPoll = Boolean(
-    (tracked && !tracked.settled) || stoppingSessionId !== null || hasPendingForCurrent,
+    (tracked && !tracked.settled) || hasPendingForCurrent,
   );
 
   useEffect(() => {
@@ -330,21 +305,10 @@ export default function HomePage() {
   const playerKind = activeAccount ? accountKindLabel(activeAccount.kind) : t("home.addOrSignInHint");
   const activeSkinImage = avatar && !avatar.fallback ? avatar.image : "";
 
-  const runningGame = current
-    ? games.find((game) => game.instanceId === current.id && game.status === "running")
-    : undefined;
-  const stoppingGame = current
-    ? games.find((game) => game.instanceId === current.id && game.status === "stopping")
-    : undefined;
-
   const isLaunching = Boolean(
     tracked && (tracked.outcome === "active" || tracked.outcome === "cancelling"),
   );
   const isCancelling = tracked?.outcome === "cancelling";
-  const isStopping = Boolean(
-    stoppingGame || (runningGame && stoppingSessionId === runningGame.sessionId),
-  );
-  const isRunning = Boolean(runningGame && !isLaunching && !isStopping);
 
   const chooseInstance = async (item: InstanceInfo) => {
     if (switchingInstanceId) return;
@@ -365,7 +329,7 @@ export default function HomePage() {
   };
 
   const launch = async () => {
-    if (submittingRef.current || isLaunching || isStopping) return;
+    if (submittingRef.current || isLaunching) return;
     if (!current) {
       notify(t("home.selectInstanceFirst"));
       return;
@@ -440,20 +404,6 @@ export default function HomePage() {
     void Promise.allSettled([refreshTasks(), refreshGames()]);
   };
 
-  const stopCurrentGame = async (game: GameSessionInfo) => {
-    if (stoppingSessionId) return;
-    const name = instanceNameOf(game.instanceId);
-    setStoppingSessionId(game.sessionId);
-    try {
-      await stopGame(game.sessionId);
-      notify(t("home.stoppingNotify", { name }));
-      void refreshGames();
-    } catch (error) {
-      setStoppingSessionId(null);
-      notify(extractErrorMessage(error) || t("home.stopGameFailed"));
-    }
-  };
-
   const chooseGameRoot = async (path: string) => {
     if (switchingRoot) return;
     if (normalizeRootKey(path) === activeRootKey) {
@@ -486,8 +436,6 @@ export default function HomePage() {
   const handleLaunchClick = () => {
     if (isLaunching) {
       void cancelLaunch();
-    } else if (isRunning && runningGame) {
-      void stopCurrentGame(runningGame);
     } else {
       void launch();
     }
@@ -496,19 +444,6 @@ export default function HomePage() {
   return (
     <div className="home">
       <div className="home-center-dock">
-        {tracked ? (
-          <div className="home-toast-slot">
-            <LaunchToast
-              key={tracked.key}
-              name={tracked.name}
-              outcome={tracked.outcome}
-              detail={tracked.detail}
-              targetProgress={tracked.targetProgress}
-              onExit={() => setTracked((currentTracked) => (currentTracked?.key === tracked.key ? null : currentTracked))}
-            />
-          </div>
-        ) : null}
-
         <div className="home-launch-bar">
           {/* 左：账户头像，左键下拉出账户信息与切换按钮，右键直达账户页 */}
           <div className="home-account-wrap" ref={accountWrapRef}>
@@ -716,17 +651,17 @@ export default function HomePage() {
             ) : null}
           </div>
 
-          {/* 右：启动按钮 */}
+          {/* 右：启动按钮（游戏启动完成后自动回到未启动状态） */}
           <button
             type="button"
-            className={`btn primary home-play-btn${isLaunching ? " is-launching" : ""}${isRunning || isStopping ? " is-running" : ""}`}
-            disabled={submitting || isCancelling || isStopping}
-            data-guide-tip={isRunning ? "lmb+stop" : "lmb+play"}
+            className={`btn primary home-play-btn${isLaunching ? " is-launching" : ""}`}
+            disabled={submitting || isCancelling}
+            data-guide-tip="lmb+play"
             data-tip-side="top"
             onClick={handleLaunchClick}
           >
             <SvgIcon
-              src={isLaunching ? closeIcon : isRunning || isStopping ? stopIcon : playIcon}
+              src={isLaunching ? closeIcon : playIcon}
               className="home-play-icon"
             />
             <span>
@@ -734,11 +669,7 @@ export default function HomePage() {
                 ? t("home.cancelling")
                 : isLaunching
                   ? t("home.cancelLaunch")
-                  : isStopping
-                    ? t("home.stopping")
-                    : isRunning
-                      ? t("home.stopGame")
-                      : t("home.launchGame")}
+                  : t("home.launchGame")}
             </span>
           </button>
         </div>

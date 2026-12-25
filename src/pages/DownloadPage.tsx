@@ -588,6 +588,8 @@ export default function DownloadPage({
             return;
         }
         if (key === section) return;
+        // 切走时立即作废当前在途搜索，避免旧请求在过渡动画期间回写覆盖新分区
+        searchReqSeq.current += 1;
         setFilterOpen(false);
         setSection(key as SectionKey);
     };
@@ -625,7 +627,12 @@ export default function DownloadPage({
 
     /** SplitPage 换好内容后调用：恢复该分区自己的搜索词并优先命中缓存，条件未变不自动刷新。 */
     const handleShownChange = (shown: string) => {
-        if (!CONTENT_SECTIONS.includes(shown as SectionKey)) return;
+        if (!CONTENT_SECTIONS.includes(shown as SectionKey)) {
+            searchReqSeq.current += 1;
+            setSearching(false);
+            setListExiting(false);
+            return;
+        }
         const nextQuery = getCategoryQuery(shown);
         setQuery(nextQuery);
         setActiveTags([]);
@@ -676,6 +683,8 @@ export default function DownloadPage({
         }
 
         const seq = ++searchReqSeq.current;
+        // 发起新搜索前立即清空 lastSearchKeyRef，避免加载未完成时快速切回原页误判为“当前已展示”而跳过缓存恢复与旧请求作废
+        lastSearchKeyRef.current = '';
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const shouldExit = !skipExit && !reducedMotion && !selected && resultsCountRef.current > 0;
         const exitMs = shouldExit ? Math.min(340, 200 + Math.min(resultsCountRef.current, 8) * 16) : 0;
@@ -705,14 +714,26 @@ export default function DownloadPage({
         setResults([]);
         setPageIndex(0);
 
-        const result = await requestPromise;
-        if (seq !== searchReqSeq.current) return;
+        let result;
+        try {
+            result = await requestPromise;
+        } catch (error) {
+            if (seq === searchReqSeq.current) {
+                setSearching(false);
+                notify(String(error));
+            }
+            return;
+        }
+
         const scope = [filter.game, filter.loader].filter((value) => value.length > 0).join(' · ');
         const nextStatus = t('download.searchDoneStatus', {
             scope: scope.length > 0 ? `${scope} · ` : '',
             count: result.items.length,
         });
         setCachedSearch(cacheKey, { items: result.items, status: nextStatus });
+
+        // 若用户已在请求途中切走，只保留缓存结果，绝不覆盖当前页面内容
+        if (seq !== searchReqSeq.current) return;
         lastSearchKeyRef.current = cacheKey;
         setSearching(false);
         setResults(result.items);
@@ -1160,9 +1181,18 @@ export default function DownloadPage({
                 title={t('download.title')}
                 navLabel={t('download.navLabel')}
                 groups={[
-                    [{ key: 'vanilla', label: t('download.sections.vanilla'), icon: vanillaIcon }],
-                    SECTIONS.map(([key, label]) => ({ key, label: t(label), icon: SECTION_ICONS[key] })),
-                    [{ key: 'bookmarks', label: t('download.sections.bookmarks'), icon: navBookmarks, jump: true }],
+                    {
+                        title: t('download.navGroups.game'),
+                        items: [{ key: 'vanilla', label: t('download.sections.vanilla'), icon: vanillaIcon }],
+                    },
+                    {
+                        title: t('download.navGroups.resources'),
+                        items: SECTIONS.map(([key, label]) => ({ key, label: t(label), icon: SECTION_ICONS[key] })),
+                    },
+                    {
+                        title: t('download.navGroups.quick'),
+                        items: [{ key: 'bookmarks', label: t('download.sections.bookmarks'), icon: navBookmarks, jump: true }],
+                    },
                 ]}
                 active={section}
                 onSelect={selectSection}
@@ -1251,24 +1281,35 @@ export default function DownloadPage({
                                             <>
                                                 {/* 工具条：排序 / 拉伸 / 显示样式 / 筛选 */}
                                                 <div className="dl-topbar">
-                                                    <label className="dl-sort">
-                                                        {t('download.sortBy')}
-                                                        <AppSelect
-                                                            className="dl-sort-select"
-                                                            value={sort}
-                                                            onChange={(event) => {
-                                                                setSort(
-                                                                    event.target.value as
-                                                                        'relevance' | 'downloads' | 'name',
-                                                                );
-                                                                setPageIndex(0);
-                                                            }}
-                                                        >
-                                                            <option value="relevance">{t('download.sort.relevance')}</option>
-                                                            <option value="downloads">{t('download.sort.downloads')}</option>
-                                                            <option value="name">{t('download.sort.name')}</option>
-                                                        </AppSelect>
-                                                    </label>
+                                                    <AppSelect
+                                                        className="dl-sort-select"
+                                                        aria-label={t('download.sortBy')}
+                                                        leadingIcon={
+                                                            <svg
+                                                                viewBox="0 0 16 16"
+                                                                fill="none"
+                                                                stroke="currentColor"
+                                                                strokeWidth="1.6"
+                                                                strokeLinecap="round"
+                                                                strokeLinejoin="round"
+                                                            >
+                                                                <path d="M5.2 12.8V3.2M2.7 5.7 5.2 3.2 7.7 5.7" />
+                                                                <path d="M10.8 3.2v9.6M8.3 10.3l2.5 2.5 2.5-2.5" />
+                                                            </svg>
+                                                        }
+                                                        value={sort}
+                                                        onChange={(event) => {
+                                                            setSort(
+                                                                event.target.value as
+                                                                    'relevance' | 'downloads' | 'name',
+                                                            );
+                                                            setPageIndex(0);
+                                                        }}
+                                                    >
+                                                        <option value="relevance">{t('download.sort.relevance')}</option>
+                                                        <option value="downloads">{t('download.sort.downloads')}</option>
+                                                        <option value="name">{t('download.sort.name')}</option>
+                                                    </AppSelect>
 
                                                     <span className="spacer" />
 

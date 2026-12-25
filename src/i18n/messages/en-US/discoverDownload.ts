@@ -5,6 +5,10 @@ export const discoverDownloadEnUS: typeof discoverDownloadZhCN = {
     title: "Discover",
     navLabel: "Discover sections",
     loading: "Loading community content…",
+    navGroups: {
+      saved: "Library",
+      community: "Community",
+    },
     sections: {
       servers: "Saved servers",
       bookmarks: "Bookmarks",
@@ -93,6 +97,11 @@ export const discoverDownloadEnUS: typeof discoverDownloadZhCN = {
   download: {
     title: "Download",
     navLabel: "Download sections",
+    navGroups: {
+      game: "Game",
+      resources: "Resources",
+      quick: "Quick Access",
+    },
     sections: {
       vanilla: "Vanilla",
       mod: "Mods",

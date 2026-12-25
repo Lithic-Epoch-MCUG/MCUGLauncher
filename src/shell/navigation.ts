@@ -15,6 +15,8 @@ interface Navigation {
   openDiscoverBookmarks: () => void;
   /** 打开实例管理器；传入实例 id 时直接展开该实例的设置。 */
   openInstanceManager: (instanceId?: string) => void;
+  /** 跳到下载页（如从实例库点击“新建实例”）。 */
+  openDownload: () => void;
   /** 跳到下载页并直接打开指定资源的详情。 */
   openDownloadDetail: (target: DownloadDetailTarget) => void;
 }
@@ -24,6 +26,7 @@ export const NavigationContext = createContext<Navigation>({
   openAccount: () => {},
   openDiscoverBookmarks: () => {},
   openInstanceManager: () => {},
+  openDownload: () => {},
   openDownloadDetail: () => {},
 });
 

@@ -74,6 +74,8 @@
 }
 
 .top-status-games-pill {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -96,6 +98,43 @@
     transform 100ms ease;
 }
 
+.top-status-games-pill.is-width-animated {
+  transition:
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    transform 100ms ease;
+}
+
+.top-status-games-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  white-space: nowrap;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.top-status-games-pill.is-launching {
+  border-color: var(--app-accent-soft);
+  color: var(--app-ink);
+}
+
+.top-status-games-progress {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 0;
+  height: 100%;
+  background: color-mix(in srgb, var(--app-accent) 22%, transparent);
+  pointer-events: none;
+  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .top-status-games-pill:hover {
   border-color: var(--app-line-2);
   color: var(--app-ink);
@@ -115,6 +154,8 @@
 }
 
 .top-status-dot {
+  position: relative;
+  z-index: 1;
   flex: none;
   width: 7px;
   height: 7px;
@@ -127,7 +168,13 @@
   background: #10b981;
 }
 
+.top-status-dot.is-launching {
+  background: var(--app-accent);
+}
+
 .top-status-games-label {
+  position: relative;
+  z-index: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -158,6 +205,267 @@
 .top-status-popover.is-closing {
   pointer-events: none;
   animation: top-status-out 140ms ease-in both;
+}
+
+.top-status-popover.is-tasks-panel {
+  width: 360px;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.top-status-tasks-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: min(400px, calc(100vh - 120px));
+}
+
+.top-status-tasks-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px 11px;
+  border-bottom: 1px solid var(--app-line);
+  flex: none;
+}
+
+.top-status-tasks-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--app-ink);
+  line-height: 1.3;
+}
+
+.top-status-tasks-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 10px 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.top-status-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.top-status-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 4px;
+}
+
+.top-status-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+
+.top-status-group-toggle:hover {
+  color: var(--app-ink);
+}
+
+.top-status-group-chevron {
+  width: 13px;
+  height: 13px;
+  transition: transform 160ms ease;
+}
+
+.top-status-group-chevron.is-collapsed {
+  transform: rotate(-90deg);
+}
+
+.top-status-clear-all {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-ink-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.top-status-clear-all:hover:not(:disabled) {
+  color: var(--app-ink);
+  background: color-mix(in srgb, var(--app-ink) 6%, transparent);
+}
+
+.top-status-clear-all:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.top-status-task-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.top-status-task-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 8px;
+  border-radius: 12px;
+  transition: background-color 120ms ease;
+}
+
+.top-status-task-row:hover {
+  background: color-mix(in srgb, var(--app-ink) 4%, transparent);
+}
+
+.top-status-task-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
+}
+
+.top-status-task-badge .svg-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.top-status-task-badge.is-done {
+  background: color-mix(in srgb, #10b981 14%, transparent);
+  color: #10b981;
+}
+
+.top-status-task-badge.is-failed {
+  background: var(--app-red-bg);
+  color: var(--app-red);
+}
+
+.top-status-task-badge.is-cancelled {
+  background: color-mix(in srgb, var(--app-ink) 8%, transparent);
+  color: var(--app-ink-3);
+}
+
+.top-status-task-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.top-status-task-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--app-ink);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-status-task-name.is-failed {
+  color: var(--app-red);
+}
+
+.top-status-task-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--app-ink-3);
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.top-status-target-arrow {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--app-accent);
+}
+
+.top-status-sub-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-status-sub-pct {
+  flex: none;
+  white-space: nowrap;
+}
+
+.top-status-sub-dot {
+  flex: none;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--app-line-2);
+}
+
+.top-status-task-icons {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.top-status-icon-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  corner-shape: round;
+  background: transparent;
+  color: var(--app-ink-2);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.top-status-icon-action .svg-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.top-status-icon-action:hover:not(:disabled) {
+  border-color: var(--app-line-2);
+  background: color-mix(in srgb, var(--app-ink) 7%, transparent);
+  color: var(--app-ink);
+}
+
+.top-status-icon-action.is-danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--app-red) 35%, transparent);
+  background: var(--app-red-bg);
+  color: var(--app-red);
+}
+
+.top-status-icon-action:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 @keyframes top-status-in {
@@ -309,6 +617,7 @@
 
   .top-status-tasks-btn,
   .top-status-games-pill,
+  .top-status-games-progress,
   .top-status-fill {
     transition: none;
   }

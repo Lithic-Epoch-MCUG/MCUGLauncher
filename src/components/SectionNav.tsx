@@ -11,41 +11,58 @@ export interface NavItem {
   jump?: boolean;
 }
 
+export type NavGroup = NavItem[] | { title?: string; items: NavItem[] };
+
 interface SectionNavProps {
-  /** 按分类分组；每组渲染为一个低不透明度的圆角矩形 */
-  groups: NavItem[][];
+  /** 按分类分组；支持带小标题的对象形式或纯数组形式 */
+  groups: NavGroup[];
   active: string;
   onSelect: (key: string) => void;
   title?: string;
   label: string;
 }
 
-/** 左侧分区导航：分类圆角块 + 图标条目，对应手机设置页的分组列表。 */
+/** 左侧分区导航：无边框扁平侧栏 + 分组小标题 + 圆角胶囊高亮选中态。 */
 export default function SectionNav({ groups, active, onSelect, title, label }: SectionNavProps) {
   return (
     <nav className="section-nav" aria-label={label}>
       {title ? <h2 className="section-title">{title}</h2> : null}
-      {groups.map((group, index) => (
-        <div className="section-group" key={index}>
-          {group.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`section-item${item.key === active ? " selected" : ""}${item.jump ? " section-item-jump" : ""}`}
-              aria-current={item.key === active ? "true" : undefined}
-              onClick={() => onSelect(item.key)}
-            >
-              {item.icon ? <SvgIcon src={item.icon} className="section-icon" /> : null}
-              <span className="section-label">{item.label}</span>
-              {item.jump ? (
-                <span className="section-jump" aria-hidden="true">
-                  <SvgIcon src={jumpIcon} className="section-jump-icon" />
+      {groups.map((rawGroup, index) => {
+        const groupTitle = Array.isArray(rawGroup) ? undefined : rawGroup.title;
+        const items = Array.isArray(rawGroup) ? rawGroup : rawGroup.items;
+        return (
+          <div className={`section-group${groupTitle ? " has-title" : " no-title"}`} key={groupTitle ?? index}>
+            {groupTitle ? <div className="section-group-title">{groupTitle}</div> : null}
+            {items.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                className={`section-item${item.key === active ? " selected" : ""}${item.jump ? " section-item-jump" : ""}`}
+                aria-current={item.key === active ? "true" : undefined}
+                data-tip={item.label}
+                data-tip-side="right"
+                data-tip-if-truncated=""
+                onClick={() => onSelect(item.key)}
+              >
+                {item.icon ? <SvgIcon src={item.icon} className="section-icon" /> : null}
+                <span className="section-label-wrap">
+                  <span className="section-label" data-tip-truncate-target="">
+                    {item.label}
+                  </span>
+                  <span className="section-label-reserve" aria-hidden="true">
+                    {item.label}
+                  </span>
                 </span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-      ))}
+                {item.jump ? (
+                  <span className="section-jump" aria-hidden="true">
+                    <SvgIcon src={jumpIcon} className="section-jump-icon" />
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        );
+      })}
     </nav>
   );
 }

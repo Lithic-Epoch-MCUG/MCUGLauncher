@@ -178,9 +178,9 @@
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 1px solid var(--app-line);
+  border: 1px solid transparent;
   border-radius: 10px;
-  background: var(--app-card);
+  background: var(--app-input-bg);
   color: var(--app-ink-2);
   cursor: pointer;
   transition:
@@ -195,14 +195,14 @@
 }
 
 .dl-mr-ico-btn:hover {
-  background: var(--app-accent-wash);
-  border-color: var(--app-accent-soft);
-  color: var(--app-accent-deep);
+  background: var(--app-input-bg-hover);
+  border-color: transparent;
+  color: var(--app-ink);
 }
 
 .dl-mr-ico-btn.is-active {
   background: var(--app-accent-tint);
-  border-color: var(--app-accent-soft);
+  border-color: transparent;
   color: var(--app-accent-deep);
 }
 

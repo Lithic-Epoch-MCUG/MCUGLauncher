@@ -13,7 +13,7 @@ import { AppInput, AppSelect } from "../components/AppInput";
 import Modal from "../components/Modal";
 import SplitPage from "../components/SplitPage";
 import SvgIcon from "../components/SvgIcon";
-import type { NavItem } from "../components/SectionNav";
+import type { NavGroup } from "../components/SectionNav";
 import { useI18n } from "../i18n";
 import { useToast } from "../shell/toast";
 import { useLauncher } from "../state/launcher";
@@ -71,8 +71,11 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   const { loginSources: pluginLoginSources } = usePluginContributions();
   const { notify } = useToast();
   const { t } = useI18n();
-  const navGroups: NavItem[][] = [
-    SOURCES.map(({ key, labelKey, icon }) => ({ key, label: t(labelKey), icon })),
+  const navGroups: NavGroup[] = [
+    {
+      title: t("account.navGroups.sources"),
+      items: SOURCES.map(({ key, labelKey, icon }) => ({ key, label: t(labelKey), icon })),
+    },
   ];
   const sourceLabel = (s: AccountSource) => t(`account.sources.${s}`);
   const modeLabel = (mode: string) =>

@@ -138,6 +138,42 @@
   height: 18px;
 }
 
+.plugin-uninstall-wrap {
+  display: inline-flex;
+}
+
+.plugin-uninstall-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--app-ink-3);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+.plugin-uninstall-btn:hover:not(:disabled) {
+  background: var(--app-red-bg);
+  color: var(--app-red);
+}
+
+.plugin-uninstall-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+.plugin-uninstall-icon {
+  width: 15px;
+  height: 15px;
+}
+
 /* 输入框/下拉框与按钮同一行；输入框吃掉剩余宽度。 */
 .settings-actions {
   display: flex;
@@ -334,9 +370,9 @@
   width: var(--control-height);
   height: var(--control-height);
   padding: 0;
-  border: 1px solid var(--app-line-2);
-  border-radius: 13px;
-  background: var(--app-card);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: var(--app-input-bg);
   color: var(--app-ink-2);
   cursor: pointer;
   transition:
@@ -347,9 +383,8 @@
 }
 
 .java-picker-refresh:hover:not(:disabled) {
-  border-color: var(--app-accent);
-  background: var(--app-accent-wash);
-  color: var(--app-accent-deep);
+  background: var(--app-input-bg-hover);
+  color: var(--app-ink);
 }
 
 .java-picker-refresh:active:not(:disabled) {
@@ -380,11 +415,11 @@
   flex-direction: column;
   width: min(480px, calc(100vw - 120px));
   max-height: 320px;
-  padding: 6px;
+  padding: 5px;
   border: 1px solid var(--app-line);
-  border-radius: 18px;
+  border-radius: 14px;
   background: var(--app-card);
-  box-shadow: var(--shadow-dialog);
+  box-shadow: none;
   animation: app-select-pop-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -398,33 +433,33 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 8px 10px;
+  padding: 5px 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 9px;
   background: transparent;
-  color: var(--app-ink);
+  color: var(--app-ink-2);
   font: inherit;
   font-size: 13px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background-color 110ms ease;
-}
-
-.java-picker-auto:hover {
-  background: rgb(128 140 156 / 11%);
+  transition: background-color 100ms ease, color 100ms ease;
 }
 
 .java-picker-auto.is-selected {
-  background: var(--app-accent-wash);
-  color: var(--app-accent-deep);
+  color: var(--app-ink);
   font-weight: 600;
+}
+
+.java-picker-auto.is-active {
+  background: color-mix(in srgb, var(--app-ink) 6.5%, transparent);
+  color: var(--app-ink);
 }
 
 .java-picker-check {
   width: 14px;
   height: 14px;
-  color: var(--app-accent-deep);
+  color: var(--app-ink);
 }
 
 .java-picker-list {
@@ -452,20 +487,20 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 8px 7px 10px;
-  border-radius: 12px;
-  color: var(--app-ink);
+  padding: 5px 8px 5px 10px;
+  border-radius: 9px;
+  color: var(--app-ink-2);
   cursor: pointer;
-  transition: background-color 110ms ease;
-}
-
-.java-picker-row:hover {
-  background: rgb(128 140 156 / 10%);
+  transition: background-color 100ms ease, color 100ms ease;
 }
 
 .java-picker-row.is-selected {
-  background: var(--app-accent-wash);
-  color: var(--app-accent-deep);
+  color: var(--app-ink);
+}
+
+.java-picker-row.is-active {
+  background: color-mix(in srgb, var(--app-ink) 6.5%, transparent);
+  color: var(--app-ink);
 }
 
 .java-picker-row-copy {

@@ -121,9 +121,9 @@
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 1px solid var(--app-line);
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--app-bg);
+  background: var(--app-input-bg);
   color: var(--app-ink-2);
   cursor: pointer;
   transition:
@@ -139,8 +139,8 @@
 }
 
 .server-action-btn:hover:not(:disabled) {
-  border-color: var(--app-line-2);
-  background: color-mix(in srgb, var(--app-bg) 88%, var(--app-ink) 12%);
+  border-color: transparent;
+  background: var(--app-input-bg-hover);
   color: var(--app-ink);
 }
 

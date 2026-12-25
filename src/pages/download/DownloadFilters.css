@@ -25,9 +25,9 @@
   gap: 6px;
   height: 36px;
   padding: 0 10px;
-  border: 1px solid var(--app-line);
+  border: 1px solid transparent;
   border-radius: 10px;
-  background: var(--app-card);
+  background: var(--app-input-bg);
   color: var(--app-ink-2);
   font-size: 11.5px;
   cursor: pointer;
@@ -37,12 +37,12 @@
 }
 
 .dl-picker:hover {
-  border-color: var(--app-line-2);
-  background: color-mix(in srgb, var(--app-card) 92%, var(--app-ink) 8%);
+  border-color: transparent;
+  background: var(--app-input-bg-hover);
 }
 
 .dl-picker.on {
-  border-color: var(--app-accent);
+  border-color: transparent;
   background: var(--app-accent-wash);
 }
 
@@ -129,9 +129,9 @@
   max-width: 220px;
   height: 36px;
   padding: 0 10px 0 8px;
-  border: 1px solid var(--app-line);
+  border: 1px solid transparent;
   border-radius: 10px;
-  background: var(--app-card);
+  background: var(--app-input-bg);
   color: var(--app-ink);
   cursor: pointer;
   transition:
@@ -140,8 +140,8 @@
 }
 
 .dl-instance:hover {
-  border-color: var(--app-line-2);
-  background: color-mix(in srgb, var(--app-card) 92%, var(--app-ink) 8%);
+  border-color: transparent;
+  background: var(--app-input-bg-hover);
 }
 
 .dl-instance .dl-instance-icon {
@@ -274,9 +274,9 @@
   place-items: center;
   width: 30px;
   height: 30px;
-  border: 1px solid var(--app-line);
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--app-card);
+  background: var(--app-input-bg);
   color: var(--app-ink-2);
   cursor: pointer;
   transition:
@@ -286,14 +286,14 @@
 }
 
 .dl-icon-btn:hover {
-  border-color: var(--app-line-2);
-  background: color-mix(in srgb, var(--app-card) 92%, var(--app-ink) 8%);
+  border-color: transparent;
+  background: var(--app-input-bg-hover);
   color: var(--app-ink);
 }
 
 .dl-icon-btn.on {
-  border-color: var(--app-accent);
-  color: var(--app-accent);
+  border-color: transparent;
+  color: var(--app-accent-deep);
   background: var(--app-accent-tint);
 }
 
@@ -524,9 +524,9 @@
   width: 32px;
   height: 32px;
   padding: 0;
-  border: 1px solid var(--app-line-2);
+  border: 1px solid transparent;
   border-radius: 12px;
-  background: var(--app-card);
+  background: var(--app-input-bg);
   color: var(--app-ink-2);
   cursor: pointer;
   transition:
@@ -537,7 +537,7 @@
 }
 
 .dl-filter-clear-btn:hover:not(:disabled) {
-  border-color: rgb(191 68 59 / 45%);
+  border-color: transparent;
   background: var(--app-red-bg);
   color: var(--app-red);
 }
@@ -624,17 +624,20 @@
   width: 100%;
   height: 30px;
   padding: 0 10px 0 29px;
-  border: 1px solid var(--app-line);
+  border: 1px solid transparent;
   border-radius: 9px;
-  background: var(--app-card);
+  background: var(--app-input-bg);
   color: var(--app-ink);
   font-size: 12px;
   outline: none;
-  transition: border-color 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
-.dl-gv-search:focus {
+.dl-gv-search:focus,
+.dl-gv-search:focus-visible {
   border-color: var(--app-accent);
+  box-shadow: none;
+  outline: none;
 }
 
 .dl-gv-search::placeholder {

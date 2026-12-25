@@ -76,6 +76,9 @@ export const homeAccountEnUS: typeof homeAccountZhCN = {
     title: "Accounts",
     navLabel: "Account sources",
     loading: "Loading accounts…",
+    navGroups: {
+      sources: "Sources",
+    },
     sources: {
       all: "All sources",
       offline: "Offline",

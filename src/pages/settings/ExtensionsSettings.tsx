@@ -14,6 +14,8 @@ import { pickFile } from "../../api/commands/pathPicker";
 import Modal from "../../components/Modal";
 import SvgIcon from "../../components/SvgIcon";
 import cubeIcon from "../../assets/icons/ui/cube.svg";
+import trashIcon from "../../assets/icons/ui/trash.svg";
+import { usePluginDetailsShown } from "../../shell/pluginDisplayPreference";
 import SettingRow from "./SettingRow";
 import SettingsCard from "./SettingsCard";
 import { useSettingsData } from "./SettingsData";
@@ -69,7 +71,7 @@ function hasAdditiveContributions(contributes: PluginContributions): boolean {
   );
 }
 
-function contributionLabels(item: PluginSummary): string[] {
+function contributionLabels(item: PluginSummary, showDetails: boolean): string[] {
   const tags: string[] = [];
   if (item.contributes.frontend) tags.push(translate("settings.extensions.tagFrontend"));
   if (item.contributes.locales && item.contributes.locales.length > 0) {
@@ -82,7 +84,7 @@ function contributionLabels(item: PluginSummary): string[] {
     tags.push(translate("settings.extensions.tagLoginSources", { count: item.contributes.loginSources.length }));
   }
   if (item.contributes.extension) tags.push(translate("settings.extensions.tagExtension"));
-  if (item.legacyFrontend) tags.push(translate("settings.extensions.tagLegacyFrontend"));
+  if (showDetails && item.legacyFrontend) tags.push(translate("settings.extensions.tagLegacyFrontend"));
   return tags;
 }
 
@@ -90,6 +92,7 @@ function contributionLabels(item: PluginSummary): string[] {
 export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) {
   const { t } = useI18n();
   const { say } = useSettingsStatus();
+  const showPluginDetails = usePluginDetailsShown();
   const { resourceVersions, refreshSettingsResources } = useSettingsData();
   const { refreshPluginContributions } = usePluginContributions();
   const { extensionErrors } = usePluginExtensions();
@@ -272,6 +275,16 @@ export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) 
     official.description === DEFAULT_OFFICIAL_MANIFEST.description
       ? t("settings.extensions.officialDesc")
       : official.description;
+  const officialMeta = showPluginDetails
+    ? [
+        official.identifier,
+        official.author,
+        t("settings.extensions.kernelPrefix", { api: official.kernelApi }),
+        t("settings.extensions.tagFrontend"),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : [official.author, t("settings.extensions.tagFrontend")].filter(Boolean).join(" · ");
 
   return (
     <div className="settings-cards">
@@ -311,7 +324,7 @@ export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) 
         >
           <span className="setting-subtitle">
             {activeFrontend
-              ? t("settings.extensions.activeFrontendCustom", { id: activeFrontend })
+              ? t("settings.extensions.activeFrontendCustom")
               : t("settings.extensions.activeFrontendOfficial")}
           </span>
         </SettingRow>
@@ -334,12 +347,7 @@ export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) 
                 {officialName} <span className="muted">{official.version}</span>
                 {activeFrontend === null ? <span className="status">{t("settings.extensions.inUse")}</span> : null}
               </span>
-              <span className="muted">
-                {official.identifier}
-                {official.author ? ` · ${official.author}` : ""} ·{" "}
-                {t("settings.extensions.kernelPrefix", { api: official.kernelApi })} ·{" "}
-                {t("settings.extensions.tagFrontend")}
-              </span>
+              {officialMeta ? <span className="muted">{officialMeta}</span> : null}
               {officialDesc ? <span className="muted">{officialDesc}</span> : null}
             </div>
           </div>
@@ -354,29 +362,42 @@ export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) 
                 {t("settings.extensions.useFrontend")}
               </button>
             )}
-            <button
-              type="button"
-              className="btn ghost"
-              disabled
+            <span
+              className="plugin-uninstall-wrap"
               data-tip={t("settings.extensions.officialUninstallTip")}
               data-tip-side="left"
             >
-              {t("settings.extensions.uninstall")}
-            </button>
+              <button
+                type="button"
+                className="plugin-uninstall-btn"
+                disabled
+                aria-label={t("settings.extensions.uninstall")}
+              >
+                <SvgIcon src={trashIcon} className="plugin-uninstall-icon" />
+              </button>
+            </span>
           </div>
         </div>
 
         {plugins === null ? (
           <span className="muted">{t("settings.extensions.loadingList")}</span>
-        ) : plugins.length === 0 ? (
-          <span className="muted">{t("settings.extensions.emptyList")}</span>
-        ) : (
+        ) : plugins.length === 0 ? null : (
           plugins.map((item) => {
             const key = `${item.identifier}@${item.version}`;
             const icon = icons[key];
-            const tags = contributionLabels(item);
+            const tags = contributionLabels(item, showPluginDetails);
             const hasFrontend = Boolean(item.contributes.frontend);
             const hasAdditive = hasAdditiveContributions(item.contributes);
+            const itemMeta = showPluginDetails
+              ? [
+                  item.identifier,
+                  item.author,
+                  t("settings.extensions.kernelPrefix", { api: item.kernelApi }),
+                  tags.join(" / "),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : [item.author, tags.join(" / ")].filter(Boolean).join(" · ");
             return (
               <div className="setting-row" key={key}>
                 <div className="frontend-info">
@@ -401,12 +422,7 @@ export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) 
                         <span className="status">{t("settings.extensions.enabledBadge")}</span>
                       ) : null}
                     </span>
-                    <span className="muted">
-                      {item.identifier}
-                      {item.author ? ` · ${item.author}` : ""} ·{" "}
-                      {t("settings.extensions.kernelPrefix", { api: item.kernelApi })}
-                      {tags.length > 0 ? ` · ${tags.join(" / ")}` : ""}
-                    </span>
+                    {itemMeta ? <span className="muted">{itemMeta}</span> : null}
                     {item.description ? <span className="muted">{item.description}</span> : null}
                     {extensionErrors[item.identifier] ? (
                       <span className="status">
@@ -440,11 +456,14 @@ export default function ExtensionsSettings({ active }: ExtensionsSettingsProps) 
                   ) : null}
                   <button
                     type="button"
-                    className="btn ghost"
+                    className="plugin-uninstall-btn"
                     disabled={busy}
+                    aria-label={t("settings.extensions.uninstall")}
+                    data-tip={t("settings.extensions.uninstall")}
+                    data-tip-side="left"
                     onClick={() => setPending({ kind: "remove", item })}
                   >
-                    {t("settings.extensions.uninstall")}
+                    <SvgIcon src={trashIcon} className="plugin-uninstall-icon" />
                   </button>
                 </div>
               </div>

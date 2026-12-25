@@ -11,6 +11,11 @@ export const settingsZhCN = {
     languageImported: "已导入 {name}（{code}）。",
     languageImportFailed: "导入失败。",
     languagePluginSuffix: "（插件：{name}）",
+    navGroups: {
+      preferences: "偏好设置",
+      community: "社区",
+      system: "系统",
+    },
     sections: {
       appearance: "外观",
       launch: "启动",
@@ -132,9 +137,9 @@ export const settingsZhCN = {
       importBtn: "导入插件…",
       reloadBtn: "重启前端",
       activeFrontendCustom:
-        "当前界面：{id}（支持 .mcuglp 插件包与 .mcuglf 前端包；Ctrl+Alt+C 强制切回官方界面）",
+        "支持导入 .mcuglp 统一插件包与旧版 .mcuglf 前端包（可按 Ctrl+Alt+C 强制切回官方界面）",
       activeFrontendOfficial:
-        "当前界面：官方前端；支持导入 .mcuglp 统一插件包与旧版 .mcuglf 前端包",
+        "支持导入 .mcuglp 统一插件包与旧版 .mcuglf 前端包",
       iconAlt: "{name} 图标",
       inUse: " · 使用中",
       kernelPrefix: "内核 {api}",
@@ -257,6 +262,8 @@ export const settingsZhCN = {
       shortcutDefaultHint: "窗口级快捷键，在第三方前端界面下强制切回官方前端包（默认关闭）",
       showReleaseTime: "原版列表显示发布时分秒",
       showJavaArch: "显示本机Java架构",
+      alwaysShowTasksButton: "始终显示顶栏下载任务按钮",
+      showPluginDetails: "显示插件详细信息",
       escapeShortcutTitle: "强制切回官方前端包快捷键",
       escapeShortcutTip: "点击后按下新组合键以修改键位",
       escapeShortcutRecording: "按下组合键…",

@@ -20,7 +20,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import checkIcon from "../assets/icons/ui/check.svg";
-import chevronDownIcon from "../assets/icons/ui/chevron-down.svg";
 import { usePresence } from "../shell/usePresence";
 import SvgIcon from "./SvgIcon";
 import "./AppSelect.css";
@@ -110,6 +109,11 @@ function extractOptions(children: ReactNode): SelectOptionItem[] {
   return result;
 }
 
+export interface AppSelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
+  /** 触发器左侧内置图标（如 Modrinth 风格的排序 `↑↓` 图标） */
+  leadingIcon?: ReactNode;
+}
+
 /**
  * 统一下拉选择器：保持与原生 <select> 一致的 props 和 <option> 子项写法，
  * 但使用圆角矩形浮动菜单替代原生直角下拉弹窗。
@@ -118,6 +122,7 @@ export function AppSelect({
   className,
   style,
   children,
+  leadingIcon,
   value,
   defaultValue,
   onChange,
@@ -127,7 +132,7 @@ export function AppSelect({
   title,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
-}: SelectHTMLAttributes<HTMLSelectElement>) {
+}: AppSelectProps) {
   const options = useMemo(() => extractOptions(children), [children]);
   const isControlled = value !== undefined;
   const [innerValue, setInnerValue] = useState<string>(() => {
@@ -155,7 +160,7 @@ export function AppSelect({
     const rect = trigger.getBoundingClientRect();
     const viewportHeight = window.innerHeight;
     const viewportWidth = window.innerWidth;
-    const estimatedHeight = Math.min(260, Math.max(44, options.length * 34 + 12));
+    const estimatedHeight = Math.min(280, Math.max(44, options.length * 32 + 12));
     const spaceBelow = viewportHeight - rect.bottom - 8;
     const spaceAbove = rect.top - 8;
     const shouldOpenUp = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
@@ -299,13 +304,30 @@ export function AppSelect({
         onClick={toggleOpen}
         onKeyDown={handleKeyDown}
       >
+        {leadingIcon ? (
+          <span className="app-select-leading" aria-hidden="true">
+            {leadingIcon}
+          </span>
+        ) : null}
         <span className="app-select-label">{selectedOption?.label ?? ""}</span>
         {selectedOption?.sublabel ? (
           <span className="app-select-sublabel" title={selectedOption.sublabel}>
             {selectedOption.sublabel}
           </span>
         ) : null}
-        <SvgIcon src={chevronDownIcon} className="app-select-caret" />
+        <svg
+          className="app-select-caret"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M5 6.2 8 3.2 11 6.2" />
+          <path d="M5 9.8 8 12.8 11 9.8" />
+        </svg>
       </button>
 
       {menuMounted && typeof document !== "undefined"
@@ -316,6 +338,7 @@ export function AppSelect({
               role="listbox"
               className={`app-select-menu${openUp ? " is-up" : ""}${menuClosing ? " is-closing" : ""}`}
               style={menuStyle}
+              onMouseLeave={() => setActiveIndex(-1)}
             >
               {options.map((option, index) => {
                 const selected = option.value === currentValue;

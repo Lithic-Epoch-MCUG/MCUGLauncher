@@ -51,21 +51,6 @@ const BUILTIN_CODES = BUILTIN_PACKS.map((pack) => pack.code);
 
 type Vars = Record<string, string | number>;
 
-let activeLocale: Locale = 'zh-CN';
-let activeBundle: Record<string, unknown> | null = zhCN as unknown as Record<string, unknown>;
-
-export function getActiveLocale(): Locale {
-    return activeLocale;
-}
-
-/** 非 React 环境（工具函数 / 类组件）使用的翻译函数，自动跟随 I18nProvider 的当前语言。 */
-export function translate(key: string, vars?: Vars): string {
-    const text =
-        (activeBundle ? lookup(activeBundle, key) : undefined) ??
-        lookup(zhCN as unknown as Record<string, unknown>, key);
-    return text === undefined ? key : interpolate(text, vars);
-}
-
 function lookup(messages: Record<string, unknown>, key: string): string | undefined {
     const value = key.split('.').reduce<unknown>((node, part) => {
         if (node && typeof node === 'object' && part in (node as Record<string, unknown>)) {
@@ -160,6 +145,24 @@ function detectLocale(available: LanguagePack[]): Locale {
     return sameLanguage?.code ?? 'zh-CN';
 }
 
+const initialPacks = [...BUILTIN_PACKS, ...readStoredPacks()];
+let activeLocale: Locale = detectLocale(initialPacks);
+let activeBundle: Record<string, unknown> | null =
+    initialPacks.find((pack) => pack.code === activeLocale)?.messages ??
+    (zhCN as unknown as Record<string, unknown>);
+
+export function getActiveLocale(): Locale {
+    return activeLocale;
+}
+
+/** 非 React 环境（工具函数 / 类组件）使用的翻译函数，自动跟随 I18nProvider 的当前语言。 */
+export function translate(key: string, vars?: Vars): string {
+    const text =
+        (activeBundle ? lookup(activeBundle, key) : undefined) ??
+        lookup(zhCN as unknown as Record<string, unknown>, key);
+    return text === undefined ? key : interpolate(text, vars);
+}
+
 interface I18nValue {
     locale: Locale;
     setLocale: (locale: Locale) => void;
@@ -175,7 +178,7 @@ interface I18nValue {
     removePack: (code: Locale) => void;
 }
 
-const I18nContext = createContext<I18nValue | null>(null);
+export const I18nContext = createContext<I18nValue | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
     const { ready: pluginsReady, locales: pluginLocales } = usePluginContributions();
@@ -285,6 +288,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
 export function useI18n(): I18nValue {
     const value = useContext(I18nContext);
-    if (!value) throw new Error('useI18n 必须在 I18nProvider 内使用');
+    if (!value) {
+        throw new Error(translate('errorBoundary.missingProvider', { hook: 'useI18n', provider: 'I18nProvider' }));
+    }
     return value;
 }

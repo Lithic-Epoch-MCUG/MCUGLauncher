@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import FadeScrollbar from "./FadeScrollbar";
-import SectionNav, { type NavItem } from "./SectionNav";
+import SectionNav, { type NavGroup } from "./SectionNav";
 import { useFadeSwap } from "../shell/fade";
 import "./SplitPage.css";
 
@@ -10,7 +10,7 @@ interface SplitPageProps {
   /** 左栏导航的无障碍名称 */
   navLabel: string;
   /** 左栏分组，原样交给 SectionNav */
-  groups: NavItem[][];
+  groups: NavGroup[];
   /** 当前选中的分区：点了立刻变，不等动画 */
   active: string;
   onSelect: (key: string) => void;

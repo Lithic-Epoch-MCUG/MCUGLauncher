@@ -1,4 +1,4 @@
-/* 统一圆角矩形下拉选择器：替代原生 <select> 弹出菜单 */
+/* 统一下拉选择器：Modrinth App 结构与图标排版 + AGY 无边框柔灰底与轻边浮层风格 */
 
 .app-select-trigger {
   display: inline-flex;
@@ -7,38 +7,64 @@
   gap: 8px;
   width: 100%;
   height: var(--control-height);
-  padding: 0 10px 0 12px;
-  border: 1px solid var(--app-line-2);
+  padding: 0 11px 0 13px;
+  border: 1px solid transparent;
   border-radius: 14px;
-  background: var(--app-card);
+  background: var(--app-input-bg);
   color: var(--app-ink);
   font: inherit;
-  font-size: 12px;
-  line-height: 1;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
   text-align: left;
   outline: none;
   cursor: pointer;
   transition:
     border-color 140ms ease,
     background-color 140ms ease,
-    box-shadow 140ms ease;
+    box-shadow 140ms ease,
+    transform 100ms ease;
 }
 
-.app-select-trigger:hover:not(:disabled) {
-  border-color: var(--app-accent-soft);
-  background: var(--app-card);
-}
-
-.app-select-trigger:focus-visible,
+.app-select-trigger:hover:not(:disabled),
 .app-select-trigger.is-open {
-  border-color: var(--app-accent);
-  background: var(--app-card);
-  box-shadow: 0 0 0 3px var(--app-accent-tint);
+  background: var(--app-input-bg-hover);
+}
+
+.app-select-trigger:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.app-select-trigger:focus-visible {
+  border-color: var(--app-accent-soft);
+  box-shadow: 0 0 0 2px var(--app-accent-wash);
 }
 
 .app-select-trigger:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
+}
+
+.app-select-leading {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  color: var(--app-ink-2);
+  transition: color 140ms ease;
+}
+
+.app-select-leading svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
+.app-select-trigger:hover:not(:disabled) .app-select-leading,
+.app-select-trigger.is-open .app-select-leading {
+  color: var(--app-ink);
 }
 
 .app-select-label {
@@ -51,15 +77,17 @@
 
 .app-select-caret {
   flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--app-ink-3);
-  transition: transform 180ms ease, color 140ms ease;
+  width: 15px;
+  height: 15px;
+  color: var(--app-ink-2);
+  opacity: 0.82;
+  transition: color 140ms ease, opacity 140ms ease;
 }
 
+.app-select-trigger:hover:not(:disabled) .app-select-caret,
 .app-select-trigger.is-open .app-select-caret {
-  transform: rotate(180deg);
-  color: var(--app-accent-deep);
+  color: var(--app-ink);
+  opacity: 1;
 }
 
 /* 浮动下拉面板（经 Portal 挂载到 body，避免被滚动容器裁切） */
@@ -69,12 +97,12 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 260px;
+  max-height: 280px;
   padding: 5px;
   border: 1px solid var(--app-line);
-  border-radius: 18px;
+  border-radius: 14px;
   background: var(--app-card);
-  box-shadow: var(--shadow-dialog);
+  box-shadow: none;
   overflow-x: hidden;
   overflow-y: auto;
   transform-origin: top center;
@@ -99,39 +127,33 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 5px 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 9px;
   background: transparent;
   color: var(--app-ink-2);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.35;
   text-align: left;
   cursor: pointer;
   transition:
-    background-color 110ms ease,
-    color 110ms ease;
+    background-color 100ms ease,
+    color 100ms ease;
 }
 
-.app-select-option:hover:not(:disabled),
-.app-select-option.is-active:not(:disabled) {
-  background: rgb(128 140 156 / 12%);
-  color: var(--app-ink);
-}
-
+/* AGY 三态高亮：已选项不常驻底色，仅由当前活跃/悬停项独占柔和灰底 */
 .app-select-option.is-selected {
-  background: var(--app-accent-tint);
-  color: var(--app-accent-deep);
+  color: var(--app-ink);
   font-weight: 600;
 }
 
-.app-select-option.is-selected:hover,
-.app-select-option.is-selected.is-active {
-  background: var(--app-accent-soft);
-  color: var(--app-accent-deep);
+.app-select-option.is-active:not(:disabled) {
+  background: color-mix(in srgb, var(--app-ink) 6.5%, transparent);
+  color: var(--app-ink);
 }
 
 .app-select-option:disabled {
@@ -156,17 +178,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: right;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 400;
   color: var(--app-ink-3);
-  opacity: 0.72;
+  opacity: 0.78;
 }
 
 .app-select-check {
   flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--app-accent-deep);
+  width: 14px;
+  height: 14px;
+  color: var(--app-ink);
 }
 
 @keyframes app-select-pop-in {

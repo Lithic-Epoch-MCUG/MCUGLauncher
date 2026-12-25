@@ -17,7 +17,7 @@ import refreshIcon from "../assets/icons/ui/refresh.svg";
 import trashIcon from "../assets/icons/ui/trash.svg";
 import Field from "../components/Field";
 import { AppInput, AppSelect } from "../components/AppInput";
-import type { NavItem } from "../components/SectionNav";
+import type { NavGroup } from "../components/SectionNav";
 import SplitPage from "../components/SplitPage";
 import SvgIcon from "../components/SvgIcon";
 import Markdown from "../components/Markdown";
@@ -50,15 +50,21 @@ const EMPTY_DRAFT: ServerDraft = { name: "", address: "", instanceId: null };
 
 export type DiscoverSectionKey = "servers" | "bookmarks" | "announcements" | "recommendations";
 
-const NAV_GROUPS_DEF: { key: DiscoverSectionKey; labelKey: string; icon: string }[][] = [
-  [
-    { key: "servers", labelKey: "discover.sections.servers", icon: navServers },
-    { key: "bookmarks", labelKey: "discover.sections.bookmarks", icon: navBookmarks },
-  ],
-  [
-    { key: "announcements", labelKey: "discover.sections.announcements", icon: navAnnouncement },
-    { key: "recommendations", labelKey: "discover.sections.recommendations", icon: navRecommend },
-  ],
+const NAV_GROUPS_DEF: { titleKey: string; items: { key: DiscoverSectionKey; labelKey: string; icon: string }[] }[] = [
+  {
+    titleKey: "discover.navGroups.saved",
+    items: [
+      { key: "servers", labelKey: "discover.sections.servers", icon: navServers },
+      { key: "bookmarks", labelKey: "discover.sections.bookmarks", icon: navBookmarks },
+    ],
+  },
+  {
+    titleKey: "discover.navGroups.community",
+    items: [
+      { key: "announcements", labelKey: "discover.sections.announcements", icon: navAnnouncement },
+      { key: "recommendations", labelKey: "discover.sections.recommendations", icon: navRecommend },
+    ],
+  },
 ];
 
 /** 发现：服务器收藏、群公告、群友推荐与语录（原主页右栏内容）。 */
@@ -73,9 +79,10 @@ export default function DiscoverPage({
   const { notify } = useToast();
   const checkDependencies = useDependencyCheck();
   const { t } = useI18n();
-  const navGroups: NavItem[][] = NAV_GROUPS_DEF.map((group) =>
-    group.map(({ key, labelKey, icon }) => ({ key, label: t(labelKey), icon })),
-  );
+  const navGroups: NavGroup[] = NAV_GROUPS_DEF.map((group) => ({
+    title: t(group.titleKey),
+    items: group.items.map(({ key, labelKey, icon }) => ({ key, label: t(labelKey), icon })),
+  }));
   const pingText = (ping: ServerPingInfo | undefined): string => {
     if (!ping) return t("discover.ping.unknown");
     if (!ping.online) return t("discover.ping.offline");

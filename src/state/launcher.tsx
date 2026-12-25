@@ -5,6 +5,7 @@ import * as gameCommands from "../api/commands/games";
 import * as stateCommands from "../api/commands/state";
 import * as taskCommands from "../api/commands/tasks";
 import { backendAvailable } from "../api/invoke";
+import { translate } from "../i18n";
 import { useToast } from "../shell/toast";
 import type {
   AccountInfo,
@@ -466,14 +467,22 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 /** 仅订阅低频核心状态（不随后台任务/游戏轮询重渲染）。 */
 export function useLauncherCore(): LauncherCoreStore {
   const store = useContext(LauncherCoreContext);
-  if (!store) throw new Error("useLauncherCore 必须在 LauncherProvider 内使用");
+  if (!store) {
+    throw new Error(
+      translate("errorBoundary.missingProvider", { hook: "useLauncherCore", provider: "LauncherProvider" }),
+    );
+  }
   return store;
 }
 
 /** 仅订阅高频运行态（后台任务与运行中游戏会话）。 */
 export function useLauncherRuntime(): LauncherRuntimeStore {
   const store = useContext(LauncherRuntimeContext);
-  if (!store) throw new Error("useLauncherRuntime 必须在 LauncherProvider 内使用");
+  if (!store) {
+    throw new Error(
+      translate("errorBoundary.missingProvider", { hook: "useLauncherRuntime", provider: "LauncherProvider" }),
+    );
+  }
   return store;
 }
 

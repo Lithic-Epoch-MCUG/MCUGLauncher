@@ -13,6 +13,11 @@ export const settingsEnUS: typeof settingsZhCN = {
     languageImported: "Imported {name} ({code}).",
     languageImportFailed: "Import failed.",
     languagePluginSuffix: " (Plugin: {name})",
+    navGroups: {
+      preferences: "Preferences",
+      community: "Community",
+      system: "System",
+    },
     sections: {
       appearance: "Appearance",
       launch: "Launch",
@@ -134,9 +139,9 @@ export const settingsEnUS: typeof settingsZhCN = {
       importBtn: "Import Plugin…",
       reloadBtn: "Reload Frontend",
       activeFrontendCustom:
-        "Active UI: {id} (supports .mcuglp plugins and .mcuglf frontends; Ctrl+Alt+C forces fallback to official UI)",
+        "Supports .mcuglp plugins and legacy .mcuglf frontends (press Ctrl+Alt+C to force fallback to official UI)",
       activeFrontendOfficial:
-        "Active UI: Official Frontend (supports .mcuglp plugins and legacy .mcuglf frontends)",
+        "Supports .mcuglp unified plugin packages and legacy .mcuglf frontend packages",
       iconAlt: "{name} icon",
       inUse: " · Active",
       kernelPrefix: "Kernel {api}",
@@ -260,6 +265,8 @@ export const settingsEnUS: typeof settingsZhCN = {
         "Window-level shortcut to force fallback to official frontend from third-party UIs (off by default)",
       showReleaseTime: "Show Release Time (HH:MM:SS) in Vanilla List",
       showJavaArch: "Show Local Java Architecture",
+      alwaysShowTasksButton: "Always Show Top-Bar Download Tasks Button",
+      showPluginDetails: "Show Plugin Technical Details",
       escapeShortcutTitle: "Force Official Frontend Shortcut",
       escapeShortcutTip: "Click and press a new key combination to rebind",
       escapeShortcutRecording: "Press shortcut…",

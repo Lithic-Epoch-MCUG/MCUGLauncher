@@ -254,9 +254,9 @@
   flex: none;
   height: 30px;
   padding: 0 12px;
-  border: 1px solid var(--app-line-2);
+  border: 1px solid transparent;
   border-radius: 9px;
-  background: var(--app-card);
+  background: var(--app-input-bg);
   color: var(--app-ink);
   font-size: 12px;
   font-weight: 600;
@@ -315,9 +315,9 @@
 .dl-ai-cancel {
   height: 30px;
   padding: 0 14px;
-  border: 1px solid var(--app-line-2);
+  border: 1px solid transparent;
   border-radius: 9px;
-  background: var(--app-card);
+  background: var(--app-input-bg);
   color: var(--app-ink-2);
   font-size: 12px;
   font-weight: 500;
@@ -329,7 +329,7 @@
 }
 
 .dl-ai-cancel:hover {
-  border-color: var(--app-accent-soft);
-  background: var(--app-bg);
+  border-color: transparent;
+  background: var(--app-input-bg-hover);
   color: var(--app-ink);
 }

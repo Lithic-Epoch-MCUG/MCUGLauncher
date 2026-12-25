@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { translate } from "../i18n";
+import { I18nContext, translate } from "../i18n";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -23,52 +23,63 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
 
   render() {
     if (!this.state.error) return this.props.children;
+    const errorMessage = this.state.error.message || String(this.state.error);
     return (
-      <div
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: 24,
-          background: "var(--app-bg, #f4f5f7)",
-          color: "var(--app-ink, #1e293b)",
+      <I18nContext.Consumer>
+        {(i18n) => {
+          const t = i18n?.t ?? translate;
+          return (
+            <div
+              style={{
+                minHeight: "100vh",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 24,
+                background: "var(--app-bg)",
+                color: "var(--app-ink)",
+              }}
+            >
+              <div
+                style={{
+                  maxWidth: 460,
+                  width: "100%",
+                  padding: 24,
+                  borderRadius: "var(--radius-card, 18px)",
+                  border: "1px solid var(--app-line)",
+                  background: "var(--app-card)",
+                  boxShadow: "var(--shadow-dialog)",
+                  display: "grid",
+                  gap: 12,
+                }}
+              >
+                <strong style={{ fontSize: 16, color: "var(--app-ink)" }}>
+                  {t("errorBoundary.title")}
+                </strong>
+                <p style={{ margin: 0, fontSize: 13, color: "var(--app-ink-2)", overflowWrap: "anywhere" }}>
+                  {errorMessage}
+                </p>
+                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => this.setState({ error: null })}
+                  >
+                    {t("errorBoundary.retryRender")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => window.location.reload()}
+                  >
+                    {t("errorBoundary.reloadPage")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
         }}
-      >
-        <div
-          style={{
-            maxWidth: 460,
-            width: "100%",
-            padding: 24,
-            borderRadius: 16,
-            background: "var(--app-surface, #ffffff)",
-            boxShadow: "0 16px 40px rgba(15, 23, 42, 0.12)",
-            display: "grid",
-            gap: 12,
-          }}
-        >
-          <strong style={{ fontSize: 16 }}>{translate("errorBoundary.title")}</strong>
-          <p style={{ margin: 0, fontSize: 13, color: "var(--app-muted, #64748b)", overflowWrap: "anywhere" }}>
-            {this.state.error.message || String(this.state.error)}
-          </p>
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => this.setState({ error: null })}
-            >
-              {translate("errorBoundary.retryRender")}
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => window.location.reload()}
-            >
-              {translate("errorBoundary.reloadPage")}
-            </button>
-          </div>
-        </div>
-      </div>
+      </I18nContext.Consumer>
     );
   }
 }

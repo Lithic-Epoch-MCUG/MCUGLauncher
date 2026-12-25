@@ -15,6 +15,7 @@ export const getOverview = () => call<ResourceSnapshot<LauncherOverview>>("get_o
 export const getSettings = () => call<ResourceSnapshot<SettingsInfo>>("get_settings");
 export const listAccounts = () => call<ResourceSnapshot<AccountInfo[]>>("list_accounts");
 export const listInstances = () => call<ResourceSnapshot<InstanceCatalogInfo>>("list_instances");
+export const listAllInstances = () => call<InstanceCatalogInfo>("list_all_instances");
 export const listInstanceMods = (instanceId: string) =>
   call<ResourceSnapshot<ModInfo[]>>("list_instance_mods", { instanceId });
 export const listServers = () => call<ResourceSnapshot<SavedServerInfo[]>>("list_servers");

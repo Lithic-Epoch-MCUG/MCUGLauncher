@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import SplitPage from "../components/SplitPage";
 import { useI18n } from "../i18n";
 import { useLauncher } from "../state/launcher";
-import type { NavItem } from "../components/SectionNav";
+import type { NavGroup } from "../components/SectionNav";
 import AboutSettings from "./settings/AboutSettings";
 import AppearanceSettings from "./settings/AppearanceSettings";
 import CommunityManagementSettings from "./settings/CommunityManagementSettings";
@@ -46,23 +46,32 @@ export default function SettingsPage() {
   const { t } = useI18n();
   const [section, setSection] = useState<SectionKey>("launch");
 
-  const navGroups = useMemo<NavItem[][]>(
+  const navGroups = useMemo<NavGroup[]>(
     () => [
-      [
-        { key: "appearance", label: t("settings.sections.appearance"), icon: navAppearance },
-        { key: "launch", label: t("settings.sections.launch"), icon: navLaunch },
-        { key: "download", label: t("settings.sections.download"), icon: navDownload },
-        { key: "extensions", label: t("settings.sections.extensions"), icon: navExtensions },
-      ],
-      [
-        { key: "community", label: t("settings.sections.community"), icon: navCommunity },
-        { key: "communityManage", label: t("settings.sections.communityManage"), icon: navAnnouncement },
-      ],
-      [
-        { key: "maintenance", label: t("settings.sections.maintenance"), icon: navRecovery },
-        { key: "developer", label: t("settings.sections.developer"), icon: navDeveloper },
-      ],
-      [{ key: "about", label: t("settings.sections.about"), icon: navAbout }],
+      {
+        title: t("settings.navGroups.preferences"),
+        items: [
+          { key: "appearance", label: t("settings.sections.appearance"), icon: navAppearance },
+          { key: "launch", label: t("settings.sections.launch"), icon: navLaunch },
+          { key: "download", label: t("settings.sections.download"), icon: navDownload },
+          { key: "extensions", label: t("settings.sections.extensions"), icon: navExtensions },
+        ],
+      },
+      {
+        title: t("settings.navGroups.community"),
+        items: [
+          { key: "community", label: t("settings.sections.community"), icon: navCommunity },
+          { key: "communityManage", label: t("settings.sections.communityManage"), icon: navAnnouncement },
+        ],
+      },
+      {
+        title: t("settings.navGroups.system"),
+        items: [
+          { key: "maintenance", label: t("settings.sections.maintenance"), icon: navRecovery },
+          { key: "developer", label: t("settings.sections.developer"), icon: navDeveloper },
+          { key: "about", label: t("settings.sections.about"), icon: navAbout },
+        ],
+      },
     ],
     [t],
   );

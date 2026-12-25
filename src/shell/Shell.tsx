@@ -61,7 +61,7 @@ export default function Shell() {
   const [downloadDetailTarget, setDownloadDetailTarget] = useState<DownloadDetailTarget | null>(null);
   /** 全局拖拽 `authlib-injector:yggdrasil-server:...` 后待预选的外置登录来源。 */
   const [pendingExternalSource, setPendingExternalSource] = useState<PendingExternalSource | null>(null);
-  const [dragKind, setDragKind] = useState<"source" | "pack" | null>(null);
+  const [dragKind, setDragKind] = useState<"pack" | null>(null);
   const [packImportOpen, setPackImportOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const dragDepthRef = useRef(0);
@@ -124,6 +124,9 @@ export default function Shell() {
   const openInstanceManager = useCallback((instanceId?: string) => {
     setInstanceTarget(instanceId);
     go("instances");
+  }, [go]);
+  const openDownload = useCallback(() => {
+    go("download");
   }, [go]);
   const openDownloadDetail = useCallback((target: DownloadDetailTarget) => {
     setDownloadDetailTarget(target);
@@ -199,6 +202,7 @@ export default function Shell() {
 
   useEffect(() => {
     const classify = (data: DataTransfer | null) => {
+      if (data?.types.includes("application/x-mcugl-instance")) return null;
       if (data?.types.includes("Files")) return "pack";
       return hasPotentialUriDrop(data) ? "source" : null;
     };
@@ -206,9 +210,10 @@ export default function Shell() {
       const kind = classify(event.dataTransfer);
       if (!kind) return;
       event.preventDefault();
+      if (kind !== "pack") return;
       if (event.type === "dragenter") dragDepthRef.current += 1;
       if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-      setDragKind(kind);
+      setDragKind("pack");
     };
     const resetDrag = () => {
       dragDepthRef.current = 0;
@@ -324,7 +329,7 @@ export default function Shell() {
     .join(" ");
 
   return (
-    <NavigationContext.Provider value={{ goHome, openAccount, openDiscoverBookmarks, openInstanceManager, openDownloadDetail }}>
+    <NavigationContext.Provider value={{ goHome, openAccount, openDiscoverBookmarks, openInstanceManager, openDownload, openDownloadDetail }}>
       <DependencyCheckProvider>
       <div className="shell">
         <PackImport
@@ -439,12 +444,10 @@ export default function Shell() {
                 <Suspense fallback={null}>{content}</Suspense>
               </div>
             </div>
-            {dragKind ? (
+            {dragKind === "pack" ? (
               <div className="yggdrasil-drop-overlay" aria-hidden="true">
                 <div className="yggdrasil-drop-card">
-                  <div className="yggdrasil-drop-title">
-                    {dragKind === "source" ? t("shell.dropSource") : t("shell.dropPack")}
-                  </div>
+                  <div className="yggdrasil-drop-title">{t("shell.dropPack")}</div>
                 </div>
               </div>
             ) : null}

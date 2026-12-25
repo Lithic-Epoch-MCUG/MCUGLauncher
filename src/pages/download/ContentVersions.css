@@ -213,9 +213,9 @@
   gap: 4px;
   height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--app-line);
+  border: 1px solid transparent;
   border-radius: 7px;
-  background: var(--app-bg);
+  background: var(--app-input-bg);
   color: var(--app-ink-2);
   font-size: 11.5px;
   font-weight: 500;

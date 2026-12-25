@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openPathInExplorer, pickFile } from "../../api/commands/pathPicker";
 import checkIcon from "../../assets/icons/ui/check.svg";
-import chevronDownIcon from "../../assets/icons/ui/chevron-down.svg";
 import refreshIcon from "../../assets/icons/ui/refresh.svg";
 import SvgIcon from "../../components/SvgIcon";
 import { cleanJavaPath, formatJavaLabel, useJavaArchShown } from "../../shell/javaDisplayPreference";
@@ -44,6 +43,7 @@ export default function JavaListPicker({
   const { t } = useI18n();
   const showJavaArch = useJavaArchShown();
   const [open, setOpen] = useState(false);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<JavaListPrefs>(() => loadJavaListPrefs());
   const wrapRef = useRef<HTMLDivElement>(null);
   const pop = usePresence(open, 140);
@@ -150,10 +150,28 @@ export default function JavaListPicker({
           className={`app-select-trigger java-picker-trigger${open ? " is-open" : ""}`}
           aria-expanded={open}
           aria-haspopup="listbox"
-          onClick={() => setOpen((cur) => !cur)}
+          onClick={() =>
+            setOpen((cur) => {
+              const next = !cur;
+              if (next) setActiveKey(selectedKey);
+              return next;
+            })
+          }
         >
           <span className="app-select-label">{triggerLabel}</span>
-          <SvgIcon src={chevronDownIcon} className="app-select-caret" />
+          <svg
+            className="app-select-caret"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 6.2 8 3.2 11 6.2" />
+            <path d="M5 9.8 8 12.8 11 9.8" />
+          </svg>
         </button>
 
         {pop.mounted ? (
@@ -161,13 +179,15 @@ export default function JavaListPicker({
             role="listbox"
             aria-label={t("settings.javaPicker.listAria")}
             className={`java-picker-pop${pop.closing ? " is-closing" : ""}`}
+            onMouseLeave={() => setActiveKey(null)}
           >
             {!hideAutoOption ? (
               <button
                 type="button"
                 role="option"
                 aria-selected={selectedKey.length === 0}
-                className={`java-picker-auto${selectedKey.length === 0 ? " is-selected" : ""}`}
+                className={`java-picker-auto${selectedKey.length === 0 ? " is-selected" : ""}${activeKey === "" ? " is-active" : ""}`}
+                onMouseEnter={() => setActiveKey("")}
                 onClick={() => {
                   onSelect("");
                   setOpen(false);
@@ -193,7 +213,8 @@ export default function JavaListPicker({
                       key={item.path}
                       role="option"
                       aria-selected={selected}
-                      className={`java-picker-row${selected ? " is-selected" : ""}`}
+                      className={`java-picker-row${selected ? " is-selected" : ""}${activeKey === key ? " is-active" : ""}`}
+                      onMouseEnter={() => setActiveKey(key)}
                       onClick={() => {
                         onSelect(item.path);
                         setOpen(false);

@@ -8,7 +8,7 @@
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  background: var(--app-bg);
+  background: var(--app-shell);
 }
 
 /* ---------- 全宽自绘顶栏 ---------- */
@@ -19,7 +19,7 @@
   align-items: center;
   height: 44px;
   padding: 0;
-  background: var(--app-bg);
+  background: var(--app-shell);
   user-select: none;
 }
 
@@ -138,7 +138,7 @@ body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop, .account-ctx-backdrop
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  background: var(--app-bg);
+  background: var(--app-shell);
 }
 
 .shell-rail {
@@ -148,7 +148,7 @@ body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop, .account-ctx-backdrop
   align-items: center;
   width: 68px;
   padding: 6px 0 12px;
-  background: var(--app-bg);
+  background: var(--app-shell);
   user-select: none;
   z-index: 10;
 }
@@ -210,7 +210,7 @@ body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop, .account-ctx-backdrop
   flex: none;
 }
 
-/* ---------- 页面宿主（与左侧栏和顶栏形成 Modrinth App 风格圆角衔接） ---------- */
+/* ---------- 页面宿主（靠近 Γ 状外壳的顶边、左边及左上圆角处以极淡内阴影柔和分隔） ---------- */
 
 .page-host {
   position: relative;
@@ -218,10 +218,30 @@ body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop, .account-ctx-backdrop
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  border-top-left-radius: 20px;
+  background: var(--app-content);
+}
+
+.page-host::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  border-top-left-radius: inherit;
+  box-shadow: var(--shadow-host-inset);
+  pointer-events: none;
+}
+
+/* 深色模式不用内阴影，改为沿顶边、左上圆角与左边的 1px 弧 Γ 状分隔线 */
+:root[data-theme="dark"] .page-host::after {
+  box-shadow: none;
   border-top: 1px solid var(--app-line);
   border-left: 1px solid var(--app-line);
-  border-top-left-radius: 24px;
-  background: var(--app-bg);
+}
+
+/* 左右栏页面：外层沿用外壳色，左栏与右栏纯靠背景色分隔，统一保留外框左上圆角与内阴影 */
+.page-host:has(.split-page) {
+  background: var(--app-shell);
 }
 
 /* 后端错误条：浮在内容上方，不参与布局 */
@@ -250,7 +270,11 @@ body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop, .account-ctx-backdrop
 }
 
 .page-stage.panel {
-  padding: 16px 20px;
+  padding: 12px 16px;
+}
+
+.page-stage.panel:has(.split-page) {
+  padding: 0;
 }
 
 .page-fade {
