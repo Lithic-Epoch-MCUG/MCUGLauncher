@@ -6,7 +6,7 @@
 //!
 //! 语义约定：**服务器不可达不算错误**。DNS 失败、拒绝连接、超时都会返回
 //! `online = false` 并把原因写进 `error`，因为启动器要在列表里显示"离线"，
-//! 而不是弹一个失败对话框。只有地址本身不合法（空主机名）才返回 `Err`。
+//! 而不是弹一个失败对话框。只有地址格式不合法才返回错误。
 
 use std::{
     io::{self, Read, Write},
@@ -85,6 +85,15 @@ pub fn ping_default(address: &str) -> Result<PingReport, String> {
 
 /// 拆分 `host:port`，兼容 IPv6 字面量（`[::1]:25565`）与省略端口。
 pub fn split_address(address: &str) -> Result<(String, u16), String> {
+    let (host, port) = parse_address(address)?;
+    Ok((
+        host.trim_matches(['[', ']']).into(),
+        port.unwrap_or(DEFAULT_PORT),
+    ))
+}
+
+/// 保留 IPv6 方括号和端口是否显式填写，供新旧客户端拼接直连参数。
+pub(crate) fn parse_address(address: &str) -> Result<(&str, Option<u16>), String> {
     let text = address.trim();
     if text.is_empty() {
         return Err("服务器地址为空。".into());
@@ -95,35 +104,49 @@ pub fn split_address(address: &str) -> Result<(String, u16), String> {
         let (host, tail) = rest
             .split_once(']')
             .ok_or_else(|| "IPv6 地址缺少右方括号。".to_string())?;
-        if host.is_empty() {
-            return Err("服务器地址为空。".into());
+        if host.parse::<std::net::Ipv6Addr>().is_err() {
+            return Err("方括号内必须是有效的 IPv6 地址。".into());
         }
-        let port = match tail.strip_prefix(':') {
-            None | Some("") => DEFAULT_PORT,
-            Some(value) => parse_port(value)?,
+        let port = match tail {
+            "" => None,
+            _ => Some(parse_port(
+                tail.strip_prefix(':')
+                    .ok_or("IPv6 地址后只能填写冒号和端口。")?,
+            )?),
         };
-        return Ok((host.to_string(), port));
+        return Ok((&text[..text.len() - tail.len()], port));
     }
 
-    match text.rsplit_once(':') {
-        // 只有一段冒号才是端口分隔；多段说明是没加方括号的 IPv6，视为非法。
-        Some((host, port_text)) if !host.contains(':') => {
-            if host.is_empty() {
-                return Err("服务器地址缺少主机名。".into());
-            }
-            Ok((host.to_string(), parse_port(port_text)?))
+    let (host, port) = match text.split_once(':') {
+        Some((_, port)) if port.contains(':') => {
+            return Err("IPv6 地址需要用方括号括起来，例如 [::1]:25565。".into());
         }
-        Some(_) => Err("IPv6 地址需要用方括号括起来，例如 [::1]:25565。".into()),
-        None => Ok((text.to_string(), DEFAULT_PORT)),
+        Some((host, port)) => (host, Some(parse_port(port)?)),
+        None => (text, None),
+    };
+    if host.is_empty()
+        || host.len() > MAX_HOST_BYTES
+        || host.starts_with('-')
+        || host.trim_end_matches('.').is_empty()
+        || host.starts_with('.')
+        || host.contains("..")
+        || host.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, '[' | ']' | '/' | '\\' | '@' | '?' | '#')
+        })
+    {
+        return Err("请填写有效的主机名或 IP 地址，不要包含协议、路径或空格。".into());
     }
+    Ok((host, port))
 }
 
 fn parse_port(text: &str) -> Result<u16, String> {
     // 端口 0 能被 `u16` 解析，但它不是一个可连接的目标端口，
     // 而 `to_socket_addrs` 会把它当成"由系统分配"，行为与用户预期不符。
     match text.parse::<u16>() {
-        Ok(0) | Err(_) => Err(format!("端口 `{text}` 不是 1-65535 之间的数字。")),
-        Ok(port) => Ok(port),
+        Ok(port) if port != 0 && text.bytes().all(|b| b.is_ascii_digit()) => Ok(port),
+        _ => Err("端口必须是 1–65535 之间的数字。".into()),
     }
 }
 
@@ -449,6 +472,24 @@ mod tests {
 
     #[test]
     fn rejects_malformed_addresses() {
+        for invalid in [
+            "[::1]junk",
+            "[::1]:",
+            "[abc]",
+            "[127.0.0.1]:80",
+            "host:+1",
+            "host:",
+            "host name",
+            "host/path",
+            "user@host",
+            "--port",
+            "host\0name",
+            "host..name",
+            "https://example.org",
+        ] {
+            assert!(split_address(invalid).is_err(), "{invalid:?}");
+        }
+        assert!(split_address(&"a".repeat(MAX_HOST_BYTES + 1)).is_err());
         assert!(split_address("").is_err());
         assert!(split_address("   ").is_err());
         assert!(split_address(":25565").is_err());

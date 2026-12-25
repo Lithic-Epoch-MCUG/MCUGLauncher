@@ -267,7 +267,7 @@ pub(crate) fn prepare_launch(
             .map(|arg| replace_fields(arg, &fields))
             .collect::<io::Result<_>>()?
     };
-    append_game_options(&mut game_args, &options, has_quick_play(version));
+    append_game_options(&mut game_args, &options, has_quick_play(version))?;
     command.args(game_args);
     let legacy_language = version
         .jar
@@ -330,7 +330,11 @@ fn has_quick_play(version: &VersionProfile) -> bool {
     })
 }
 
-fn append_game_options(args: &mut Vec<OsString>, options: &LaunchOptions<'_>, quick_play: bool) {
+fn append_game_options(
+    args: &mut Vec<OsString>,
+    options: &LaunchOptions<'_>,
+    quick_play: bool,
+) -> io::Result<()> {
     for (flag, value) in [("--width", options.width), ("--height", options.height)] {
         if !args.iter().any(|arg| arg == flag) {
             args.extend([flag.into(), value.to_string().into()]);
@@ -339,22 +343,25 @@ fn append_game_options(args: &mut Vec<OsString>, options: &LaunchOptions<'_>, qu
     if options.full_screen && !args.iter().any(|arg| arg == "--fullscreen") {
         args.push("--fullscreen".into());
     }
-    let server = options.server.trim();
+    append_server(args, options.server, quick_play)
+}
+
+fn append_server(args: &mut Vec<OsString>, server: &str, quick_play: bool) -> io::Result<()> {
+    let server = server.trim();
     if server.is_empty() {
-        return;
+        return Ok(());
     }
+    let (host, port) = super::server_ping::parse_address(server)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     if quick_play {
         args.extend(["--quickPlayMultiplayer".into(), server.into()]);
     } else {
-        let address = server.rsplit_once(':').filter(|(host, port)| {
-            (!host.contains(':') || host.ends_with(']')) && port.parse::<u16>().is_ok()
-        });
-        let host = address.map_or(server, |(host, _)| host);
         args.extend(["--server".into(), host.into()]);
-        if let Some((_, port)) = address {
-            args.extend(["--port".into(), port.into()]);
+        if let Some(port) = port {
+            args.extend(["--port".into(), port.to_string().into()]);
         }
     }
+    Ok(())
 }
 
 fn set_language(root: &Path, language: &str) -> io::Result<()> {
@@ -415,6 +422,27 @@ mod option_tests {
             fs::read_to_string(path).unwrap(),
             "version:1\r\nfullscreen:false\r\nlang:zh_cn\r\n"
         );
+    }
+
+    #[test]
+    fn direct_connect_preserves_ipv6_and_rejects_bad_ports() {
+        for quick in [false, true] {
+            let mut args = Vec::new();
+            append_server(&mut args, " ", quick).unwrap();
+            for bad in ["host:0", "host:65536", "[::1]junk", "host:x"] {
+                assert!(append_server(&mut args, bad, quick).is_err());
+            }
+            assert!(args.is_empty());
+            append_server(&mut args, " [::1]:65535 ", quick).unwrap();
+            if quick {
+                assert_eq!(args, ["--quickPlayMultiplayer", "[::1]:65535"])
+            } else {
+                assert_eq!(args, ["--server", "[::1]", "--port", "65535"])
+            }
+        }
+        let mut args = Vec::new();
+        append_server(&mut args, "example.org", false).unwrap();
+        assert_eq!(args, ["--server", "example.org"]);
     }
 
     #[test]
