@@ -1,3 +1,4 @@
+import { useDependencyCheck } from "../shell/DependencyCheck";
 import { useEffect, useMemo, useRef, useState } from "react";
 import checkIcon from "../assets/icons/ui/check.svg";
 import chevronDownIcon from "../assets/icons/ui/chevron-down.svg";
@@ -68,6 +69,7 @@ function accountKindLabel(kind: string): string {
 export default function HomePage() {
   const { openAccount, openInstanceManager } = useNavigation();
   const { notify } = useToast();
+  const checkDependencies = useDependencyCheck();
   const { t } = useI18n();
   const guideMode = useGuideMode();
   const { emitHook } = usePluginExtensions();
@@ -371,8 +373,9 @@ export default function HomePage() {
     submittingRef.current = true;
     setSubmitting(true);
     const launchAccountId = overview.activeAccountId ?? "";
-    emitHook("launch:before", { instanceId: current.id, accountId: launchAccountId });
     try {
+      if (!await checkDependencies(current.id, current.displayName || current.name)) return;
+      emitHook("launch:before", { instanceId: current.id, accountId: launchAccountId });
       const result = await launchGame(current.id, launchAccountId);
       emitHook("launch:after", { instanceId: current.id, accountId: launchAccountId, ok: true });
       const displayName = current.displayName || current.name;

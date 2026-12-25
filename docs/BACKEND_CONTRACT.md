@@ -58,9 +58,14 @@ const overview = await call<ResourceSnapshot<LauncherOverview>>("get_overview");
 | `list_instances` | — | `ResourceSnapshot<InstanceCatalogInfo>` | 当前游戏根目录的本地实例与版本分组 |
 | `list_all_instances` | — | `InstanceCatalogInfo` | 扫描全部已登记游戏目录并合并返回本地实例 |
 | `list_instance_mods` | `instanceId` | `ResourceSnapshot<ModInfo[]>` | 扫描指定已登记本地实例的磁盘模组，允许查询未选中的实例 |
+| `analyze_instance_dependencies` | `instanceId` | `DependencyReportInfo` | 只读检查本地模组依赖及冲突，原版实例直接返回空报告 |
 | `list_servers` | — | `ResourceSnapshot<SavedServerInfo[]>` | 服务器收藏 |
 | `list_bookmarks` | — | `ResourceSnapshot<FavoriteInfo[]>` | 内容收藏 |
 | `select_instance` | `instanceId` | `SavedInfo` | 按稳定 ID 切换当前实例；不存在时返回 `NOT_FOUND` |
+
+官方前端在调用 `launch_game` 或 `launch_to_server` 前调用 `analyze_instance_dependencies`。检查不创建游戏会话或启动任务，不联网、不修改模组。报告的 `scannedMods` 统计启用的 JAR 文件数，`issues` 包含问题等级、模组与依赖 ID、版本要求、已安装版本及相关文件名。错误包括 `missing`、`disabled`、`version`、`duplicate`、`breaks`，警告包括 `conflicts` 和 `unreadable`。
+
+用户确认后复查，报告变化时需重新确认。取消和管理模组均不启动游戏。检查失败时允许继续。第三方前端可按需使用同一命令，原有启动命令保持兼容。该检查不判断兼容桥、Mixin 或运行期行为，也不代替加载器自身的校验。
 
 ### 启动
 

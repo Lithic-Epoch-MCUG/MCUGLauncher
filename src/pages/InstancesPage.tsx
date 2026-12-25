@@ -1,3 +1,4 @@
+import { useDependencyCheck } from "../shell/DependencyCheck";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   applyUninstall as applyUninstallCommand,
@@ -82,6 +83,7 @@ interface InstancesPageProps {
 export default function InstancesPage({ selectedId, onSelectInstance }: InstancesPageProps) {
   const { overview, accounts, instances: instanceCatalog, mods: globalMods, refreshState, refreshSettingsResources } = useLauncher();
   const { notify } = useToast();
+  const checkDependencies = useDependencyCheck();
   const { t } = useI18n();
   const [internalSelected, setInternalSelected] = useState("");
   const selected = selectedId !== undefined ? selectedId : internalSelected;
@@ -287,6 +289,7 @@ export default function InstancesPage({ selectedId, onSelectInstance }: Instance
 
   const launch = async () => {
     if (selected.length === 0) return;
+    if (!await checkDependencies(selected, current?.displayName || current?.name || selected)) return;
     notify(t("instances.preparingLaunch"));
     const result = await launchGame(selected, overview?.activeAccountId ?? accounts?.[0]?.id ?? "");
     notify(t("instances.launchAccepted", { sessionId: result.sessionId }));
