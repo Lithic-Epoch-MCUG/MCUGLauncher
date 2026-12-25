@@ -1,5 +1,6 @@
 //! 使用本地原版文件创建一次性实例，不读取账号或复制用户游戏数据。
 use super::*;
+mod direct_connect;
 mod mod_dependencies;
 use crate::core::{
     game_launch::{LaunchLog, LaunchOptions, offline_profile, prepare_launch},

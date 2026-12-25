@@ -172,25 +172,14 @@ fn ping_host(host: &str, port: u16, timeout: Duration) -> PingReport {
             break;
         }
         match TcpStream::connect_timeout(&address, remaining) {
-            Ok(mut stream) => {
-                // 读/写也用剩余预算，避免连接很快但读包卡住。
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                let read_timeout = if remaining.is_zero() {
-                    timeout
-                } else {
-                    remaining
-                };
-                let _ = stream.set_read_timeout(Some(read_timeout));
-                let _ = stream.set_write_timeout(Some(read_timeout));
-                match request_status(&mut stream, host, port) {
-                    Ok(json) => {
-                        let mut report = parse_status(&json);
-                        report.ping = started.elapsed().as_millis() as i64;
-                        return report;
-                    }
-                    Err(error) => last_error = describe(&error),
+            Ok(mut stream) => match request_status(&mut stream, host, port, deadline) {
+                Ok(json) => {
+                    let mut report = parse_status(&json);
+                    report.ping = started.elapsed().as_millis() as i64;
+                    return report;
                 }
-            }
+                Err(error) => last_error = describe(&error),
+            },
             Err(error) => last_error = describe(&error),
         }
     }
@@ -208,7 +197,12 @@ fn describe(error: &io::Error) -> String {
 }
 
 /// 发送握手 + status 请求，返回 status 响应的 JSON 文本。
-fn request_status(stream: &mut TcpStream, host: &str, port: u16) -> io::Result<String> {
+fn request_status(
+    stream: &mut TcpStream,
+    host: &str,
+    port: u16,
+    deadline: Instant,
+) -> io::Result<String> {
     if host.len() > MAX_HOST_BYTES {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "主机名过长。"));
     }
@@ -229,10 +223,16 @@ fn request_status(stream: &mut TcpStream, host: &str, port: u16) -> io::Result<S
     write_varint(&mut packet, 1);
     write_varint(&mut packet, 0x00);
 
+    stream.set_write_timeout(Some(remaining(deadline)?))?;
     stream.write_all(&packet)?;
     stream.flush()?;
 
-    let length = read_varint(stream)?;
+    let mut body = CountingReader {
+        inner: stream,
+        consumed: 0,
+        deadline,
+    };
+    let length = read_varint(&mut body)?;
     if length < 0 || length as usize > MAX_PACKET_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -242,7 +242,7 @@ fn request_status(stream: &mut TcpStream, host: &str, port: u16) -> io::Result<S
 
     // 包体 = packetId(VarInt) + stringLength(VarInt) + string。
     // 三段消耗的字节数必须正好等于 `length`，否则对端在撒谎。
-    let mut body = CountingReader::new(stream);
+    body.consumed = 0;
     let packet_id = read_varint(&mut body)?;
     if packet_id != 0 {
         return Err(io::Error::new(
@@ -259,6 +259,7 @@ fn request_status(stream: &mut TcpStream, host: &str, port: u16) -> io::Result<S
     }
     let mut buffer = vec![0u8; string_length as usize];
     body.read_exact(&mut buffer)?;
+    remaining(deadline)?;
     if body.consumed != length as usize {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -276,16 +277,21 @@ fn request_status(stream: &mut TcpStream, host: &str, port: u16) -> io::Result<S
 struct CountingReader<'a> {
     inner: &'a mut TcpStream,
     consumed: usize,
+    deadline: Instant,
 }
 
-impl<'a> CountingReader<'a> {
-    fn new(inner: &'a mut TcpStream) -> Self {
-        Self { inner, consumed: 0 }
-    }
+fn remaining(deadline: Instant) -> io::Result<Duration> {
+    deadline
+        .checked_duration_since(Instant::now())
+        .filter(|d| !d.is_zero())
+        .ok_or_else(|| io::ErrorKind::TimedOut.into())
 }
 
 impl std::io::Read for CountingReader<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        // 套接字超时只限制单次读取。分段到达时不能重新获得完整预算。
+        self.inner
+            .set_read_timeout(Some(remaining(self.deadline)?))?;
         let read = self.inner.read(buffer)?;
         self.consumed += read;
         Ok(read)
@@ -373,7 +379,7 @@ fn write_varint(out: &mut Vec<u8>, mut value: i32) {
     }
 }
 
-fn read_varint(stream: &mut impl Read) -> io::Result<i32> {
+pub(crate) fn read_varint(stream: &mut impl Read) -> io::Result<i32> {
     let mut result: u32 = 0;
     for index in 0..5 {
         let mut byte = [0u8; 1];
@@ -597,6 +603,39 @@ mod tests {
             let _ = stream.flush();
         });
         address
+    }
+
+    #[test]
+    fn slow_status_fragments_do_not_reset_the_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let sender = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = [0; 512];
+            let _ = stream.read(&mut request);
+            let json = br#"{"description":"slow"}"#;
+            let mut packet = vec![(json.len() + 2) as u8, 0, json.len() as u8];
+            packet.extend_from_slice(json);
+            for chunk in packet.chunks(3) {
+                if stream.write_all(chunk).is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let started = Instant::now();
+        let report = ping(&address.to_string(), Duration::from_millis(350)).unwrap();
+        let elapsed = started.elapsed();
+        sender.join().unwrap();
+        assert!(
+            !report.online,
+            "分段响应耗时 {elapsed:?}，超过总预算仍显示在线"
+        );
+        assert!(report.error.contains("超时"), "{}", report.error);
+        assert!(elapsed < Duration::from_millis(750), "{elapsed:?}");
     }
 
     #[test]
