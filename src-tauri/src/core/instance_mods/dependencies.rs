@@ -1,5 +1,6 @@
 //! 加载器本地依赖检查，不从文件名推断项目。
 mod ranges;
+mod report;
 use super::metadata::{MAX_ARCHIVE_BYTES, MAX_METADATA_BYTES, entry};
 use serde_json::Value;
 use std::{
@@ -44,6 +45,11 @@ pub(crate) struct Inventory {
     primary: HashSet<String>,
     disabled: HashSet<String>,
     needs: Vec<Requirement>,
+    conflicts: Vec<(Requirement, bool)>,
+    sources: HashMap<String, Vec<String>>,
+    unreadable: Vec<String>,
+    scanned: i64,
+    server_only: bool,
 }
 
 impl Inventory {
@@ -63,6 +69,17 @@ impl Inventory {
             let path = crate::core::paths::existing_child(&dir, &row.file_name())?;
             let item = Self::read(&path, loader)?;
             if active {
+                let filename = row.file_name().to_string_lossy().into_owned();
+                all.scanned += 1;
+                if item.primary.is_empty() && !item.server_only {
+                    all.unreadable.push(filename.clone());
+                }
+                for id in &item.primary {
+                    all.sources
+                        .entry(id.clone())
+                        .or_default()
+                        .push(filename.clone());
+                }
                 all.merge(item)
             } else {
                 all.disabled.extend(item.primary)
@@ -92,6 +109,7 @@ impl Inventory {
         }
         self.primary.extend(item.primary);
         self.needs.extend(item.needs);
+        self.conflicts.extend(item.conflicts);
     }
 
     pub fn add(&mut self, item: Self) -> io::Result<()> {
@@ -134,30 +152,48 @@ impl Inventory {
                 .any(|r| ranges::matches(version, r) != Some(false))
     }
 
-    pub fn problems(&self) -> impl Iterator<Item = String> + '_ {
+    fn unmet(&self) -> impl Iterator<Item = (&Requirement, &'static str)> {
         self.needs.iter().filter_map(|need| {
-            let Requirement {
-                owner,
-                id,
-                ranges,
-                unless,
-            } = need;
-            if builtin(id) || unless.as_ref().is_some_and(|dep| self.unless_matches(dep)) {
+            if builtin(&need.id)
+                || need
+                    .unless
+                    .as_ref()
+                    .is_some_and(|dep| self.unless_matches(dep))
+            {
                 return None;
             }
-            match self.ids.get(id) {
-                None if self.disabled.contains(id) => Some(format!("{owner} 需要已停用的 {id}")),
-                None => Some(format!("{owner} 缺少依赖 {id}")),
+            let kind = match self.ids.get(&need.id) {
+                None if self.disabled.contains(&need.id) => "disabled",
+                None => "missing",
                 Some(v)
-                    if !ranges.is_empty()
-                        && ranges.iter().all(|r| ranges::matches(v, r) == Some(false)) =>
+                    if !need.ranges.is_empty()
+                        && need
+                            .ranges
+                            .iter()
+                            .all(|r| ranges::matches(v, r) == Some(false)) =>
                 {
-                    Some(format!(
-                        "{owner} 需要 {id} {}，当前为 {v}",
-                        ranges.join(" 或 ")
-                    ))
+                    "version"
                 }
-                _ => None,
+                _ => return None,
+            };
+            Some((need, kind))
+        })
+    }
+
+    // 安装事务只阻止已确认缺失的必需依赖。启动前提示单独处理互斥和警告。
+    pub fn problems(&self) -> impl Iterator<Item = String> + '_ {
+        self.unmet().map(|(need, kind)| {
+            let Requirement {
+                owner, id, ranges, ..
+            } = need;
+            match kind {
+                "disabled" => format!("{owner} 需要已停用的 {id}"),
+                "missing" => format!("{owner} 缺少依赖 {id}"),
+                _ => format!(
+                    "{owner} 需要 {id} {}，当前为 {}",
+                    ranges.join(" 或 "),
+                    self.ids[id]
+                ),
             }
         })
     }
@@ -181,7 +217,8 @@ impl Inventory {
             let Some(doc) = quilt.or_else(|| json("fabric.mod.json")) else {
                 return;
             };
-            if doc["environment"] == "server" {
+            if doc["environment"] == "server" || doc["minecraft"]["environment"] == "server" {
+                self.server_only = depth == 0;
                 return;
             }
             let data = doc.get("quilt_loader").unwrap_or(&doc);
@@ -253,6 +290,41 @@ impl Inventory {
                 );
             }
         }
+        for (key, warning) in [("breaks", false), ("conflicts", true)] {
+            if let Some(map) = data[key].as_object() {
+                for (id, raw) in map {
+                    let ranges = constraints(raw);
+                    if !ranges.is_empty() {
+                        self.conflicts.push((
+                            Requirement {
+                                owner: owner.into(),
+                                id: id.clone(),
+                                ranges,
+                                unless: None,
+                            },
+                            warning,
+                        ));
+                    }
+                }
+            }
+            for dep in array(&data[key]) {
+                if let Some(id) = dependency_id(dep) {
+                    let ranges = constraints(&dep["versions"]);
+                    if dep.get("versions").is_some() && ranges.is_empty() {
+                        continue;
+                    }
+                    self.conflicts.push((
+                        Requirement {
+                            owner: owner.into(),
+                            id: id.into(),
+                            ranges,
+                            unless: dep.get("unless").cloned(),
+                        },
+                        warning,
+                    ));
+                }
+            }
+        }
         if let Some(map) = data["depends"].as_object() {
             for (id, r) in map {
                 self.needs.push(Requirement {
@@ -316,11 +388,10 @@ impl Inventory {
                     },
                     |t| t == "required",
                 );
-                if required
-                    && field("side") != Some("SERVER")
+                if field("side") != Some("SERVER")
                     && let Some(id) = field("modId")
                 {
-                    self.needs.push(Requirement {
+                    let rule = Requirement {
                         owner: owner.into(),
                         id: id.into(),
                         unless: None,
@@ -328,7 +399,13 @@ impl Inventory {
                             .map(String::from)
                             .into_iter()
                             .collect(),
-                    })
+                    };
+                    if required {
+                        self.needs.push(rule);
+                    } else if neo && matches!(field("type"), Some("incompatible" | "discouraged")) {
+                        self.conflicts
+                            .push((rule, field("type") == Some("discouraged")));
+                    }
                 }
             }
         }
