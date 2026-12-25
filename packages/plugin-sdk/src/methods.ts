@@ -93,6 +93,9 @@ export const listAllInstances = (kernel: Kernel) => kernel.call("list_all_instan
 export const listInstanceMods = (kernel: Kernel, args: CommandArgs<"list_instance_mods">) =>
   kernel.call("list_instance_mods", args);
 
+export const analyzeInstanceDependencies = (kernel: Kernel, args: CommandArgs<"analyze_instance_dependencies">) =>
+  kernel.call("analyze_instance_dependencies", args);
+
 export const selectInstance = (kernel: Kernel, args: CommandArgs<"select_instance">) =>
   kernel.call("select_instance", args);
 
@@ -277,6 +280,7 @@ export const METHOD_NAMES = {
   list_instances: "listInstances",
   list_all_instances: "listAllInstances",
   list_instance_mods: "listInstanceMods",
+  analyze_instance_dependencies: "analyzeInstanceDependencies",
   list_servers: "listServers",
   list_bookmarks: "listBookmarks",
   select_instance: "selectInstance",
@@ -363,6 +367,7 @@ export const METHOD_FUNCTIONS = {
   list_instances: listInstances,
   list_all_instances: listAllInstances,
   list_instance_mods: listInstanceMods,
+  analyze_instance_dependencies: analyzeInstanceDependencies,
   list_servers: listServers,
   list_bookmarks: listBookmarks,
   select_instance: selectInstance,

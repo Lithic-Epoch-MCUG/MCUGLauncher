@@ -680,6 +680,7 @@ pub fn run() {
             commands::state::list_instances,
             commands::state::list_all_instances,
             commands::instance_mods::list_instance_mods,
+            commands::instance_mods::analyze_instance_dependencies,
             commands::state::list_servers,
             commands::state::list_bookmarks,
             commands::state::select_instance,
