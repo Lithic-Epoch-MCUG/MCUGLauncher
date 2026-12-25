@@ -171,7 +171,7 @@ const DEMO_METHODS = [
   "select_login_profile", "cancel_login", "scan_java", "verify_key", "test_data_source",
   "list_vanilla_versions", "list_loaders", "search_content", "list_content_versions",
   "check_updates", "preview_updates", "apply_updates", "open_folder", "read_log", "pick_file", "pick_folder", "pick_save", "reset_window",
-  "backup_saves", "list_save_backups", "restore_save", "queue_content_version",
+  "backup_saves", "list_instance_saves", "list_save_backups", "restore_save", "queue_content_version", "preview_pack", "confirm_pack",
   "save_recommendations", "save_custom_sources", "use_data_sources", "remove_game_root",
   "set_offline_skin",
 ];
@@ -527,6 +527,42 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
     case "set_offline_skin":
       return saved("演示模式：操作已模拟", []) as T;
 
+    case "list_instance_saves":
+      return [
+        {
+          folder: "survival_world",
+          name: "演示生存世界",
+          lastPlayed: "2026-12-20T12:00:00Z",
+          version: "1.21.4",
+          gameMode: "survival",
+          icon: null,
+          datapacks: ["vanilla_tweaks.zip"],
+        },
+        {
+          folder: "creative_lab",
+          name: "红石实验室",
+          lastPlayed: "2026-12-18T08:30:00Z",
+          version: "1.21.4",
+          gameMode: "creative",
+          icon: null,
+          datapacks: [],
+        },
+      ] as T;
+    case "preview_pack":
+      return {
+        planId: nextId("import-pack"),
+        targetId: text(args, "path") || "demo.mrpack",
+        targetRevision: 1,
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
+        name: "MCUG 轻量生存",
+        root: "C:\\Games",
+        game: "1.21.4",
+        loader: "Fabric",
+        optionalFiles: [
+          { path: "mods/zoomify.jar", fileSize: 524288 },
+          { path: "resourcepacks/fresh-animations.zip", fileSize: 1048576 },
+        ],
+      } as T;
     case "list_save_backups":
       return [{ id: "backup-demo", created: "2026-11-20T12:00:00+08:00", worlds: ["world", "world_nether"] }] as T;
     case "list_vanilla_versions": {

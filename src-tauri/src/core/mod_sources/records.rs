@@ -41,14 +41,29 @@ fn invalid() -> io::Error {
 impl Installed {
     pub fn kind(&self) -> io::Result<ContentKind> {
         ContentKind::parse(&self.category)
-            .filter(|kind| kind.folder().is_some() && kind.valid_file(&self.filename, &self.sha1))
+            .filter(|kind| {
+                (kind.folder().is_some() || *kind == ContentKind::Datapack)
+                    && kind.valid_file(&self.filename, &self.sha1)
+            })
             .ok_or_else(invalid)
     }
 
     /// 记录中的路径仅作比对，实际读写位置由当前实例和受支持的分类决定。
     pub fn verify(&self, root: &Path) -> io::Result<()> {
-        let folder = self.kind()?.folder().ok_or_else(invalid)?;
-        let directory = existing_child(root, OsStr::new(folder))?;
+        let kind = self.kind()?;
+        let directory = if kind == ContentKind::Datapack {
+            let world = self
+                .path
+                .parent()
+                .and_then(Path::parent)
+                .and_then(Path::file_name)
+                .and_then(OsStr::to_str)
+                .ok_or_else(invalid)?;
+            crate::core::saves::world_datapacks_dir(root, world, false)?
+        } else {
+            let folder = kind.folder().ok_or_else(invalid)?;
+            existing_child(root, OsStr::new(folder))?
+        };
         let path = existing_child(&directory, OsStr::new(&self.filename))?;
         if path.as_os_str() != self.path.as_os_str() || !path.is_file() {
             return Err(invalid());

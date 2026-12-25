@@ -24,6 +24,7 @@ export default function PackImport({ open, onOpenChange, standalone, onQueued }:
   const [preview, setPreview] = useState<PackPreviewInfo | null>(null);
   const [name, setName] = useState("");
   const [directory, setDirectory] = useState("");
+  const [selectedOptional, setSelectedOptional] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
@@ -45,6 +46,7 @@ export default function PackImport({ open, onOpenChange, standalone, onQueued }:
 
   const readPreview = useCallback(async (path: string) => {
     setPreview(null);
+    setSelectedOptional([]);
     const result = await previewPack(path);
     setPreview(result);
     setName(result.name);
@@ -75,6 +77,7 @@ export default function PackImport({ open, onOpenChange, standalone, onQueued }:
 
   const close = () => {
     setPreview(null);
+    setSelectedOptional([]);
     setMessage("");
     onOpenChange(false);
   };
@@ -91,11 +94,20 @@ export default function PackImport({ open, onOpenChange, standalone, onQueued }:
 
   const install = () => run(async () => {
     if (!preview || !name.trim() || !directory.trim()) return;
-    const result = await confirmPack(preview.planId, name.trim(), directory.trim());
+    const result = await confirmPack(preview.planId, name.trim(), directory.trim(), selectedOptional);
     close();
     notify(result.message);
     onQueued?.();
   });
+
+  const optionalFiles = preview?.optionalFiles ?? [];
+  const toggleOptional = (path: string) => {
+    setSelectedOptional((prev) =>
+      prev.includes(path) ? prev.filter((item) => item !== path) : [...prev, path],
+    );
+  };
+  const formatBytes = (size: number) =>
+    size >= 1024 * 1024 ? `${(size / (1024 * 1024)).toFixed(1)} MiB` : `${Math.max(1, Math.round(size / 1024))} KiB`;
 
   const content = (
     <section className="pack-import-form">
@@ -115,6 +127,48 @@ export default function PackImport({ open, onOpenChange, standalone, onQueued }:
             <p className="muted" style={{ overflowWrap: "anywhere" }}>{directory}</p>
             <button className="btn ghost" disabled={busy} onClick={() => void chooseDirectory()}>{t("packImport.chooseDir")}</button>
           </div>
+          {optionalFiles.length > 0 ? (
+            <div className="pack-import-field">
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <span>{t("packImport.optionalFilesTitle", { count: optionalFiles.length })}</span>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={busy}
+                    onClick={() => setSelectedOptional(optionalFiles.map((f) => f.path))}
+                  >
+                    {t("packImport.optionalFilesSelectAll")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={busy}
+                    onClick={() => setSelectedOptional([])}
+                  >
+                    {t("packImport.optionalFilesClear")}
+                  </button>
+                </div>
+              </div>
+              <div style={{ maxHeight: 160, overflowY: "auto", display: "grid", gap: 6, padding: "4px 0" }}>
+                {optionalFiles.map((file) => (
+                  <label
+                    key={file.path}
+                    style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={selectedOptional.includes(file.path)}
+                      onChange={() => toggleOptional(file.path)}
+                    />
+                    <span style={{ flex: 1, overflowWrap: "anywhere" }}>{file.path}</span>
+                    <span className="muted" style={{ whiteSpace: "nowrap" }}>{formatBytes(file.fileSize)}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <div className="pack-import-actions">
             <button className="btn primary" disabled={busy || !name.trim() || !directory} onClick={() => void install()}>
               {t("packImport.install")}

@@ -8,12 +8,13 @@
 //! - 复用 `frontends` 模块的安全 zip 解析、路径穿越拦截、identifier 校验与图标读取。
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::{
     frontend::{self, Frontend, FrontendManifest, KERNEL_API_VERSION},
@@ -24,10 +25,33 @@ use crate::{
 pub const STORE_DIR: &str = "plugins";
 /// 原始插件包的存档目录（相对 `plugins/`）。
 const PACKAGES_DIR: &str = "packages";
+/// 安装后写入插件目录的完整性清单文件名（禁止插件包自带）。
+const INTEGRITY_FILE: &str = ".mcugl-integrity.json";
 /// 插件语言包 JSON 单文件上限（2 MiB）。
 const MAX_LOCALE_BYTES: u64 = 2 * 1024 * 1024;
 /// 插件主题 CSS 单文件上限（512 KiB）。
 const MAX_THEME_CSS_BYTES: u64 = 512 * 1024;
+
+/// 规范化的扩展权限清单（细粒度命令权限使用 `command:<kernel_method>` 形式）。
+const KNOWN_PERMISSIONS: &[&str] = &[
+    "kernel:read",
+    "kernel:write",
+    "kernel:launch",
+    "ui:page",
+    "ui:widget",
+    "ui:notify",
+    "ui:navigate",
+    "storage",
+    "hooks",
+];
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginIntegrity {
+    schema_version: u32,
+    package_sha256: String,
+    files: BTreeMap<String, String>,
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -132,7 +156,129 @@ pub struct InstalledPlugin {
     pub icon: Option<PathBuf>,
     pub contributes: PluginContributions,
     pub legacy_frontend: bool,
+    pub sha256: Option<String>,
     pub dir: PathBuf,
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn validate_homepage(raw: &str) -> Result<(), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let parsed = reqwest::Url::parse(trimmed)
+        .map_err(|_| format!("plugin.json 的 homepage 不是合法 URL：{trimmed}"))?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err(format!(
+            "plugin.json 的 homepage 仅允许无凭据的 http/https 地址：{trimmed}"
+        ));
+    }
+    Ok(())
+}
+
+fn validate_extension_permissions(permissions: &mut Vec<String>) -> Result<(), String> {
+    let mut normalized = Vec::with_capacity(permissions.len());
+    let mut seen = HashSet::new();
+    for raw in permissions.iter() {
+        let perm = raw.trim();
+        let valid = if KNOWN_PERMISSIONS.contains(&perm) {
+            true
+        } else if let Some(cmd) = perm.strip_prefix("command:") {
+            crate::commands::kernel::METHODS.contains(&cmd)
+        } else {
+            false
+        };
+        if !valid {
+            return Err(format!(
+                "plugin.json 的 contributes.extension.permissions 包含未受支持或越权的权限：{perm}"
+            ));
+        }
+        if seen.insert(perm.to_owned()) {
+            normalized.push(perm.to_owned());
+        }
+    }
+    normalized.sort();
+    *permissions = normalized;
+    Ok(())
+}
+
+fn collect_file_hashes(
+    root: &Path,
+    dir: &Path,
+    out: &mut BTreeMap<String, String>,
+) -> Result<(), PackageError> {
+    let entries = fs::read_dir(dir)
+        .map_err(|error| PackageError::Io(format!("读取插件目录失败：{error}")))?;
+    for entry in entries {
+        let entry =
+            entry.map_err(|error| PackageError::Io(format!("遍历插件目录失败：{error}")))?;
+        let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .map_err(|error| PackageError::Io(format!("读取文件类型失败：{error}")))?;
+        if file_type.is_symlink() {
+            return Err(PackageError::Invalid("插件目录不允许包含符号链接".into()));
+        }
+        if file_type.is_dir() {
+            collect_file_hashes(root, &path, out)?;
+        } else if file_type.is_file() {
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|_| PackageError::Invalid("计算插件相对路径失败".into()))?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if rel == INTEGRITY_FILE {
+                continue;
+            }
+            let bytes = fs::read(&path)
+                .map_err(|error| PackageError::Io(format!("计算插件文件哈希失败：{error}")))?;
+            out.insert(rel, sha256_hex(&bytes));
+        }
+    }
+    Ok(())
+}
+
+fn read_integrity(dir: &Path) -> Result<Option<PluginIntegrity>, String> {
+    let path = dir.join(INTEGRITY_FILE);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() && meta.len() <= 2 * 1024 * 1024 => {
+            let raw = fs::read_to_string(&path)
+                .map_err(|error| format!("读取插件完整性清单失败：{error}"))?;
+            let parsed: PluginIntegrity = serde_json::from_str(&raw)
+                .map_err(|error| format!("插件完整性清单损坏：{error}"))?;
+            if parsed.schema_version != 1 {
+                return Err("不支持的插件完整性清单版本".into());
+            }
+            Ok(Some(parsed))
+        }
+        Ok(_) => Err("插件完整性清单不是普通文件或体积异常".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("读取插件完整性清单失败：{error}")),
+    }
+}
+
+fn verify_file_integrity(dir: &Path, relative: &str, bytes: &[u8]) -> Result<(), String> {
+    let Some(integrity) = read_integrity(dir)? else {
+        return Ok(());
+    };
+    let normalized = relative.trim().trim_start_matches("./").replace('\\', "/");
+    let expected = integrity
+        .files
+        .get(&normalized)
+        .ok_or_else(|| format!("文件不在插件完整性清单内：{normalized}"))?;
+    let actual = sha256_hex(bytes);
+    if !actual.eq_ignore_ascii_case(expected) {
+        return Err(format!(
+            "插件文件完整性校验失败（可能已被篡改）：{normalized}"
+        ));
+    }
+    Ok(())
 }
 
 fn check_kernel_api(range: &str) -> Result<(), String> {
@@ -179,7 +325,7 @@ pub fn resolve_dir(
     if plugin_manifest_path.is_file() {
         let raw = fs::read_to_string(&plugin_manifest_path)
             .map_err(|error| format!("读取 plugin.json 失败：{error}"))?;
-        let manifest: PluginManifest = serde_json::from_str(&raw)
+        let mut manifest: PluginManifest = serde_json::from_str(&raw)
             .map_err(|error| format!("解析 plugin.json 失败：{error}"))?;
         if manifest.name.trim().is_empty() {
             return Err("plugin.json 缺少有效的 name".into());
@@ -189,6 +335,9 @@ pub fn resolve_dir(
         semver::Version::parse(&version)
             .map_err(|error| format!("plugin.json 的 version 不是合法 semver：{error}"))?;
         check_kernel_api(&manifest.kernel_api)?;
+        if let Some(homepage) = &manifest.homepage {
+            validate_homepage(homepage)?;
+        }
 
         if manifest.contributes.is_empty() {
             return Err("plugin.json 的 contributes 不能为空，至少需声明一项能力".into());
@@ -208,16 +357,30 @@ pub fn resolve_dir(
             }
             ensure_safe_package_file(dir, &theme.css, "contributes.themes[].css")?;
         }
-        for source in &manifest.contributes.login_sources {
+        for source in &mut manifest.contributes.login_sources {
             if source.name.trim().is_empty()
-                || source.api_url.trim().is_empty()
                 || !matches!(source.auth_type.as_str(), "yggdrasil" | "oauth")
             {
                 return Err("plugin.json 的 contributes.loginSources 项无效".into());
             }
+            source.api_url = crate::core::external_auth::normalized_public_root(&source.api_url)
+                .map_err(|_| {
+                    format!(
+                        "plugin.json 的 contributes.loginSources[].apiUrl 必须为公网 HTTPS 地址：{}",
+                        source.api_url
+                    )
+                })?;
         }
-        if let Some(ext) = &manifest.contributes.extension {
+        if let Some(ext) = &mut manifest.contributes.extension {
             ensure_safe_package_file(dir, &ext.entry, "contributes.extension.entry")?;
+            let lower = ext.entry.trim().to_ascii_lowercase();
+            if !(lower.ends_with(".js") || lower.ends_with(".mjs")) {
+                return Err(format!(
+                    "plugin.json 的 contributes.extension.entry 必须是 .js 或 .mjs 模块：{}",
+                    ext.entry
+                ));
+            }
+            validate_extension_permissions(&mut ext.permissions)?;
         }
         if let Some(icon) = &manifest.icon
             && frontends::resolve_icon_file(dir, Some(icon)).is_none()
@@ -228,6 +391,7 @@ pub fn resolve_dir(
         }
 
         let icon = frontends::resolve_icon_file(dir, manifest.icon.as_deref());
+        let sha256 = read_integrity(dir)?.map(|item| item.package_sha256);
         return Ok(InstalledPlugin {
             identifier: manifest.identifier.trim().to_string(),
             name: manifest.name.trim().to_string(),
@@ -239,6 +403,7 @@ pub fn resolve_dir(
             icon,
             contributes: manifest.contributes,
             legacy_frontend: false,
+            sha256,
             dir: dir.to_path_buf(),
         });
     }
@@ -263,6 +428,7 @@ pub fn resolve_dir(
         ));
     }
     let icon = frontends::resolve_icon_file(dir, fe.manifest.icon.as_deref());
+    let sha256 = read_integrity(dir)?.map(|item| item.package_sha256);
     Ok(InstalledPlugin {
         identifier,
         name: fe.manifest.name,
@@ -277,6 +443,7 @@ pub fn resolve_dir(
             ..Default::default()
         },
         legacy_frontend: true,
+        sha256,
         dir: fe.dir,
     })
 }
@@ -345,6 +512,10 @@ pub fn list(data_dir: &Path) -> Result<Vec<InstalledPlugin>, String> {
                 ..Default::default()
             },
             legacy_frontend: true,
+            sha256: read_integrity(&fe.dir)
+                .ok()
+                .flatten()
+                .map(|i| i.package_sha256),
             dir: fe.dir,
         });
     }
@@ -414,7 +585,26 @@ pub fn install(data_dir: &Path, package: &Path) -> Result<InstalledPlugin, Packa
 
     let result = (|| -> Result<InstalledPlugin, PackageError> {
         frontends::extract(&entries, &bytes, &staging)?;
+        if staging.join(INTEGRITY_FILE).exists() {
+            return Err(PackageError::Invalid(format!(
+                "插件包不允许携带保留文件 {INTEGRITY_FILE}"
+            )));
+        }
         let mut plugin = resolve_dir(&staging, None).map_err(PackageError::Invalid)?;
+
+        let package_sha256 = sha256_hex(&bytes);
+        let mut files = BTreeMap::new();
+        collect_file_hashes(&staging, &staging, &mut files)?;
+        let integrity = PluginIntegrity {
+            schema_version: 1,
+            package_sha256: package_sha256.clone(),
+            files,
+        };
+        let integrity_json = serde_json::to_vec_pretty(&integrity)
+            .map_err(|error| PackageError::Io(format!("生成插件完整性清单失败：{error}")))?;
+        fs::write(staging.join(INTEGRITY_FILE), integrity_json)
+            .map_err(|error| PackageError::Io(format!("写入插件完整性清单失败：{error}")))?;
+        plugin.sha256 = Some(package_sha256);
 
         let target = store.join(&plugin.identifier).join(&plugin.version);
         let legacy_target = data_dir
@@ -599,15 +789,24 @@ pub fn read_enabled_plugin_asset(
     if size > 16 * 1024 * 1024 {
         return Err("插件资源文件过大".into());
     }
-    fs::read(&resolved).map_err(|error| error.to_string())
+    let bytes = fs::read(&resolved).map_err(|error| error.to_string())?;
+    verify_file_integrity(&best.dir, relative, &bytes)?;
+    Ok(bytes)
 }
 
-fn read_bounded_utf8(path: &Path, max_bytes: u64) -> Result<String, String> {
-    let meta = fs::metadata(path).map_err(|error| error.to_string())?;
+fn read_bounded_verified_utf8(
+    plugin_dir: &Path,
+    relative: &str,
+    max_bytes: u64,
+) -> Result<String, String> {
+    let path = plugin_dir.join(relative);
+    let meta = fs::metadata(&path).map_err(|error| error.to_string())?;
     if meta.len() > max_bytes {
         return Err(format!("文件超过大小上限（{} B）", max_bytes));
     }
-    fs::read_to_string(path).map_err(|error| error.to_string())
+    let bytes = fs::read(&path).map_err(|error| error.to_string())?;
+    verify_file_integrity(plugin_dir, relative, &bytes)?;
+    String::from_utf8(bytes).map_err(|error| format!("文件不是有效的 UTF-8：{error}"))
 }
 
 /// 读取全部已启用插件的声明式贡献内容（每个 identifier 取已安装的最高 semver 版本）。
@@ -631,10 +830,12 @@ pub fn load_active_contributions(
         };
 
         for locale in &plugin.contributes.locales {
-            let file_path = plugin.dir.join(&locale.file);
-            match read_bounded_utf8(&file_path, MAX_LOCALE_BYTES).and_then(|raw| {
-                serde_json::from_str::<serde_json::Value>(&raw).map_err(|error| error.to_string())
-            }) {
+            match read_bounded_verified_utf8(&plugin.dir, &locale.file, MAX_LOCALE_BYTES).and_then(
+                |raw| {
+                    serde_json::from_str::<serde_json::Value>(&raw)
+                        .map_err(|error| error.to_string())
+                },
+            ) {
                 Ok(mut value) => {
                     // 兼容 `{ "messages": { ... } }` 与扁平 `{ "nav.home": "..." }` 两种结构
                     let messages = if let Some(inner) = value
@@ -670,8 +871,7 @@ pub fn load_active_contributions(
         }
 
         for theme in &plugin.contributes.themes {
-            let file_path = plugin.dir.join(&theme.css);
-            match read_bounded_utf8(&file_path, MAX_THEME_CSS_BYTES) {
+            match read_bounded_verified_utf8(&plugin.dir, &theme.css, MAX_THEME_CSS_BYTES) {
                 Ok(css) => {
                     out.themes.push(ActivePluginTheme {
                         plugin_id: plugin.identifier.clone(),
@@ -702,18 +902,31 @@ pub fn load_active_contributions(
         }
 
         if let Some(ext) = &plugin.contributes.extension {
-            let origin = crate::host_protocol::host_protocol_origin();
-            out.extensions.push(ActivePluginExtension {
-                plugin_id: plugin.identifier.clone(),
-                plugin_name: plugin.name.clone(),
-                version: plugin.version.clone(),
-                entry: ext.entry.clone(),
-                module_url: format!(
-                    "{origin}/plugins/{}/{}?v={}",
-                    plugin.identifier, ext.entry, plugin.version
-                ),
-                permissions: ext.permissions.clone(),
-            });
+            match fs::read(plugin.dir.join(&ext.entry))
+                .map_err(|error| error.to_string())
+                .and_then(|bytes| verify_file_integrity(&plugin.dir, &ext.entry, &bytes))
+            {
+                Ok(()) => {
+                    let origin = crate::host_protocol::host_protocol_origin();
+                    out.extensions.push(ActivePluginExtension {
+                        plugin_id: plugin.identifier.clone(),
+                        plugin_name: plugin.name.clone(),
+                        version: plugin.version.clone(),
+                        entry: ext.entry.clone(),
+                        module_url: format!(
+                            "{origin}/plugins/{}/{}?v={}",
+                            plugin.identifier, ext.entry, plugin.version
+                        ),
+                        permissions: ext.permissions.clone(),
+                    });
+                }
+                Err(reason) => {
+                    eprintln!(
+                        "[mcugl] 跳过完整性校验未通过的插件扩展 {} ({})：{reason}",
+                        plugin.identifier, ext.entry
+                    );
+                }
+            }
         }
     }
 
@@ -929,5 +1142,86 @@ mod tests {
         let asset =
             read_enabled_plugin_asset(temp.path(), "com.example.decl", "ext/index.js").unwrap();
         assert_eq!(asset, b"export function activate() {}");
+
+        // 篡改磁盘上已安装的扩展 JS 后，资源读取与贡献加载都必须拒绝执行。
+        let installed_js = temp
+            .path()
+            .join("plugins/com.example.decl/1.0.0/ext/index.js");
+        fs::write(&installed_js, b"export function activate() { alert(1); }").unwrap();
+        assert!(
+            read_enabled_plugin_asset(temp.path(), "com.example.decl", "ext/index.js").is_err()
+        );
+        let after_tamper =
+            load_active_contributions(temp.path(), &["com.example.decl".into()]).unwrap();
+        assert!(after_tamper.extensions.is_empty());
+    }
+
+    #[test]
+    fn rejects_invalid_permissions_urls_entry_and_spoofed_integrity() {
+        let temp = tempfile::tempdir().unwrap();
+        type ZipEntry<'a> = (&'a str, &'a [u8]);
+        let cases: &[(&str, &[ZipEntry<'_>])] = &[
+            (
+                "bad-perm.mcuglp",
+                &[
+                    (
+                        "plugin.json",
+                        br#"{"identifier":"com.example.badperm","name":"Bad","version":"1.0.0","kernelApi":"^1.0.0","contributes":{"extension":{"entry":"ext/index.js","permissions":["command:install_plugin"]}}}"#,
+                    ),
+                    ("ext/index.js", b"export function activate() {}"),
+                ],
+            ),
+            (
+                "bad-url.mcuglp",
+                &[(
+                    "plugin.json",
+                    br#"{"identifier":"com.example.badurl","name":"Bad","version":"1.0.0","kernelApi":"^1.0.0","contributes":{"loginSources":[{"name":"Local","apiUrl":"http://127.0.0.1:8080/api","authType":"yggdrasil"}]}}"#,
+                )],
+            ),
+            (
+                "bad-homepage.mcuglp",
+                &[
+                    (
+                        "plugin.json",
+                        br#"{"identifier":"com.example.badhome","name":"Bad","version":"1.0.0","kernelApi":"^1.0.0","homepage":"javascript:alert(1)","contributes":{"extension":{"entry":"ext/index.js","permissions":[]}}}"#,
+                    ),
+                    ("ext/index.js", b"export function activate() {}"),
+                ],
+            ),
+            (
+                "bad-ext.mcuglp",
+                &[
+                    (
+                        "plugin.json",
+                        br#"{"identifier":"com.example.badext","name":"Bad","version":"1.0.0","kernelApi":"^1.0.0","contributes":{"extension":{"entry":"ext/index.html","permissions":[]}}}"#,
+                    ),
+                    ("ext/index.html", b"<h1>nope</h1>"),
+                ],
+            ),
+            (
+                "spoof-integrity.mcuglp",
+                &[
+                    (
+                        "plugin.json",
+                        br#"{"identifier":"com.example.spoof","name":"Spoof","version":"1.0.0","kernelApi":"^1.0.0","contributes":{"extension":{"entry":"ext/index.js","permissions":["kernel:read"]}}}"#,
+                    ),
+                    ("ext/index.js", b"export function activate() {}"),
+                    (
+                        ".mcugl-integrity.json",
+                        br#"{"schemaVersion":1,"packageSha256":"00","files":{}}"#,
+                    ),
+                ],
+            ),
+        ];
+
+        for (filename, entries) in cases {
+            let pkg = temp.path().join(filename);
+            fs::write(&pkg, make_zip(entries)).unwrap();
+            let err = install(temp.path(), &pkg).unwrap_err();
+            assert!(
+                matches!(err, PackageError::Invalid(_)),
+                "expected invalid error for {filename}, got {err:?}"
+            );
+        }
     }
 }

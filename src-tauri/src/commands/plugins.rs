@@ -28,6 +28,7 @@ pub struct PluginSummary {
     pub has_icon: bool,
     pub contributes: PluginContributions,
     pub legacy_frontend: bool,
+    pub sha256: Option<String>,
     /// 若提供前端界面，是否为当前选中的前端包。
     pub active_frontend: bool,
     /// 若提供语言包/主题/登录源/扩展等叠加能力，是否处于启用状态。
@@ -78,6 +79,7 @@ fn summary(
         has_icon: item.icon.is_some(),
         contributes: item.contributes.clone(),
         legacy_frontend: item.legacy_frontend,
+        sha256: item.sha256.clone(),
         active_frontend: item.contributes.frontend.is_some()
             && active_frontend == Some(item.identifier.as_str()),
         enabled: item.contributes.has_additive()

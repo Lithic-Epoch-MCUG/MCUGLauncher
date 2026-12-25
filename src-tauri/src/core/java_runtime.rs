@@ -290,7 +290,6 @@ fn collect_java_in_dir(dir: &Path, max_depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
-#[cfg(windows)]
 fn is_likely_java_folder(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     [
@@ -441,23 +440,79 @@ pub fn scan_java_runtimes_with_roots(
         ] {
             collect_java_in_dir(&home.join(rel), depth, &mut candidates);
         }
+        #[cfg(target_os = "linux")]
+        for (rel, depth) in [
+            (".minecraft/runtime", 5),
+            (".local/share/PrismLauncher/java", 4),
+            (
+                ".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/java",
+                4,
+            ),
+            (".local/share/ModrinthApp/meta/java_versions", 4),
+            (".hmcl/java", 5),
+        ] {
+            collect_java_in_dir(&home.join(rel), depth, &mut candidates);
+        }
         #[cfg(target_os = "macos")]
-        collect_java_in_dir(
-            &home.join("Library/Java/JavaVirtualMachines"),
-            3,
-            &mut candidates,
-        );
+        {
+            collect_java_in_dir(
+                &home.join("Library/Java/JavaVirtualMachines"),
+                3,
+                &mut candidates,
+            );
+            for (rel, depth) in [
+                ("Library/Application Support/minecraft/runtime", 5),
+                (
+                    "Library/Application Support/ModrinthApp/meta/java_versions",
+                    4,
+                ),
+                ("Library/Application Support/PrismLauncher/java", 4),
+                ("Library/Application Support/hmcl/java", 5),
+            ] {
+                collect_java_in_dir(&home.join(rel), depth, &mut candidates);
+            }
+        }
     }
 
     #[cfg(target_os = "linux")]
-    collect_java_in_dir(Path::new("/usr/lib/jvm"), 3, &mut candidates);
+    {
+        for dir in [
+            "/usr/lib/jvm",
+            "/usr/lib64/jvm",
+            "/usr/java",
+            "/opt/java",
+            "/opt/jdk",
+        ] {
+            collect_java_in_dir(Path::new(dir), 3, &mut candidates);
+        }
+        if let Ok(entries) = fs::read_dir("/opt") {
+            for entry in entries.flatten() {
+                if entry.file_type().is_ok_and(|ft| ft.is_dir())
+                    && is_likely_java_folder(&entry.file_name().to_string_lossy())
+                {
+                    collect_java_in_dir(&entry.path(), 3, &mut candidates);
+                }
+            }
+        }
+    }
 
     #[cfg(target_os = "macos")]
-    collect_java_in_dir(
-        Path::new("/Library/Java/JavaVirtualMachines"),
-        3,
-        &mut candidates,
-    );
+    {
+        collect_java_in_dir(
+            Path::new("/Library/Java/JavaVirtualMachines"),
+            3,
+            &mut candidates,
+        );
+        for brew_opt in ["/opt/homebrew/opt", "/usr/local/opt"] {
+            if let Ok(entries) = fs::read_dir(brew_opt) {
+                for entry in entries.flatten() {
+                    if is_likely_java_folder(&entry.file_name().to_string_lossy()) {
+                        collect_java_in_dir(&entry.path(), 3, &mut candidates);
+                    }
+                }
+            }
+        }
+    }
 
     #[cfg(windows)]
     {

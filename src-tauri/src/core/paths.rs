@@ -208,33 +208,57 @@ pub(crate) fn rename_noclobber(source: &Path, target: &Path) -> io::Result<()> {
     }
     let error = io::Error::last_os_error();
     match error.raw_os_error() {
-        Some(libc::ENOSYS | libc::EINVAL) => rename_via_hard_link(source, target),
+        Some(libc::ENOSYS | libc::EINVAL | libc::EOPNOTSUPP) => {
+            rename_noclobber_unix_fallback(source, target)
+        }
         _ => Err(error),
     }
-}
-
-#[cfg(target_os = "linux")]
-fn rename_via_hard_link(source: &Path, target: &Path) -> io::Result<()> {
-    fs::hard_link(source, target)?;
-    if let Err(error) = fs::remove_file(source) {
-        let _ = fs::remove_file(target);
-        return Err(error);
-    }
-    Ok(())
 }
 
 #[cfg(target_os = "macos")]
 pub(crate) fn rename_noclobber(source: &Path, target: &Path) -> io::Result<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
 
-    let source = CString::new(source.as_os_str().as_bytes())?;
-    let target = CString::new(target.as_os_str().as_bytes())?;
+    let source_c = CString::new(source.as_os_str().as_bytes())?;
+    let target_c = CString::new(target.as_os_str().as_bytes())?;
     // Both C strings live through the syscall and contain no interior NUL.
-    let result = unsafe { libc::renamex_np(source.as_ptr(), target.as_ptr(), libc::RENAME_EXCL) };
+    let result =
+        unsafe { libc::renamex_np(source_c.as_ptr(), target_c.as_ptr(), libc::RENAME_EXCL) };
     if result == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::ENOTSUP | libc::EINVAL) => rename_noclobber_unix_fallback(source, target),
+        _ => Err(error),
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn rename_noclobber_unix_fallback(source: &Path, target: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(target) {
+        Ok(_) => return Err(conflict()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    if fs::symlink_metadata(source)?.is_dir() {
+        return fs::rename(source, target);
+    }
+    match fs::hard_link(source, target) {
+        Ok(()) => {
+            if let Err(error) = fs::remove_file(source) {
+                let _ = fs::remove_file(target);
+                return Err(error);
+            }
+            Ok(())
+        }
+        Err(error)
+            if error.kind() == io::ErrorKind::Unsupported
+                || matches!(error.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) =>
+        {
+            fs::rename(source, target)
+        }
+        Err(error) => Err(error),
     }
 }
 

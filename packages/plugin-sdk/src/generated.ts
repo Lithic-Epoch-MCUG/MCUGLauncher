@@ -80,9 +80,11 @@ export interface LauncherDTO {
   ContentUpdatesInfo?: ContentUpdatesInfo;
   ContentChangeInfo?: ContentChangeInfo;
   ContentUpdatePreviewInfo?: ContentUpdatePreviewInfo;
+  PackOptionalFileInfo?: PackOptionalFileInfo;
   PackPreviewInfo?: PackPreviewInfo;
   JavaInfo?: JavaInfo;
   ServerPingInfo?: ServerPingInfo;
+  InstanceSaveInfo?: InstanceSaveInfo;
   SaveBackupInfo?: SaveBackupInfo;
   SystemInfoInfo?: SystemInfoInfo;
   KeyResultInfo?: KeyResultInfo;
@@ -1207,6 +1209,19 @@ export interface ContentUpdatePreviewInfo {
   changes: ContentChangeInfo[];
 }
 /**
+ * PackOptionalFileInfo：Modrinth 整合包中的客户端可选文件。
+ */
+export interface PackOptionalFileInfo {
+  /**
+   * 整合包内相对路径。
+   */
+  path: string;
+  /**
+   * 文件字节大小。
+   */
+  fileSize: number;
+}
+/**
  * PackPreviewInfo：通过 Tauri 命令在前后端之间传输的数据对象。
  */
 export interface PackPreviewInfo {
@@ -1242,6 +1257,10 @@ export interface PackPreviewInfo {
    * loader 字段。
    */
   loader: string;
+  /**
+   * 整合包声明的客户端可选文件列表。
+   */
+  optionalFiles?: PackOptionalFileInfo[];
 }
 /**
  * JavaInfo：通过 Tauri 命令在前后端之间传输的数据对象。
@@ -1304,6 +1323,39 @@ export interface ServerPingInfo {
    * error 字段。
    */
   error: string;
+}
+/**
+ * InstanceSaveInfo：实例存档预览信息。
+ */
+export interface InstanceSaveInfo {
+  /**
+   * saves 目录下的文件夹名。
+   */
+  folder: string;
+  /**
+   * level.dat 中的世界显示名称（解析失败时回退文件夹名）。
+   */
+  name: string;
+  /**
+   * 最近游玩时间（UTC RFC3339）。
+   */
+  lastPlayed: string | null;
+  /**
+   * 存档记录的 Minecraft 版本名。
+   */
+  version: string;
+  /**
+   * 默认游戏模式（survival / creative / adventure / spectator 或空串）。
+   */
+  gameMode: string;
+  /**
+   * 存档 icon.png 的 PNG data URL，缺失或无效时为 null。
+   */
+  icon: string | null;
+  /**
+   * 该存档 datapacks 目录下已安装的数据包名称列表。
+   */
+  datapacks: string[];
 }
 /**
  * SaveBackupInfo：通过 Tauri 命令在前后端之间传输的数据对象。

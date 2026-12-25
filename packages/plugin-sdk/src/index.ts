@@ -88,4 +88,14 @@ export type {
   PluginWidgetSlot,
 } from "./extension.js";
 
+export {
+  PLUGIN_PERMISSIONS,
+  createScopedKernel,
+  isCommandPermitted,
+  requiredPermissionForCommand,
+  type BuiltinPluginPermission,
+  type KernelPermissionCategory,
+  type PluginPermission,
+} from "./permissions.js";
+
 export * from "./methods.js";

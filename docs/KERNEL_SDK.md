@@ -1,12 +1,12 @@
 # 前端类型 SDK（`@mcugl/plugin-sdk`）
 
-> 状态：v0.1.1，已独立发布到 npm（`@mcugl/plugin-sdk`），源码维护在 `Ecmon-mc/mcugl-buildtool` 的 `sdk` 分支。
-> 目标读者：写第三方前端的作者、维护内核方法的开发者。
+> 状态：v0.2.0，维护在本仓库 Monorepo 的 `packages/plugin-sdk/`（`@mcugl/plugin-sdk`）。
+> 目标读者：写第三方前端或扩展插件的作者、维护内核方法的开发者。
 > 相关文档：[KERNEL_API_V1.md](KERNEL_API_V1.md)（接口契约）、[FRONTEND_PACKAGE.md](FRONTEND_PACKAGE.md)（打包与分发）、[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md)（开发环境）。
 
 ## 1. 它解决什么
 
-`mcugl.kernel/v1` 已经是稳定的运行期契约：72 个具名命令、snake_case 命令名、camelCase 参数、`ApiError` / `SavedInfo` / 资源快照。SDK 把这份契约变成 TypeScript 类型和一层很薄的传输封装：
+`mcugl.kernel/v1` 已经是稳定的运行期契约：79 个具名命令、snake_case 命令名、camelCase 参数、`ApiError` / `SavedInfo` / 资源快照。SDK 把这份契约变成 TypeScript 类型和一层很薄的传输封装：
 
 - 命令名、参数、返回值都有类型；写错参数在编译期报错，而不是运行期 `UNSUPPORTED`。
 - 错误统一成 `KernelError`（`code` / `message` / `retryable` / `fieldErrors`）。
@@ -48,12 +48,13 @@ try {
 npm install @mcugl/plugin-sdk
 ```
 
-方法表从最初的 66 项扩充到 72 项。v0.1.1 中，`read_cape`、`export_skin` 依次位于 `read_avatar` 与 `start_login` 之间。
+方法表目前已扩充至 79 项（包含 `list_instance_saves`、`list_vanilla_themes`、`get_content_detail`、`analyze_instance_dependencies` 及第三方认证来源管理等）。
 
-在本仓库中可校验已安装 SDK 与 Rust 内核方法表是否一致：
+在本仓库中可校验 SDK 方法表、权限分类与 Rust 内核命令及参数签名是否完全对齐：
 
 ```bash
 npm run sdk:check
+npm run backend:sdk:check
 ```
 
 ## 3. 类型与常量
@@ -61,22 +62,24 @@ npm run sdk:check
 | 导出 | 说明 |
 | --- | --- |
 | `createKernel(options?)` | 创建客户端；`options.transport` 可替换传输实现。 |
-| `kernel.<method>(...args)` | 72 个内核方法各有一个 camelCase 方法，如 `kernel.getOverview()`、`kernel.launchGame({...})`。 |
+| `createScopedKernel(kernel, permissions)` | 为扩展插件创建按声明权限拦截的受控内核代理；未授权或宿主特权命令统一抛出 `AUTH_REQUIRED`。 |
+| `PLUGIN_PERMISSIONS` / `isCommandPermitted` / `requiredPermissionForCommand` | 规范扩展权限清单与命令权限判定工具（与后端 `plugins.rs` 校验一致）。 |
+| `kernel.<method>(...args)` | 79 个内核方法各有一个 camelCase 方法，如 `kernel.getOverview()`、`kernel.launchGame({...})`。 |
 | `kernel.call(name, ...args)` | 按命令名调用：无参命令不传第二个参数，全可选参数的命令可省略；与上面完全等价。 |
 | `kernel.manifest()` | 等价 `kernel.call("kernel_manifest")`，返回 `KernelManifest`。 |
 | `kernel.runtime()` | `window.__MCUGL__`（`apiVersion` / `protocol` / `frontend`），官方前端为 `null`。 |
-| `KERNEL_METHODS` | 72 个内核方法名（与 `kernel_manifest.methods` 同序）。 |
+| `KERNEL_METHODS` | 79 个内核方法名（与 `kernel_manifest.methods` 同序）。 |
 | `METHOD_NAMES` | 命令名 → `kernel` 方法名（如 `get_overview` → `getOverview`），显式表以免压缩器改名。 |
-| `HOST_COMMANDS` | 宿主管理命令：`kernel_manifest`、`list_frontends`、`install_frontend`、`use_frontend`、`remove_frontend`、`reload_frontend`、`read_frontend_icon`。 |
+| `HOST_COMMANDS` | 13 项宿主管理命令（`kernel_manifest`、前端包管理与统一插件管理）。 |
 | `CommandArgsMap` / `CommandResultMap` | 每个命令的参数与返回类型。 |
 | `Snapshot<T>` | `{ epoch, revision, data }` 资源快照。 |
 | `KernelError` | 统一错误类型。 |
 
-`src/generated.ts` 由 `npm run dto:generate` 从 `schemas/*.schema.json` 生成，与启动器前端的 `src/types/generated.ts` 同源，**不要手改**。
+`packages/plugin-sdk/src/generated.ts` 由 `npm run dto:generate` 从 `schemas/*.schema.json` 生成，**不要手改**。
 
 ## 4. `kernel` 上的方法（推荐）
 
-72 个内核方法都挂在 `kernel` 上，方法名是命令名的 camelCase 形式。它们是 `kernel.call` 的绑定版本，**没有额外逻辑**：同样的类型、同样的参数、同样的错误。
+79 个内核方法都挂在 `kernel` 上，方法名是命令名的 camelCase 形式。它们是 `kernel.call` 的绑定版本，**没有额外逻辑**：同样的类型、同样的参数、同样的错误。
 
 ```ts
 import { createKernel } from "@mcugl/plugin-sdk";
@@ -101,11 +104,11 @@ const tasks = await kernel.call("list_tasks");
 | --- | --- |
 | `kernel.getOverview()` | 推荐；类型提示最直接，无需记命令名。 |
 | `kernel.call("get_overview")` | 动态命令、通用调试面板、按命令名配置的批量工具。 |
-| `getOverview(kernel)` | 具名包装（72 个函数，首参 `kernel`），导入即用；等价于 `kernel.getOverview()`。 |
+| `getOverview(kernel)` | 具名包装（79 个函数，首参 `kernel`），导入即用；等价于 `kernel.getOverview()`。 |
 | `METHOD_FUNCTIONS[command](kernel, ...)` | 按命令名查表，键与 `KERNEL_METHODS` 同序。 |
 | `METHOD_NAMES[command]` | 命令名 → `kernel` 方法名；不要用 `Function.name` 推导。 |
 
-函数/方法命名是命令名的 camelCase 形式（`get_overview` → `getOverview`，`queue_content_version` → `queueContentVersion`）。宿主管理命令（`list_frontends` 等）不在 72 个方法内，继续用 `kernel.call(...)`。
+函数/方法命名是命令名的 camelCase 形式（`get_overview` → `getOverview`，`queue_content_version` → `queueContentVersion`）。宿主管理命令（`list_frontends`、`list_plugins` 等）不在 79 个方法内，继续用 `kernel.call(...)`。
 
 ## 5. 传输与演示模式
 

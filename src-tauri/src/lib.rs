@@ -273,7 +273,21 @@ fn create_main_window(
     frontend: Option<&Frontend>,
 ) -> tauri::Result<WebviewWindow> {
     let generation = WINDOW_GENERATION.fetch_add(1, Ordering::Relaxed);
-    let custom = std::env::var_os("MCUGL_WEBVIEW_PROFILE").map(PathBuf::from);
+    let custom = std::env::var_os("MCUGL_WEBVIEW_PROFILE")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+
+    // WebView2 的 0x800700AA profile 锁冲突只发生在 Windows；
+    // macOS（WKWebView）与 Linux（WebKitGTK）除非显式指定环境变量，否则直接使用系统默认存储，
+    // 避免在 .app 包或系统二进制同目录创建无意义的 webview2-profile。
+    if !cfg!(windows) && custom.is_none() {
+        let label = format!("{MAIN_LABEL}-{generation}-0");
+        let window = build_main_window(app, &label, None, frontend)?;
+        let _ = window.show();
+        eprintln!("[mcugl] 主窗口已创建（{DEVICE_OS} 默认 WebView 存储）");
+        return Ok(window);
+    }
+
     let base = webview_profile_base(app);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -725,6 +739,7 @@ pub fn run() {
             #[cfg(desktop)]
             commands::path_picker::pick_folder,
             // 存档
+            commands::saves::list_instance_saves,
             commands::saves::list_save_backups,
             commands::saves::backup_saves,
             commands::saves::restore_save,
@@ -763,8 +778,48 @@ pub fn run() {
             commands::community::refresh_community,
             commands::community::save_recommendations,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if matches!(
+                event,
+                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            ) {
+                shutdown_cleanup(app);
+            }
+        });
+}
+
+fn shutdown_cleanup(app: &AppHandle) {
+    close_frontend_switcher_window(app);
+    core::file_download::wake_waiters();
+    if let Some(backend) = app.try_state::<Backend>()
+        && let Ok(mut data) = backend.data.lock()
+    {
+        let mut active_downloads = 0usize;
+        let mut cancelled_transient = 0usize;
+        for task in &mut data.tasks {
+            if matches!(task.status.as_str(), "queued" | "running" | "paused") {
+                if task.kind == "launch" {
+                    task.status = "cancelled".into();
+                    task.phase = "cancelled".into();
+                    cancelled_transient += 1;
+                } else {
+                    active_downloads += 1;
+                }
+            }
+        }
+        let running_games = data
+            .games
+            .iter()
+            .filter(|game| matches!(game.status.as_str(), "starting" | "running"))
+            .count();
+        if active_downloads > 0 || cancelled_transient > 0 || running_games > 0 {
+            data.log(&format!(
+                "启动器正在退出：保留 {active_downloads} 个可恢复后台任务，已终止 {cancelled_transient} 个准备中任务，{running_games} 个已启动游戏进程将继续独立运行。"
+            ));
+        }
+    }
 }
 
 #[cfg(test)]

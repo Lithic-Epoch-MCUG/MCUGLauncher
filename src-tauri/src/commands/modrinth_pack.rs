@@ -1,12 +1,14 @@
 //! 本地 Modrinth 整合包的预览计划、任务与实例登记。
 
 use std::{
+    collections::HashSet,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
     thread,
 };
 
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, State};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -25,8 +27,8 @@ use crate::{
         vanilla_download::safe_component,
     },
     local_instances,
-    model::{ApiError, PackPreviewInfo, SavedInfo, TaskInfo},
-    runtime::StateResource,
+    model::{ApiError, PackOptionalFileInfo, PackPreviewInfo, SavedInfo, TaskInfo},
+    runtime::{Data, StateResource},
     schema_dto::generated::tasks::ResourceKeyInfo as TaskResourceKey,
     state::Backend,
 };
@@ -38,12 +40,14 @@ pub(crate) struct PackPlan {
     expires: OffsetDateTime,
     settings_revision: u64,
     profile: String,
+    optional_paths: Vec<String>,
     submission: Option<PackSubmission>,
 }
 
 #[derive(Clone)]
 struct PackSubmission {
     destination: PathBuf,
+    optional_files: Vec<String>,
     task_id: String,
 }
 
@@ -62,28 +66,40 @@ pub async fn preview_pack(
     backend: State<'_, Backend>,
     path: String,
 ) -> Result<PackPreviewInfo, ApiError> {
-    let (path, fingerprint, name, request) = tauri::async_runtime::spawn_blocking(move || {
-        let path = PathBuf::from(path);
-        if !path.is_absolute() {
-            return Err(ApiError::validation(
-                "无法预览整合包。",
-                "path",
-                "请选择本地整合包或文件夹。",
-            ));
-        }
-        let path = resolve_archive_path(&path)?;
-        let pack = Archive::open(&path).map_err(|error| {
-            if error.kind() == io::ErrorKind::InvalidData {
-                ApiError::validation("无法预览 Modrinth 整合包。", "path", error.to_string())
-            } else {
-                install_error(error)
+    let (path, fingerprint, name, request, optional_files) =
+        tauri::async_runtime::spawn_blocking(move || {
+            let path = PathBuf::from(path);
+            if !path.is_absolute() {
+                return Err(ApiError::validation(
+                    "无法预览整合包。",
+                    "path",
+                    "请选择本地整合包或文件夹。",
+                ));
             }
-        })?;
-        let request = VersionInstall::from_pack(&pack.manifest.dependencies)?;
-        Ok((path, pack.fingerprint, pack.manifest.name, request))
-    })
-    .await
-    .map_err(|error| download_error("INTERNAL_ERROR", error))??;
+            let path = resolve_archive_path(&path)?;
+            let pack = Archive::open(&path).map_err(|error| {
+                if error.kind() == io::ErrorKind::InvalidData {
+                    ApiError::validation("无法预览 Modrinth 整合包。", "path", error.to_string())
+                } else {
+                    install_error(error)
+                }
+            })?;
+            let request = VersionInstall::from_pack(&pack.manifest.dependencies)?;
+            let optional_files: Vec<PackOptionalFileInfo> = pack
+                .optional_files()
+                .into_iter()
+                .map(|(path, file_size)| PackOptionalFileInfo { path, file_size })
+                .collect();
+            Ok((
+                path,
+                pack.fingerprint,
+                pack.manifest.name,
+                request,
+                optional_files,
+            ))
+        })
+        .await
+        .map_err(|error| download_error("INTERNAL_ERROR", error))??;
 
     let profile = request.profile();
     let name = if safe_component(&name) {
@@ -92,18 +108,18 @@ pub async fn preview_pack(
         profile.clone()
     };
     let (game, loader) = request.pack_details();
+    let optional_paths = optional_files
+        .iter()
+        .map(|item| item.path.clone())
+        .collect();
     let mut plans = backend.pack_plans.lock().unwrap();
     let now = OffsetDateTime::now_utc();
     let (settings_revision, root) = {
         let data = backend.data.lock().unwrap();
         plans.retain(|_, plan| plan.retained(now, &data.tasks));
-        let parent = Path::new(data.state.config.root())
-            .parent()
-            .filter(|path| path.is_dir());
         (
             data.revisions.settings,
-            parent
-                .unwrap_or(backend.config_dir())
+            default_pack_parent(&backend, &data)
                 .to_string_lossy()
                 .into_owned(),
         )
@@ -119,6 +135,7 @@ pub async fn preview_pack(
             expires,
             settings_revision,
             profile,
+            optional_paths,
             submission: None,
         },
     );
@@ -131,7 +148,16 @@ pub async fn preview_pack(
         root,
         game: game.into(),
         loader: loader.into(),
+        optional_files,
     })
+}
+
+pub(super) fn default_pack_parent(backend: &Backend, data: &Data) -> PathBuf {
+    Path::new(data.state.config.root())
+        .parent()
+        .filter(|path| path.is_dir())
+        .unwrap_or_else(|| backend.config_dir())
+        .to_path_buf()
 }
 
 fn resolve_archive_path(path: &Path) -> Result<PathBuf, ApiError> {
@@ -175,8 +201,40 @@ pub fn confirm_pack(
     plan_id: String,
     name: String,
     directory: String,
+    optional_files: Option<Vec<String>>,
 ) -> Result<SavedInfo, ApiError> {
-    submit_pack(app, backend, plan_id, name, directory, None)
+    submit_pack(
+        app,
+        backend,
+        plan_id,
+        name,
+        directory,
+        optional_files.unwrap_or_default(),
+        None,
+    )
+}
+
+fn normalize_optional_files(
+    requested: Vec<String>,
+    allowed: &[String],
+) -> Result<Vec<String>, ApiError> {
+    let allowed_set: HashSet<&str> = allowed.iter().map(String::as_str).collect();
+    let mut selected = Vec::new();
+    let mut seen = HashSet::new();
+    for path in requested {
+        if !allowed_set.contains(path.as_str()) {
+            return Err(ApiError::validation(
+                "整合包可选文件无效。",
+                "optionalFiles",
+                format!("文件不在该整合包的可选列表中：{path}"),
+            ));
+        }
+        if seen.insert(path.clone()) {
+            selected.push(path);
+        }
+    }
+    selected.sort();
+    Ok(selected)
 }
 
 pub(super) fn submit_pack(
@@ -185,6 +243,7 @@ pub(super) fn submit_pack(
     plan_id: String,
     name: String,
     directory: String,
+    optional_files: Vec<String>,
     recovery: Option<(Ticket, [u8; 32])>,
 ) -> Result<SavedInfo, ApiError> {
     let _change = backend.begin_file_change()?;
@@ -212,9 +271,10 @@ pub(super) fn submit_pack(
     let plan = plans
         .get_mut(&plan_id)
         .ok_or_else(|| download_error("PLAN_EXPIRED", "请重新预览整合包。"))?;
+    let selected_optional = normalize_optional_files(optional_files, &plan.optional_paths)?;
     if let Some(submission) = &plan.submission {
-        if destination != submission.destination {
-            return Err(download_error("CONFLICT", "整合包计划已用于其他目标目录。"));
+        if destination != submission.destination || selected_optional != submission.optional_files {
+            return Err(download_error("CONFLICT", "整合包计划已用于其他安装参数。"));
         }
         if data.tasks.iter().any(|task| task.id == submission.task_id) {
             return Ok(accepted(submission.task_id.clone()));
@@ -260,6 +320,7 @@ pub(super) fn submit_pack(
             path: plan.path.clone(),
             fingerprint: plan.fingerprint,
             destination: destination.clone(),
+            optional_files: selected_optional.clone(),
         },
     )?;
     let id = ticket.id.clone();
@@ -284,12 +345,19 @@ pub(super) fn submit_pack(
     let task_id = id.clone();
     let worker_destination = destination.clone();
     let worker_plan = plan.clone();
+    let worker_optional = selected_optional.clone();
     if let Err(error) = thread::Builder::new()
         .name("modrinth-pack-install".into())
         .spawn(move || {
             let ticket = ticket.bind(&app);
             let backend = app.state::<Backend>();
-            let result = run_pack(&backend, worker_plan, &worker_destination, &task_id);
+            let result = run_pack(
+                &backend,
+                worker_plan,
+                &worker_destination,
+                &task_id,
+                &worker_optional,
+            );
             let success = result.is_ok();
             let recoverable = ticket.recoverable();
             let (result, changed) = match result {
@@ -318,6 +386,7 @@ pub(super) fn submit_pack(
     }
     plan.submission = Some(PackSubmission {
         destination,
+        optional_files: selected_optional,
         task_id: id.clone(),
     });
     data.touch(StateResource::Tasks);
@@ -466,30 +535,41 @@ fn installer_finished(root: &Path, profile: &str) -> io::Result<bool> {
     }
 }
 
-fn run_pack(
+pub(super) fn online_fingerprint(sha1: &str) -> [u8; 32] {
+    Sha256::digest(sha1.to_ascii_lowercase().as_bytes()).into()
+}
+
+pub(super) fn install_archive(
     backend: &Backend,
-    plan: PackPlan,
+    archive_path: &Path,
+    owner_fingerprint: [u8; 32],
+    expected_archive_fingerprint: Option<[u8; 32]>,
     destination: &Path,
     task_id: &str,
-) -> Result<Vec<TaskResourceKey>, ApiError> {
+    optional_files: &[String],
+) -> Result<(Vec<TaskResourceKey>, String), ApiError> {
     let report = |phase: &str, progress| report_install(backend, task_id, phase, progress);
     report("readingPack", None).map_err(install_error)?;
-    let mut pack = Archive::open(&plan.path).map_err(install_error)?;
-    if pack.fingerprint != plan.fingerprint {
+    let mut pack = Archive::open(archive_path).map_err(install_error)?;
+    if let Some(expected) = expected_archive_fingerprint
+        && pack.fingerprint != expected
+    {
         return Err(download_error("CONFLICT", "整合包自预览后已发生变化。"));
     }
     let request = VersionInstall::from_pack(&pack.manifest.dependencies)?;
-    let staged = prepare_stage(destination, task_id, &plan.fingerprint).map_err(install_error)?;
+    let profile = request.profile();
+    let staged = prepare_stage(destination, task_id, &owner_fingerprint).map_err(install_error)?;
     let root = game_root(&staged).map_err(install_error)?;
     let downloads_complete = downloads_ready(&staged).map_err(install_error)?;
-    pack.download_files(&root, downloads_complete, &report)
+    let selected: HashSet<String> = optional_files.iter().cloned().collect();
+    pack.download_files(&root, downloads_complete, &selected, &report)
         .map_err(install_error)?;
     if !downloads_complete {
         downloaded(&staged).map_err(install_error)?;
     }
     pack.extract_overrides(&root, &report)
         .map_err(install_error)?;
-    if !installer_finished(&root, &request.profile()).map_err(install_error)? {
+    if !installer_finished(&root, &profile).map_err(install_error)? {
         request
             .run(&minecraft_client()?, &root, backend, &|phase, progress| {
                 let phase = if phase == "committing" {
@@ -502,7 +582,35 @@ fn run_pack(
             .map_err(install_error)?;
     }
     report("committing", None).map_err(install_error)?;
-    publish_pack(backend, &staged, destination)
+    let changed = publish_pack(backend, &staged, destination)?;
+    let instance_id = format!(
+        "local:{}",
+        destination
+            .join(GAME_DIR)
+            .join("versions")
+            .join(profile)
+            .display()
+    );
+    Ok((changed, instance_id))
+}
+
+fn run_pack(
+    backend: &Backend,
+    plan: PackPlan,
+    destination: &Path,
+    task_id: &str,
+    optional_files: &[String],
+) -> Result<Vec<TaskResourceKey>, ApiError> {
+    let (changed, _) = install_archive(
+        backend,
+        &plan.path,
+        plan.fingerprint,
+        Some(plan.fingerprint),
+        destination,
+        task_id,
+        optional_files,
+    )?;
+    Ok(changed)
 }
 
 fn publish_pack(

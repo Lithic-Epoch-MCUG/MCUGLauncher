@@ -101,13 +101,14 @@ export const listContentVersions = (
     loader: options?.loader ?? "",
   });
 
-/** 将资源版本加入下载队列；`mode` 为 instance（安装到实例，需传 `instanceId`）或 local（下载到目录）。 */
+/** 将资源版本加入下载队列；`mode` 为 instance（安装到实例/存档/新整合包）或 local（下载到目录）。 */
 export const queueContentVersion = (
   token: string,
   versionId: string,
   mode = "instance",
   path = "",
   instanceId = "",
+  options?: { world?: string; instanceName?: string },
 ) =>
   call<SavedInfo>("queue_content_version", {
     token,
@@ -115,6 +116,8 @@ export const queueContentVersion = (
     mode,
     path,
     instanceId: instanceId || undefined,
+    world: options?.world?.trim() || undefined,
+    instanceName: options?.instanceName?.trim() || undefined,
   });
 
 /** 收藏或取消收藏资源项目。 */
@@ -156,6 +159,16 @@ export const installLoader = (
 /** 读取整合包预览信息（名称、游戏版本、加载器）。 */
 export const previewPack = (path: string) => call<PackPreviewInfo>("preview_pack", { path });
 
-/** 确认导入整合包到指定目录。 */
-export const confirmPack = (planId: string, name: string, directory: string) =>
-  call<SavedInfo>("confirm_pack", { planId, name, directory });
+/** 确认导入整合包到指定目录，可选传入勾选的可选文件路径列表。 */
+export const confirmPack = (
+  planId: string,
+  name: string,
+  directory: string,
+  optionalFiles?: string[],
+) =>
+  call<SavedInfo>("confirm_pack", {
+    planId,
+    name,
+    directory,
+    optionalFiles: optionalFiles?.length ? optionalFiles : undefined,
+  });

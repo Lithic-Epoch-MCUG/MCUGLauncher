@@ -24,9 +24,9 @@ OAuth 来源可以在本地 `login-sources.json` 中保存可选的 `clientId`�
 
 ## 桌面内核能力限制
 
-OptiFine、LiteLoader 等加载器的安装和启动、内容更新检查与执行尚未接入真实内核，相应命令返回结构化 `UNSUPPORTED` 错误，操作不会执行。外置登录（Yggdrasil / OAuth）已通过 `start_third_party_login` 接入，`start_login` 的 `provider = mua` 仍返回 `UNSUPPORTED`。
+OptiFine、LiteLoader 等加载器的安装和启动尚未接入真实内核，相应命令返回结构化 `UNSUPPORTED` 错误，操作不会执行。内容更新检查与执行（受管资源及 Modrinth 文件哈希识别的手动模组）已接入桌面内核；外置登录（Yggdrasil / OAuth）已通过 `start_third_party_login` 接入，`start_login` 的 `provider = mua` 仍返回 `UNSUPPORTED`。
 
-任务状态使用小写 `queued`、`running`、`paused`、`cancelling`、`succeeded`、`failed`、`cancelled`；`allowedActions` 是后端计算的可执行动作。提交阶段禁止中断，取消请求不等于清理完成，终态才可删除。未知任务返回 `NOT_FOUND`，非法转换返回 `CONFLICT`。任务队列仅在内存中保存，重启重置。
+任务状态使用小写 `queued`、`running`、`paused`、`cancelling`、`succeeded`、`failed`、`cancelled`；`allowedActions` 是后端计算的可执行动作。提交阶段禁止中断，取消请求不等于清理完成，终态才可删除。未知任务返回 `NOT_FOUND`，非法转换返回 `CONFLICT`。可恢复的下载任务通过配置目录下的 `pending-downloads/` 持久记录并在启动时自动恢复；退出时收敛瞬时准备任务，已启动的游戏进程继续独立运行。
 
 `TaskInfo` 包含 `kind`、可空 `instanceId`、`status`、`phase`、可空结构化 `progress`、`allowedActions`、可空 `error/result` 以及 UTC RFC3339 的 `createdAt/updatedAt`。未知总量使用 `progress.total = null`，前端显示不确定进度，不伪造百分比。
 
@@ -94,6 +94,11 @@ const overview = await call<ResourceSnapshot<LauncherOverview>>("get_overview");
 | `read_cape` | `accountId?`, `refresh?` | `string \| null` | 省略账号 ID 时使用当前选择。返回披风图片 URL 或 PNG data URL。离线账号及没有启用披风的微软账号返回 `null` |
 | `export_skin` | `path`, `dataUrl` | `string` | 把 PNG 皮肤写入指定文件并返回成功消息 |
 | `start_login` | `provider`, `account?`, `password?` | `LoginSessionInfo` | 桌面端 `microsoft` 申请设备码，返回 `awaitingAuthorization` 并启动后台轮询。MUA 返回 `UNSUPPORTED` |
+| `start_third_party_login` | `source`, `account?`, `password?` | `LoginSessionInfo` | 通用第三方 Yggdrasil / OAuth 登录入口 |
+| `list_login_sources` | — | `LoginSourceInfo[]` | 读取本地保存的第三方认证来源 |
+| `add_login_source` | `name`, `apiUrl`, `authType`, `preset?` | `LoginSourceInfo` | 新增第三方认证来源（仅接受公网 HTTPS 地址） |
+| `update_login_source` | `id`, `name?`, `apiUrl?`, `preset?` | `LoginSourceInfo` | 更新第三方认证来源与 OAuth 预设 |
+| `remove_login_source` | `id` | `SavedInfo` | 移除第三方认证来源 |
 | `get_login_session` | `authSessionId` | `LoginSessionInfo` | 查询当前进度或终态，未知会话返回 `NOT_FOUND` |
 | `select_login_profile` | `authSessionId`, `profileId?` | `LoginSessionInfo` | 确认外置登录会话的角色，外置登录须提交本会话返回的角色 ID。微软的单一档案自动保存，可用该档案的 UUID 或账号 ID 重复确认，也可省略 `profileId` |
 | `cancel_login` | `authSessionId` | `LoginSessionInfo` | 取消进行中的会话，唤醒并停止轮询。已结束的会话返回原状态 |
@@ -148,6 +153,7 @@ const overview = await call<ResourceSnapshot<LauncherOverview>>("get_overview");
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
+| `list_instance_saves` | `instanceId` | `InstanceSaveInfo[]` | 只读预览指定实例的本地存档列表（解析 `level.dat` 世界名/版本/模式/最近游玩时间、`icon.png` 及已装数据包） |
 | `list_save_backups` | — | `SaveBackupInfo[]` | 存档备份列表 |
 | `backup_saves` | — | `SavedInfo` | 备份当前实例游戏目录中的全部世界 |
 | `restore_save` | `id`, `world` | `SavedInfo` | 恢复一个世界，同名时另存副本 |
@@ -167,18 +173,20 @@ const overview = await call<ResourceSnapshot<LauncherOverview>>("get_overview");
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
-| `search_content` | `category`, `query`, `game?`, `loader?` | `ContentSearchResult` | 桌面端默认查询 Modrinth 模组索引，每次最多 100 条，供页面分页 |
+| `search_content` | `category`, `query`, `game?`, `loader?`, `gameVersions?`, `loaders?`, `excludedLoaders?`, `categories?`, `excludedCategories?` | `ContentSearchResult` | 桌面端默认查询 Modrinth（支持模组、整合包、资源包、光影、数据包），每次最多 100 条 |
+| `get_content_detail` | `id` | `ContentDetailInfo` | 读取 Modrinth 项目完整 Markdown 简介、图库、协议与外链 |
 | `list_content_versions` | `id`, `requestId?`, `game?`, `loader?` | `ResourceVersionsInfo` | 按项目 ID 查询对应来源，返回真实版本、文件名和十分钟有效的令牌 |
-| `queue_content_version` | `token`, `versionId`, `mode?`, `path?`, `instanceId?` | `SavedInfo` | `mode=local` 下载到指定现有目录，`mode=instance` 安装到 `instanceId` 指定的实例 `mods/`，`entityIds` 包含任务 ID |
+| `queue_content_version` | `token`, `versionId`, `mode?`, `path?`, `instanceId?`, `world?`, `instanceName?` | `SavedInfo` | `mode=local` 下载到指定目录；`mode=instance` 支持安装模组/资源包/光影到实例、传入 `world` 安装数据包到指定存档 `datapacks/`、或对在线整合包直接安装为独立实例（可用 `instanceName` 自定义名称） |
 | `toggle_bookmark` | `id`, `name`, `description`, `kind` | `SavedInfo` | 收藏/取消收藏，推送 `state` |
 | `list_vanilla_versions` | — | `VanillaVersionInfo[]` | 桌面端从 Mojang 或 BMCLAPI 获取原版版本清单 |
-| `install_vanilla` | `minecraftVersion` | `SavedInfo` | 在当前游戏目录提交原版安装任务，以版本 ID 为实例名，`entityIds` 包含任务 ID |
+| `list_vanilla_themes` | `forceRefresh?` | `Record<string, string>` | 读取原版版本中文主题映射（带本地缓存） |
+| `install_vanilla` | `minecraftVersion`, `instanceName?` | `SavedInfo` | 在当前游戏目录提交原版安装任务，默认以版本 ID 为实例名，`entityIds` 包含任务 ID |
 | `list_loaders` | `minecraftVersion`, `loader` | `LoaderListInfo` | NeoForge、Forge、Fabric 和 Quilt 从各自的官方索引查询兼容版本 |
-| `install_loader` | `minecraftVersion`, `loader`, `loaderVersion` | `SavedInfo` | 桌面端提交加载器安装，`entityIds` 包含任务 ID |
-| `preview_pack` | `path` | `PackPreviewInfo` | 读取本地 Modrinth 整合包文件，或包含单个 `.mrpack` 或 `.zip` 文件的目录。返回包名、游戏版本、加载器、建议安装父目录和十分钟有效的计划 |
-| `confirm_pack` | `planId`, `name`, `directory` | `SavedInfo` | 在已存在的父目录下提交整合包安装，`entityIds` 包含任务 ID |
+| `install_loader` | `minecraftVersion`, `loader`, `loaderVersion`, `instanceName?` | `SavedInfo` | 桌面端提交加载器安装，`entityIds` 包含任务 ID |
+| `preview_pack` | `path` | `PackPreviewInfo` | 读取本地 Modrinth 整合包文件，或包含单个 `.mrpack` 或 `.zip` 文件的目录。返回包名、游戏版本、加载器、可选文件列表 `optionalFiles`、建议安装父目录和十分钟有效的计划 |
+| `confirm_pack` | `planId`, `name`, `directory`, `optionalFiles?` | `SavedInfo` | 在已存在的父目录下提交整合包安装（可选传入勾选的可选文件路径列表），`entityIds` 包含任务 ID |
 
-Modrinth 整合包计划绑定压缩包内容和设置修订。确认后创建 `installPack` 任务。对同一计划和目标重复确认会返回原任务 ID，安装失败或取消后可重新预览并提交。后端在目标父目录暂存游戏与客户端文件，安装成功后将 `directory/name/.minecraft` 登记为独立游戏目录。通过 `list_tasks` 获取任务结果和实例 ID，通过 `list_all_instances` 查找新实例。选择新游戏目录后可使用现有实例启动接口。已有同名目录会返回 `CONFLICT`。第一版下载客户端必需文件，跳过可选和服务端专用文件。
+Modrinth 整合包计划绑定压缩包内容和设置修订，并在 `optionalFiles` 中列出所有客户端可选文件。确认后创建 `installPack` 任务，下载全部必需文件及用户勾选的可选文件（跳过服务端专用与未勾选文件）。对同一计划、目标与可选文件集合重复确认会返回原任务 ID，安装失败或取消后可重新预览并提交。后端在目标父目录暂存游戏与客户端文件，安装成功后将 `directory/name/.minecraft` 登记为独立游戏目录。通过 `list_tasks` 获取任务结果和实例 ID，通过 `list_all_instances` 查找新实例。选择新游戏目录后可使用现有实例启动接口。已有同名目录会返回 `CONFLICT`。
 
 原版任务通过 `list_tasks` 返回按文件计数的进度。文件下载遇到连接失败、超时、响应中断或服务器临时错误时最多重试两次。暂停与取消在当前一批文件处理结束后生效。安装完成后，当前目录仍为任务目标时会刷新实例清单。已有同名实例会返回 `CONFLICT`。任务暂存于当前运行期，重新提交时会复用已经校验过的公共文件。
 
@@ -214,7 +222,7 @@ Modrinth 模组搜索直接按关键词、游戏版本和加载器筛选，列�
 
 保存要求实例存在且令牌匹配。空实例 ID、令牌错误、数值越界和 JVM 参数引号未闭合返回 `VALIDATION_ERROR`，实例不存在返回 `NOT_FOUND`，读写失败返回 `IO_ERROR`。省略 `inherit` 等同于 `false`。启用继承时仅删除该实例的覆盖，全局配置独立保存。
 
-`launch_game` 使用有效设置选择 Java、配置最大堆内存和窗口尺寸，以及追加 JVM 参数。启用全屏时传入 `--fullscreen`。启用自动中文时更新游戏目录的 `options.txt` 语言项，关闭时沿用该文件当前的语言。同游戏目录的实例共用此文件。非空 `server` 启动时传入旧版 `--server`（指定端口时另传 `--port`）或新版 `--quickPlayMultiplayer`。`windowTitle` 与 `autoMemory` 可保存和读取，运行时分别沿用游戏原标题和指定的 `ramMb`。
+`launch_game` 使用有效设置选择 Java、配置最大堆内存和窗口尺寸，以及追加 JVM 参数。开启 `autoMemory` 时，后端读取本机物理总内存与可用内存，预留系统开销并按原版/模组加载器上限自动计算 `-Xmx`（探测失败时回退 `ramMb`）；关闭时使用指定的 `ramMb`。非空 `windowTitle`（校验无控制字符且 ≤ 120 字）在三平台透传 `-Dminecraft.window.title`，Windows 额外通过 Win32 `SetWindowTextW` 实时刷新游戏窗口标题。macOS 启动旧版游戏自动补齐 `-XstartOnFirstThread`。启用全屏时传入 `--fullscreen`。启用自动中文时更新游戏目录的 `options.txt` 语言项，关闭时沿用该文件当前的语言。同游戏目录的实例共用此文件。非空 `server` 启动时传入旧版 `--server`（指定端口时另传 `--port`）或新版 `--quickPlayMultiplayer`。
 
 ### 社区
 
@@ -242,7 +250,7 @@ Modrinth 模组搜索直接按关键词、游戏版本和加载器筛选，列�
 
 ## 4. 内核与演示模式
 
-桌面端由 `state::Backend::open` 创建 `runtime::Data`，加载真实配置、账号和本地实例。任务和游戏会话从空状态开始。配置目录的 `servers.json`、`bookmarks.json` 和 `recommendations.json` 分别保存服务器、内容收藏和本地推荐。社区刷新读取本地快照。内容搜索仅支持 Mod，未接入的分类或加载器返回 `UNSUPPORTED`。
+桌面端由 `state::Backend::open` 创建 `runtime::Data`，加载真实配置、账号和本地实例。任务和游戏会话从空状态开始（随后自动恢复 `pending-downloads/` 中未完成的可恢复任务）。配置目录的 `servers.json`、`bookmarks.json` 和 `recommendations.json` 分别保存服务器、内容收藏和本地推荐。社区刷新同步远端索引并在失败时回退本地缓存。内容搜索支持 Modrinth 的模组、整合包、资源包、光影与数据包，未接入的分类或加载器返回 `UNSUPPORTED`。
 
 1. 演示数据和模拟命令放在 `src/demo/`，由 Vite 的 `demo` 模式加载。
 2. 按领域逐个替换 `src-tauri/src/commands/*.rs` 中的命令实现，保持命令名、参数名与返回类型不变；

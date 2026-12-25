@@ -13,7 +13,8 @@ use tauri::{AppHandle, Manager, State};
 
 use super::{
     download_recovery::{Job, Ticket},
-    generated_id, instance_mods,
+    generated_id, instance_mods, modrinth_pack,
+    vanilla::{download_error, finish_install, install_error},
 };
 use crate::{
     core::{
@@ -21,6 +22,7 @@ use crate::{
         instance_mods as mod_files,
         mod_sources::{ContentKind, ModVersion, archive, download_client, records},
         paths::{same_filename, validate_filename},
+        vanilla_download::safe_component,
     },
     model::{ApiError, ResourceKeyInfo, SavedInfo, TaskInfo, TaskProgressInfo},
     runtime::{Data, StateResource},
@@ -76,6 +78,7 @@ impl ModDownloadState {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn queue_content_version(
     app: AppHandle,
     backend: State<'_, Backend>,
@@ -84,26 +87,243 @@ pub fn queue_content_version(
     mode: Option<String>,
     path: Option<String>,
     instance_id: Option<String>,
+    world: Option<String>,
+    instance_name: Option<String>,
 ) -> Result<SavedInfo, ApiError> {
     if !token.starts_with("mod-versions-") {
         return Err(ApiError::unsupported("queue_content_version"));
     }
-    let local_folder = match mode.as_deref() {
-        Some("instance") => None,
-        Some("local") => Some(local_folder(path.as_deref())?),
-        _ => {
-            return Err(error(
-                "UNSUPPORTED",
-                "不支持的下载模式，请选择安装到实例或下载到目录。",
-            ));
-        }
-    };
     let version = backend
         .mod_downloads
         .lock()
         .unwrap()
         .version(&token, &version_id)?;
-    submit_content(app, backend, version, local_folder, instance_id, None)
+    match mode.as_deref() {
+        Some("instance") if version.kind == ContentKind::Modpack => {
+            submit_online_pack(app, backend, version, path, instance_name, None)
+        }
+        Some("instance") => submit_content(app, backend, version, None, instance_id, world, None),
+        Some("local") => {
+            let folder = local_folder(path.as_deref())?;
+            submit_content(app, backend, version, Some(folder), None, None, None)
+        }
+        _ => Err(error(
+            "UNSUPPORTED",
+            "不支持的下载模式，请选择安装到实例或下载到目录。",
+        )),
+    }
+}
+
+fn default_online_pack_name(version: &ModVersion) -> String {
+    let raw = version
+        .file
+        .filename
+        .strip_suffix(".mrpack")
+        .or_else(|| version.file.filename.strip_suffix(".MRPACK"))
+        .unwrap_or(&version.name)
+        .trim();
+    let cleaned: String = raw
+        .chars()
+        .map(|ch| {
+            if ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+            {
+                '-'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches('.');
+    if safe_component(trimmed) {
+        trimmed.to_owned()
+    } else {
+        let fallback = version.id.replace(':', "-");
+        if safe_component(&fallback) {
+            fallback
+        } else {
+            "modpack".into()
+        }
+    }
+}
+
+pub(super) fn submit_online_pack(
+    app: AppHandle,
+    backend: State<'_, Backend>,
+    version: ModVersion,
+    parent_path: Option<String>,
+    instance_name: Option<String>,
+    recovery: Option<Ticket>,
+) -> Result<SavedInfo, ApiError> {
+    let _change = backend.begin_file_change()?;
+    if version.kind != ContentKind::Modpack
+        || !version
+            .kind
+            .valid_file(&version.file.filename, &version.file.sha1)
+    {
+        return Err(error("INVALID_FILE", "整合包文件名或校验值无效。"));
+    }
+    let name = match instance_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(custom) => {
+            if !safe_component(custom) {
+                return Err(ApiError::validation(
+                    "无法安装整合包。",
+                    "instanceName",
+                    "实例名称不能用作目录名。",
+                ));
+            }
+            custom.to_owned()
+        }
+        None => default_online_pack_name(&version),
+    };
+    let explicit_parent = parent_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let mut store = backend.mod_downloads.lock().unwrap();
+    let mut data = backend.data.lock().unwrap();
+    let parent = match explicit_parent {
+        Some(dir) => local_folder(Some(dir))?,
+        None => modrinth_pack::default_pack_parent(&backend, &data)
+            .canonicalize()
+            .map_err(install_error)?,
+    };
+    let destination = parent.join(&name);
+    if recovery
+        .as_ref()
+        .is_some_and(|ticket| ticket.target != destination)
+    {
+        return Err(download_error("CONFLICT", "整合包目标路径已变更。"));
+    }
+    match fs::symlink_metadata(&destination) {
+        Ok(_) => return Err(download_error("CONFLICT", "同名整合包目录已存在。")),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(install_error(err)),
+    }
+    if let Some(task_id) = store.busy(&destination) {
+        return Err(error(
+            "BUSY",
+            format!("此整合包已有安装任务（{task_id}）。"),
+        ));
+    }
+    let ticket = Ticket::start(
+        &backend,
+        "install-pack",
+        recovery,
+        Job::OnlinePack {
+            version: Box::new(version.clone()),
+            destination: destination.clone(),
+        },
+    )?;
+    let id = ticket.id.clone();
+    data.tasks.retain(|task| task.id != id);
+    let now = timestamp();
+    data.tasks.insert(
+        0,
+        TaskInfo {
+            id: id.clone(),
+            name: format!("安装整合包 {name}"),
+            kind: "installPack".into(),
+            instance_id: None,
+            status: ticket.status(),
+            phase: "waiting".into(),
+            created_at: now.clone(),
+            updated_at: now,
+            ..Default::default()
+        },
+    );
+    store.active.insert(destination.clone(), id.clone());
+    let worker_id = id.clone();
+    let worker_destination = destination.clone();
+    if let Err(failure) = thread::Builder::new()
+        .name("online-pack-install".into())
+        .spawn(move || {
+            let ticket = ticket.bind(&app);
+            run_online_pack(&app, &worker_id, &worker_destination, &version, ticket);
+        })
+    {
+        data.tasks.retain(|task| task.id != id);
+        store.active.remove(&destination);
+        return Err(error("INTERNAL_ERROR", failure));
+    }
+    data.touch(StateResource::Tasks);
+    Ok(SavedInfo::changed(
+        format!("已提交整合包安装任务「{name}」。"),
+        vec![ResourceKeyInfo {
+            kind: "tasks".into(),
+            instance_id: None,
+        }],
+        vec![id],
+    ))
+}
+
+fn run_online_pack(
+    app: &AppHandle,
+    task_id: &str,
+    destination: &Path,
+    version: &ModVersion,
+    ticket: Ticket,
+) {
+    let backend = app.state::<Backend>();
+    let result = (|| -> Result<(Vec<TaskResource>, String), ApiError> {
+        phase(&backend, task_id, "downloading")?;
+        let parent = destination
+            .parent()
+            .ok_or_else(|| download_error("IO_ERROR", "无法确定整合包父目录。"))?;
+        let client =
+            download_client().map_err(|failure| error("NETWORK_ERROR", failure.without_url()))?;
+        let integrity = FileIntegrity {
+            size: Some(version.file.size),
+            sha1: &version.file.sha1,
+        };
+        let staged =
+            stage_file(&client, version.file.url.as_str(), parent, &integrity).map_err(io_error)?;
+        phase(&backend, task_id, "verifying")?;
+        archive::validate(staged.path(), ContentKind::Modpack).map_err(|failure| {
+            error("INVALID_ARCHIVE", format!("整合包结构校验失败：{failure}"))
+        })?;
+        let owner_fp = modrinth_pack::online_fingerprint(&version.file.sha1);
+        modrinth_pack::install_archive(
+            &backend,
+            staged.path(),
+            owner_fp,
+            None,
+            destination,
+            task_id,
+            &[],
+        )
+    })();
+
+    let mut store = backend.mod_downloads.lock().unwrap();
+    let mut data = backend.data.lock().unwrap();
+    store.active.remove(destination);
+    let success = result.is_ok();
+    let recoverable = ticket.recoverable();
+    let cancelled = data
+        .tasks
+        .iter()
+        .any(|task| task.id == task_id && task.status == "cancelling");
+    let (finish_res, changed, entity_id) = match result {
+        Ok((changed, instance_id)) => (Ok(()), changed, instance_id),
+        Err(err) => (Err(err), Vec::new(), String::new()),
+    };
+    finish_install(&mut data, task_id, entity_id, finish_res, changed);
+    if !success
+        && !cancelled
+        && recoverable
+        && let Some(task) = data.tasks.iter_mut().find(|task| task.id == task_id)
+    {
+        task.phase = super::download_recovery::RETRY_PHASE.into();
+    }
+    ticket.finish(success, cancelled);
+    drop(ticket);
+    let tasks = data.tasks.clone();
+    drop(data);
+    drop(store);
+    super::emit(app, super::EVENT_TASKS, tasks);
 }
 
 pub(super) fn submit_content(
@@ -112,6 +332,7 @@ pub(super) fn submit_content(
     version: ModVersion,
     local_folder: Option<PathBuf>,
     instance_id: Option<String>,
+    world: Option<String>,
     recovery: Option<Ticket>,
 ) -> Result<SavedInfo, ApiError> {
     let _change = backend.begin_file_change()?;
@@ -134,42 +355,74 @@ pub(super) fn submit_content(
     } else {
         None
     };
+    let target_world = if local_folder.is_none() && version.kind == ContentKind::Datapack {
+        Some(
+            world
+                .as_deref()
+                .map(str::trim)
+                .filter(|w| !w.is_empty())
+                .ok_or_else(|| {
+                    ApiError::validation("无法安装数据包。", "world", "请选择目标存档世界。")
+                })?
+                .to_owned(),
+        )
+    } else {
+        None
+    };
 
     let mut store = backend.mod_downloads.lock().unwrap();
     let (task_kind, label) = version.kind.task();
     let mut data = backend.data.lock().unwrap();
-    let (destination, instance, target_label, recover_existing) =
-        if let Some(folder) = local_folder {
-            (folder.join(&version.file.filename), None, None, false)
-        } else {
-            let raw_id = raw_id.expect("instance mode has a validated ID");
-            if version.kind.folder().is_none() {
-                return Err(ApiError::validation(
-                    format!("{label}仅支持本地下载。"),
-                    "mode",
-                    "请选择下载目录。",
-                ));
+    let (destination, instance, target_label, recover_existing) = if let Some(folder) = local_folder
+    {
+        (folder.join(&version.file.filename), None, None, false)
+    } else {
+        let raw_id = raw_id.expect("instance mode has a validated ID");
+        if version.kind.folder().is_none() && version.kind != ContentKind::Datapack {
+            return Err(ApiError::validation(
+                format!("{label}仅支持本地下载。"),
+                "mode",
+                "请选择下载目录。",
+            ));
+        }
+        check_instance(&data, raw_id, &version)?;
+        let (instance_dir, label) = resolve_instance(&data, raw_id)?;
+        let root = mod_files::game_dir(&instance_dir)
+            .map_err(|failure| instance_mods::file_error("instanceId", failure))?;
+        let name = OsStr::new(&version.file.filename);
+        let (destination, recover_existing) = if let Some(world_name) = &target_world {
+            match &recovery {
+                Some(ticket) => mod_files::datapack_recovery_destination(
+                    &root,
+                    world_name,
+                    name,
+                    &ticket.target,
+                ),
+                None => mod_files::datapack_destination(&root, world_name, name)
+                    .map(|path| (path, false)),
             }
-            check_instance(&data, raw_id, &version)?;
-            let (instance_dir, label) = resolve_instance(&data, raw_id)?;
-            let root = mod_files::game_dir(&instance_dir)
-                .map_err(|failure| instance_mods::file_error("instanceId", failure))?;
-            let name = OsStr::new(&version.file.filename);
-            let (destination, recover_existing) = match &recovery {
+            .map_err(|failure| instance_mods::file_error("world", failure))?
+        } else {
+            match &recovery {
                 Some(ticket) => {
                     mod_files::recovery_destination(&root, name, version.kind, &ticket.target)
                 }
                 None => mod_files::content_destination(&root, name, version.kind)
                     .map(|path| (path, false)),
             }
-            .map_err(|failure| instance_mods::file_error("filename", failure))?;
-            (
-                destination,
-                Some((raw_id.to_string(), root)),
-                Some(label),
-                recover_existing,
-            )
+            .map_err(|failure| instance_mods::file_error("filename", failure))?
         };
+        let display_target = match &target_world {
+            Some(world_name) => format!("{label} / {world_name}"),
+            None => label,
+        };
+        (
+            destination,
+            Some((raw_id.to_string(), root)),
+            Some(display_target),
+            recover_existing,
+        )
+    };
     if let Some(task_id) = store.busy(&destination) {
         return Err(error("BUSY", format!("此文件已有下载任务（{task_id}）。")));
     }
@@ -184,6 +437,7 @@ pub(super) fn submit_content(
             version: Box::new(version.clone()),
             destination: destination.clone(),
             instance_id: raw_id.map(str::to_owned),
+            world: target_world.clone(),
         },
     )?;
     let id = ticket.id.clone();
@@ -230,6 +484,7 @@ pub(super) fn submit_content(
                 &worker_destination,
                 &version,
                 instance.as_ref(),
+                target_world.as_deref(),
                 recover_existing,
                 ticket,
             );
@@ -241,7 +496,7 @@ pub(super) fn submit_content(
     }
     data.touch(StateResource::Tasks);
     let message = match target_label {
-        Some(target) => format!("已提交{label}安装任务，目标实例「{target}」。"),
+        Some(target) => format!("已提交{label}安装任务，目标「{target}」。"),
         None => format!("{label}下载已提交。"),
     };
     Ok(SavedInfo::changed(message, changed, vec![id]))
@@ -321,12 +576,14 @@ pub(super) fn local_folder(path: Option<&str>) -> Result<PathBuf, ApiError> {
     Ok(folder)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
     app: &AppHandle,
     task_id: &str,
     destination: &Path,
     version: &ModVersion,
     instance: Option<&(String, PathBuf)>,
+    world: Option<&str>,
     recover_existing: bool,
     ticket: Ticket,
 ) {
@@ -343,6 +600,7 @@ fn run(
             destination,
             version,
             instance.map(|(_, root)| root.as_path()),
+            world,
             recover_existing,
         )
         .and_then(|()| {
@@ -481,6 +739,7 @@ fn stage_and_publish(
     destination: &Path,
     version: &ModVersion,
     instance_root: Option<&Path>,
+    world: Option<&str>,
     recover_existing: bool,
 ) -> Result<(), ApiError> {
     phase(backend, task_id, "downloading")?;
@@ -495,13 +754,23 @@ fn stage_and_publish(
     };
     if recover_existing && let Some(root) = instance_root {
         phase(backend, task_id, "verifying")?;
-        let (existing, present) = mod_files::recovery_destination(
-            root,
-            OsStr::new(&file.filename),
-            version.kind,
-            destination,
-        )
-        .map_err(|failure| instance_mods::file_error("filename", failure))?;
+        let (existing, present) = if let Some(world_name) = world {
+            mod_files::datapack_recovery_destination(
+                root,
+                world_name,
+                OsStr::new(&file.filename),
+                destination,
+            )
+            .map_err(|failure| instance_mods::file_error("world", failure))?
+        } else {
+            mod_files::recovery_destination(
+                root,
+                OsStr::new(&file.filename),
+                version.kind,
+                destination,
+            )
+            .map_err(|failure| instance_mods::file_error("filename", failure))?
+        };
         if present {
             verify_file(&existing, &integrity).map_err(|failure| {
                 if failure.kind() == io::ErrorKind::InvalidData {
@@ -536,11 +805,14 @@ fn stage_and_publish(
     let folder = destination.parent().expect("validated absolute path");
     let client =
         download_client().map_err(|failure| error("NETWORK_ERROR", failure.without_url()))?;
-    let staged = match instance_root {
-        Some(root) => {
+    let staged = match (instance_root, world) {
+        (Some(root), Some(world_name)) => {
+            mod_files::stage_datapack(root, world_name, &client, file.url.as_str(), &integrity)
+        }
+        (Some(root), None) => {
             mod_files::stage_install(root, version.kind, &client, file.url.as_str(), &integrity)
         }
-        None => stage_file(&client, file.url.as_str(), folder, &integrity),
+        (None, _) => stage_file(&client, file.url.as_str(), folder, &integrity),
     }
     .map_err(io_error)?;
     phase(backend, task_id, "verifying")?;
@@ -548,8 +820,13 @@ fn stage_and_publish(
     phase(backend, task_id, "committing")?;
     if let Some(root) = instance_root {
         let mut data = backend.data.lock().unwrap();
-        mod_files::publish(root, version.kind, destination, staged)
-            .map_err(|failure| instance_mods::file_error("filename", failure))?;
+        if let Some(world_name) = world {
+            mod_files::publish_datapack(root, world_name, destination, staged)
+                .map_err(|failure| instance_mods::file_error("world", failure))?;
+        } else {
+            mod_files::publish(root, version.kind, destination, staged)
+                .map_err(|failure| instance_mods::file_error("filename", failure))?;
+        }
         if version.kind == ContentKind::Mod {
             data.touch(StateResource::InstanceMods);
         }
@@ -668,8 +945,17 @@ mod tests {
             mod_files::recovery_destination(&root, name, ContentKind::Mod, &destination).unwrap(),
             (destination.clone(), true)
         );
-        let recover =
-            || stage_and_publish(&backend, "task", &destination, &version, Some(&root), true);
+        let recover = || {
+            stage_and_publish(
+                &backend,
+                "task",
+                &destination,
+                &version,
+                Some(&root),
+                None,
+                true,
+            )
+        };
         let record_dir = backend.config_dir().join("content-installs");
         fs::write(&record_dir, b"blocked").unwrap();
         recover().unwrap();
@@ -701,6 +987,7 @@ mod tests {
             &destination,
             &malformed,
             Some(&root),
+            None,
             true,
         )
         .unwrap_err();
@@ -748,7 +1035,7 @@ mod tests {
         let path = dir.path().join("pack.zip");
         fs::write(&path, b"abc").unwrap();
         let failure =
-            stage_and_publish(&backend, "task", &path, &version, None, false).unwrap_err();
+            stage_and_publish(&backend, "task", &path, &version, None, None, false).unwrap_err();
         assert_eq!(failure.code, "INVALID_ARCHIVE");
         assert_eq!(fs::read(path).unwrap(), b"abc");
         assert!(!backend.config_dir().join("content-installs").exists());
@@ -926,12 +1213,13 @@ mod tests {
         let destination = directory.path().join("mod.jar");
         fs::write(&destination, b"old").unwrap();
         let failure =
-            stage_and_publish(&backend, "task", &destination, &version, None, false).unwrap_err();
+            stage_and_publish(&backend, "task", &destination, &version, None, None, false)
+                .unwrap_err();
         assert_eq!(failure.code, "CONFLICT");
         assert_eq!(fs::read(&destination).unwrap(), b"old");
 
         fs::remove_file(&destination).unwrap();
-        stage_and_publish(&backend, "task", &destination, &version, None, false).unwrap();
+        stage_and_publish(&backend, "task", &destination, &version, None, None, false).unwrap();
         assert_eq!(fs::read(&destination).unwrap(), jar);
         server.join().unwrap();
     }
@@ -996,8 +1284,17 @@ mod tests {
             required: vec![],
             published: None,
         };
-        let install =
-            || stage_and_publish(&backend, "task", &destination, &version, Some(&root), false);
+        let install = || {
+            stage_and_publish(
+                &backend,
+                "task",
+                &destination,
+                &version,
+                Some(&root),
+                None,
+                false,
+            )
+        };
         assert_eq!(install().unwrap_err().code, "INTEGRITY_ERROR");
         assert_eq!(
             fs::read_dir(destination.parent().unwrap()).unwrap().count(),
@@ -1015,6 +1312,100 @@ mod tests {
             fs::read_dir(destination.parent().unwrap()).unwrap().count(),
             1
         );
+        server.join().unwrap();
+    }
+
+    fn sample_datapack() -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        zip.start_file("pack.mcmeta", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(br#"{"pack":{"pack_format":48,"description":"demo"}}"#)
+            .unwrap();
+        zip.start_file(
+            "data/demo/function/tick.mcfunction",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(b"say hi\n").unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn installs_datapack_into_selected_world_and_verifies_record() {
+        let directory = tempfile::tempdir().unwrap();
+        let game = directory.path().join("game");
+        let version_dir = game.join("versions").join("test");
+        fs::create_dir_all(&version_dir).unwrap();
+        let world_dir = game.join("saves").join("MyWorld");
+        fs::create_dir_all(&world_dir).unwrap();
+        fs::write(world_dir.join("level.dat"), b"stub").unwrap();
+        let backend = Backend::open(directory.path().join("data"), || Ok(game.clone())).unwrap();
+        backend.data.lock().unwrap().tasks.push(TaskInfo {
+            id: "task".into(),
+            status: "queued".into(),
+            ..Default::default()
+        });
+        let root = mod_files::game_dir(&version_dir).unwrap();
+        let destination =
+            mod_files::datapack_destination(&root, "MyWorld", OsStr::new("dp.zip")).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/dp.zip", listener.local_addr().unwrap());
+        let dp = sample_datapack();
+        let payload = dp.clone();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                request.extend(byte);
+            }
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                payload.len()
+            )
+            .unwrap();
+            stream.write_all(&payload).unwrap();
+        });
+
+        let version = ModVersion {
+            kind: ContentKind::Datapack,
+            project_id: "modrinth:dp1".into(),
+            id: "modrinth:dpv1".into(),
+            name: "Demo Datapack".into(),
+            file: ModFile {
+                filename: "dp.zip".into(),
+                url: reqwest::Url::parse(&url).unwrap(),
+                size: dp.len() as u64,
+                sha1: format!("{:x}", Sha1::digest(&dp)),
+            },
+            game_versions: vec!["1.21.4".into()],
+            loaders: vec!["datapack".into()],
+            version_type: "release".into(),
+            required: vec![],
+            published: None,
+        };
+
+        stage_and_publish(
+            &backend,
+            "task",
+            &destination,
+            &version,
+            Some(&root),
+            Some("MyWorld"),
+            false,
+        )
+        .unwrap();
+        save_install_record(backend.config_dir(), "inst-1", &destination, &version).unwrap();
+        assert_eq!(fs::read(&destination).unwrap(), dp);
+        let listed = records::list(backend.config_dir(), "inst-1").unwrap();
+        assert_eq!(listed.len(), 1);
+        listed[0].verify(&root).unwrap();
         server.join().unwrap();
     }
 }

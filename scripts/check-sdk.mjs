@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { KERNEL_METHODS } from "@mcugl/plugin-sdk";
+import { HOST_COMMANDS, KERNEL_METHODS, requiredPermissionForCommand } from "@mcugl/plugin-sdk";
 
 /**
  * Fail when the installed `@mcugl/plugin-sdk` method table drifts from
@@ -33,6 +33,17 @@ for (let index = 0; index < Math.max(kernelMethods.length, sdkMethods.length); i
     problems.push(
       `第 ${index + 1} 项不一致：内核 ${kernelMethods[index] ?? "（无）"}，SDK ${sdkMethods[index] ?? "（无）"}。`,
     );
+  }
+}
+
+for (const method of sdkMethods) {
+  if (requiredPermissionForCommand(method) === null) {
+    problems.push(`SDK 权限表缺少内核方法 "${method}" 的权限分类（permissions.ts）。`);
+  }
+}
+for (const hostCmd of HOST_COMMANDS) {
+  if (hostCmd !== "kernel_manifest" && requiredPermissionForCommand(hostCmd) !== null) {
+    problems.push(`宿主特权命令 "${hostCmd}" 不应进入扩展可授权命令集（permissions.ts）。`);
   }
 }
 

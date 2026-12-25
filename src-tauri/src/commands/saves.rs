@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     core::saves,
-    model::{ApiError, SaveBackupInfo, SavedInfo},
+    model::{ApiError, InstanceSaveInfo, SaveBackupInfo, SavedInfo},
     state::Backend,
 };
 use std::path::PathBuf;
@@ -23,6 +23,29 @@ fn selected(backend: &Backend) -> Result<Option<PathBuf>, ApiError> {
 fn required(backend: &Backend) -> Result<PathBuf, ApiError> {
     selected(backend)?
         .ok_or_else(|| ApiError::validation("请先选择实例。", "instanceId", "当前没有选中实例。"))
+}
+
+#[tauri::command]
+pub async fn list_instance_saves(
+    app: AppHandle,
+    instance_id: String,
+) -> Result<Vec<InstanceSaveInfo>, ApiError> {
+    let trimmed = instance_id.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::validation(
+            "无法读取实例存档。",
+            "instanceId",
+            "请选择实例。",
+        ));
+    }
+    let game = {
+        let backend = app.state::<Backend>();
+        let data = backend.data.lock().unwrap();
+        game_dir(&data, trimmed)?
+    };
+    tauri::async_runtime::spawn_blocking(move || saves::preview_worlds(&game).map_err(failure))
+        .await
+        .map_err(|e| failure(std::io::Error::other(e)))?
 }
 
 #[tauri::command]

@@ -347,6 +347,14 @@ pub fn save_launch_options(
         crate::core::game_launch::parse_jvm_arguments(&settings.jvm_arguments).map_err(
             |error| ApiError::validation("JVM 参数无效。", "jvmArguments", error.to_string()),
         )?;
+        let title = settings.window_title.trim();
+        if title.chars().count() > 120 || title.chars().any(char::is_control) {
+            return Err(ApiError::validation(
+                "窗口标题无效。",
+                "windowTitle",
+                "窗口标题不能包含控制字符，且长度不能超过 120 个字符。",
+            ));
+        }
     }
     launch_options::save(
         backend.config_dir(),

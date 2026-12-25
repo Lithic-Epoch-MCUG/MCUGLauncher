@@ -911,9 +911,26 @@ export default function DownloadPage({
         token: string,
         nextVersionId: string,
         mode: 'instance' | 'local',
+        options?: { world?: string; instanceName?: string },
     ) => {
         if (!token || !nextVersionId) return;
         if (mode === 'instance') {
+            if (category === 'modpack') {
+                try {
+                    const result = await queueContentVersion(
+                        token,
+                        nextVersionId,
+                        'instance',
+                        '',
+                        '',
+                        { instanceName: options?.instanceName },
+                    );
+                    notify(result.message);
+                } catch (error) {
+                    notify(error instanceof Error ? error.message : t('download.installSubmitFailed'));
+                }
+                return;
+            }
             if (!contentInstance) {
                 notify(t('download.selectInstanceFirst'));
                 return;
@@ -925,6 +942,7 @@ export default function DownloadPage({
                     'instance',
                     '',
                     contentInstance.id,
+                    options,
                 );
                 notify(result.message || t('download.installSubmittedTo', { name: contentInstance.displayName }));
             } catch (error) {
@@ -1008,9 +1026,13 @@ export default function DownloadPage({
         instance: InstanceInfo,
         token: string,
         version: ResourceVersionInfo,
+        world?: string,
     ) => {
-        await queueContentVersion(token, version.id, 'instance', '', instance.id);
-        notify(t('download.installedBriefToInstance', { version: version.name, instance: instance.displayName }));
+        const result = await queueContentVersion(token, version.id, 'instance', '', instance.id, { world });
+        notify(
+            result.message ||
+                t('download.installedBriefToInstance', { version: version.name, instance: instance.displayName }),
+        );
     };
 
     const bookmark = async (item: ContentItem) => {
@@ -1271,8 +1293,8 @@ export default function DownloadPage({
                                                 }
                                                 onLoadVersions={() => void loadVersions(selected, true)}
                                                 onDownload={() => void queueDownload()}
-                                                onQuickDownload={(token, vid, mode) =>
-                                                    void queueQuickDownload(token, vid, mode)
+                                                onQuickDownload={(token, vid, mode, options) =>
+                                                    void queueQuickDownload(token, vid, mode, options)
                                                 }
                                                 onInstallToInstance={handleDialogInstallToInstance}
                                                 onBack={closeContentDetail}

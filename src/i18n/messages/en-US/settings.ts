@@ -84,7 +84,7 @@ export const settingsEnUS: typeof settingsZhCN = {
     },
     javaPicker: {
       removedHint: "Removed from Java list (click refresh on the right to rescan).",
-      importTitle: "Import existing Java (javaw.exe / java.exe)",
+      importTitle: "Import existing Java (java / javaw.exe)",
       importFailed: "Failed to import Java path.",
       scanning: "Scanning local Java…",
       countSummary: "{count} Java installations…",

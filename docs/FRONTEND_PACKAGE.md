@@ -1,6 +1,6 @@
 # 前端包（`.mcuglf`）
 
-> 状态：P1 已实现（导入 / 列表 / 切换 / 卸载 + 打包脚本 + 设置页）。命令级权限与签名尚未实现，见第 7 节。
+> 状态：P1 已实现（统一 `.mcuglp` / `.mcuglf` 导入、列表、切换/启停、卸载、打包脚本、设置页、声明式扩展权限与 SHA-256 完整性防篡改校验）。Ed25519 非对称发布签名留作后续增强，见第 7 节。
 > 相关文档：[KERNEL_API_V1.md](KERNEL_API_V1.md)（接口契约）、[KERNEL_SDK.md](KERNEL_SDK.md)（类型 SDK）、[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md)（开发环境）。
 
 ## 1. 它是什么
@@ -149,19 +149,24 @@ npm run tauri dev
 
 ### 6.1 功能对等（frontend parity）
 
-`.mcuglf` 只约束「怎么装」，不约束「做了多少」。按 v1 的前端规范，一个可分发的前端必须覆盖 `kernel_manifest.methods` 的全部 66 个方法（并额外处理 4 个宿主命令）：
+`.mcuglf` 只约束「怎么装」，不约束「做了多少」。按 v1 的前端规范，一个可分发的前端必须覆盖 `kernel_manifest.methods` 的全部 79 个方法（并额外处理 4 个宿主命令）：
 
 - 参考实现：`mcugl-buildtool` 的 `vite-react` 模板，`src/actions.ts` 即全量清单，页面顶部显示覆盖率与缺失方法；
 - 打包期强制：`scripts/pack.mjs` 读取随包的 `kernel-methods.json`，扫描前端目录里的文本文件，缺方法时拒绝出包并列出缺项；原型预览可加 `--allow-incomplete`（或 `MCUGL_PACK_ALLOW_INCOMPLETE=1`），产物会带警告；
-- `simple`、`vanilla` 是有意不完整的布局起点，发布前需自行补全（原型阶段用 `--allow-incomplete`）；`vite-react-simple` 的「命令」页可直接调用全部 66 个方法，因此默认可通过覆盖检查；
-- 演示后端对 12 个方法返回 `UNSUPPORTED`，前端要展示错误而不是隐藏入口。
+- `simple`、`vanilla` 是有意不完整的布局起点，发布前需自行补全（原型阶段用 `--allow-incomplete`）；`vite-react-simple` 的「命令」页可直接调用全部 79 个方法，因此默认可通过覆盖检查。
 
 ## 7. 安全模型（当前阶段）
 
-- **v1 没有命令级权限**：第三方前端与官方前端一样能调用全部 66 个方法（读实例、账号、设置，写设置、启动、安装等）。导入确认框会明确提示这一点。
-- 不允许远程 URL 作为前端来源；只从本地文件导入。
-- 包内容不执行安装脚本：没有 postinstall、没有 npm 生命周期，只有静态文件 + 浏览器代码。
-- 后续计划：命令级 `permissions`（`PERMISSION_DENIED`）、Ed25519 签名与发布者标识、CSP 收紧、`frontend.path` 配置化。签名格式届时在 `frontend.json` 旁增加 `mcugl.sig`，不破坏现有包。
+- **声明式清单校验**：
+  - 安装 `.mcuglp` 时，后端严格校验 `homepage`（仅无凭据 `http/https`）、`contributes.loginSources[].apiUrl`（仅公网 HTTPS 根地址）、`contributes.extension.entry`（仅包内 `.js` / `.mjs`）以及 `contributes.extension.permissions`（仅接受 `kernel:read`、`kernel:write`、`kernel:launch`、`ui:*`、`storage`、`hooks` 或 `command:<kernel_method>`，拒绝未知项与宿主提权命令）。
+- **扩展运行期权限隔离与存储配额**：
+  - 宿主通过 `@mcugl/plugin-sdk` 的 `createScopedKernel(kernel, ext.permissions)` 注入受控内核客户端：未授权内核命令直接抛出 `AUTH_REQUIRED`，所有宿主特权管理命令（如 `install_plugin`、`use_frontend`、`set_plugin_enabled` 等）对扩展永久禁止（即使绕道 `kernel.transport` 亦会被拦截）；每个扩展的隔离存储上限为 512 KiB。
+  - 整体替换前端包（`.mcuglf` / `contributes.frontend`）与官方前端共享同级内核权限，导入确认框会明确提示。
+- **安装期与运行期 SHA-256 完整性校验**：
+  - 导入插件包时拒绝压缩包自带保留文件 `.mcugl-integrity.json`；安装完成后由后端计算整包 SHA-256（随 `PluginSummary.sha256` 暴露）及每个解压文件的 SHA-256 写入 `.mcugl-integrity.json`。
+  - 运行期加载语言包、主题 CSS、扩展入口或通过 `mcugl-host://plugins/<id>/<path>` 读取模块时均会复核文件哈希，发现磁盘文件被篡改立即拒绝加载。
+- 不允许远程 URL 作为前端或插件来源；只从本地文件导入，不执行任何安装脚本。
+- 后续计划：Ed25519 非对称签名与发布者标识、更严格的 CSP 策略、`frontend.path` 配置化。签名格式届时在清单旁增加 `mcugl.sig`，不破坏现有包。
 
 ## 8. 排错
 

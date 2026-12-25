@@ -46,7 +46,7 @@
 
 - 方法名 = 现有命令名，`snake_case`；参数对象字段 `camelCase`；返回值与 [schemas/](../schemas/) 中的 DTO 一致。
 - 语义沿用 V2：可缓存查询返回 `{ epoch, revision, data }`；写入返回 `{ message, changed, entityIds }`；失败统一 `Err(ApiError)`。
-- v1 不引入 `kernel.call` 信封：66 个命令直接就是方法表，官方前端与第三方前端走同一条调用路径（`@tauri-apps/api/core` 的 `invoke`，或直接 `window.__TAURI_INTERNALS__.invoke`）。
+- v1 不引入 `kernel.call` 信封：79 个命令直接就是方法表，官方前端与第三方前端走同一条调用路径（`@tauri-apps/api/core` 的 `invoke`，或直接 `window.__TAURI_INTERNALS__.invoke`）。
 - 方法表是封闭清单，以 `kernel_manifest.methods` 为准；不在表里的调用会失败。
 
 ### 3.2 `kernel_manifest`
@@ -79,7 +79,7 @@
 }
 ```
 
-`capabilities` 实际包含全部 66 个方法（示例只列三个）。
+`capabilities` 实际包含全部 79 个方法（示例只列五项）。
 
 - `backend` 在桌面端为 `native`，浏览器演示模式为 `demo`。
 - `capabilities` 为 `false` 表示整个方法尚未支持。为 `true` 时仍需处理特定参数返回的 `UNSUPPORTED`，例如未接入的加载器。`queue_content_version` 为 `true`，支持 `mode=local` 下载到指定目录和 `mode=instance` 安装到显式传入的 `instanceId` 实例。
@@ -167,15 +167,15 @@ $env:MCUGL_FRONTEND = "examples\third-party-frontend"
 npm run tauri dev
 ```
 
-看到示例页显示 `apiVersion`、66 个方法、已实现数量与 `get_overview` 快照，即 P0 通过。
+看到示例页显示 `apiVersion`、79 个方法、已实现数量与 `get_overview` 快照，即 P0 通过。
 
 ### 4.5 功能对等（frontend parity）
 
 第三方前端是「整体替换」，因此要自己承担官方界面的功能入口：
 
 - **覆盖范围**：一个可分发的前端必须覆盖 `kernel_manifest.methods` 里的全部方法，而不是只做几个演示按钮；缺失的方法等于让用户失去对应功能。
-- **基线实现**：`mcugl-buildtool/templates/vite-react`（`npx mcugl-buildtool my-frontend -t vite-react`）是参考实现——它用 `src/actions.ts` 把 66 个内核方法 + 4 个宿主命令列成可点击的表单，并在页面上显示 `覆盖数/总数` 与缺失清单。
-- **打包期强制**：`mcugl-buildtool` 的 `scripts/pack.mjs` 会读取随包的 `kernel-methods.json`，扫描前端目录里的文本文件，缺方法时拒绝出包并列出缺项；只做原型预览时才允许 `--allow-incomplete`（或 `MCUGL_PACK_ALLOW_INCOMPLETE=1`），产物会带警告。`simple`、`vanilla` 是有意不完整的布局起点；`vite-react-simple` 通过「命令」页覆盖全部 66 个方法，可直接出包。
+- **基线实现**：`mcugl-buildtool/templates/vite-react`（`npx mcugl-buildtool my-frontend -t vite-react`）是参考实现——它用 `src/actions.ts` 把 79 个内核方法 + 4 个宿主命令列成可点击的表单，并在页面上显示 `覆盖数/总数` 与缺失清单。
+- **打包期强制**：`mcugl-buildtool` 的 `scripts/pack.mjs` 会读取随包的 `kernel-methods.json`，扫描前端目录里的文本文件，缺方法时拒绝出包并列出缺项；只做原型预览时才允许 `--allow-incomplete`（或 `MCUGL_PACK_ALLOW_INCOMPLETE=1`），产物会带警告。`simple`、`vanilla` 是有意不完整的布局起点；`vite-react-simple` 通过「命令」页覆盖全部 79 个方法，可直接出包。
 - **能力降级**：桌面端的能力以 `kernel_manifest.capabilities` 为准。未接入的操作返回 `UNSUPPORTED`，前端应展示错误码和提示。
 
 ## 5. 官方前端的模组化（配套，不阻塞 v1）
@@ -198,8 +198,8 @@ npm run tauri dev
 | --- | --- | --- |
 | P0 | 冻结本文档；`kernel_manifest`；本地目录加载 + `frontend.json` 校验 + `mcugl` 协议；`window.__MCUGL__`；示例前端 | **已完成**（含方法表漂移测试） |
 | P1a | `.mcuglf` 前端包：安装/列表/切换/卸载、打包脚本、设置页 | **已完成**（34 个单元测试通过） |
-| P1b | 事件信封与订阅；`@mcugl/kernel-client`（TS，类型来自 schemas）；示例前端接入 SDK | 待办 |
-| P2 | `--kernel-server` + HTTP/WS；能力清单按真实后端填充；命令级权限与签名 | 待办 |
+| P1b | `@mcugl/plugin-sdk`（TS，类型来自 schemas）与 `@mcugl/plugin-buildtool` Monorepo 化；统一 `.mcuglp` 插件、声明式权限与 SHA-256 完整性防篡改 | **已完成** |
+| P2 | `--kernel-server` + HTTP/WS；Ed25519 非对称发布签名；事件信封订阅 | 待办 |
 | P3 | 官方前端 core/modules/slots 拆分 | 待办 |
 
 P0/P1a 不改任何现有命令的语义，也不改官方前端的调用方式；P1b 才动前端代码。
@@ -208,6 +208,6 @@ P0/P1a 不改任何现有命令的语义，也不改官方前端的调用方式�
 
 1. 新增/删除 Tauri 命令时，必须同步 `src-tauri/src/commands/kernel.rs` 的 `METHODS`；漏改会让 `methods_match_registered_commands` 测试失败（它解析 `lib.rs` 的 `generate_handler!` 注册表）。
 2. 新增命令若在桌面端始终返回 `UNSUPPORTED`，必须加入 `commands/kernel.rs` 的 `UNSUPPORTED` 列表，否则 `capabilities` 会误报为可用。
-3. 宿主自己的管理命令（如 `install_frontend`、`list_frontends`、`read_frontend_icon`、`use_frontend`、`reload_frontend`、`remove_frontend`）不属于内核方法表，必须加入 `kernel.rs` 测试里的 `NON_KERNEL_COMMANDS`，否则漂移测试会把它们算进 66 个方法。
+3. 宿主自己的管理命令（如 `install_frontend`、`list_frontends`、`list_plugins`、`install_plugin` 等）不属于内核方法表，必须加入 `kernel.rs` 测试里的 `NON_KERNEL_COMMANDS`，否则漂移测试会把它们算进 79 个方法。
 4. 破坏性改动：升 `KERNEL_API_VERSION` 主版本、更新本文档与 `frontend.json` 示例、保留旧版本至少一个发布周期。
 5. 本文档冻结后，方法语义的细节仍以 [BACKEND_CONTRACT.md](BACKEND_CONTRACT.md) 为准，两者冲突时先修文档再改代码。

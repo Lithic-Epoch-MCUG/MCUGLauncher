@@ -1,5 +1,5 @@
 /**
- * The 78 kernel methods plus the host management commands, with their
+ * The 79 kernel methods plus the host management commands, with their
  * argument and result types.
  *
  * Invoke names stay snake_case and arguments stay camelCase: that is exactly
@@ -19,6 +19,7 @@ import type {
   FavoriteInfo,
   GameSessionInfo,
   InstanceCatalogInfo,
+  InstanceSaveInfo,
   JavaInfo,
   KeyResultInfo,
   LauncherOverview,
@@ -179,6 +180,7 @@ export interface CommandArgsMap {
   pick_file: { title?: string; defaultDirectory?: string };
   pick_folder: { title?: string; defaultDirectory?: string };
   pick_save: { title?: string; defaultPath?: string; filters?: SaveFilter[] };
+  list_instance_saves: { instanceId: string };
   list_save_backups: undefined;
   backup_saves: undefined;
   restore_save: { id: string; world: string };
@@ -186,7 +188,17 @@ export interface CommandArgsMap {
   task_action: { id: string; action: string };
   list_game_sessions: undefined;
   stop_game: { sessionId: string };
-  search_content: { category: string; query: string; game?: string; loader?: string };
+  search_content: {
+    category: string;
+    query: string;
+    game?: string;
+    loader?: string;
+    gameVersions?: string[];
+    loaders?: string[];
+    excludedLoaders?: string[];
+    categories?: string[];
+    excludedCategories?: string[];
+  };
   get_content_detail: { id: string };
   list_content_versions: {
     id: string;
@@ -196,7 +208,15 @@ export interface CommandArgsMap {
     category?: string;
     instance?: string;
   };
-  queue_content_version: { token: string; versionId: string; mode?: string; path?: string };
+  queue_content_version: {
+    token: string;
+    versionId: string;
+    mode?: string;
+    path?: string;
+    instanceId?: string;
+    world?: string;
+    instanceName?: string;
+  };
   toggle_bookmark: {
     id: string;
     name: string;
@@ -206,11 +226,21 @@ export interface CommandArgsMap {
   };
   list_vanilla_versions: undefined;
   list_vanilla_themes: { forceRefresh?: boolean };
-  install_vanilla: { minecraftVersion: string };
+  install_vanilla: { minecraftVersion: string; instanceName?: string };
   list_loaders: { minecraftVersion: string; loader: string };
-  install_loader: { minecraftVersion: string; loader: string; loaderVersion: string };
+  install_loader: {
+    minecraftVersion: string;
+    loader: string;
+    loaderVersion: string;
+    instanceName?: string;
+  };
   preview_pack: { path: string };
-  confirm_pack: { planId: string; name: string; directory: string };
+  confirm_pack: {
+    planId: string;
+    name: string;
+    directory: string;
+    optionalFiles?: string[];
+  };
   preview_uninstall: { instanceId: string };
   apply_uninstall: { planId: string };
   clone_instance: { instanceId: string; displayName: string; saves?: boolean; servers?: boolean };
@@ -295,6 +325,7 @@ export interface CommandResultMap {
   pick_file: string | null;
   pick_folder: string | null;
   pick_save: string | null;
+  list_instance_saves: InstanceSaveInfo[];
   list_save_backups: SaveBackupInfo[];
   backup_saves: SavedInfo;
   restore_save: SavedInfo;
@@ -348,7 +379,7 @@ export type CommandName = keyof CommandArgsMap;
 export type CommandArgs<C extends CommandName> = CommandArgsMap[C];
 export type CommandResult<C extends CommandName> = CommandResultMap[C];
 
-/** The 72 methods advertised by `mcugl.kernel/v1`, in registration order. */
+/** The 79 methods advertised by `mcugl.kernel/v1`, in registration order. */
 export const KERNEL_METHODS = [
   "get_overview",
   "get_settings",
@@ -395,6 +426,7 @@ export const KERNEL_METHODS = [
   "pick_file",
   "pick_folder",
   "pick_save",
+  "list_instance_saves",
   "list_save_backups",
   "backup_saves",
   "restore_save",

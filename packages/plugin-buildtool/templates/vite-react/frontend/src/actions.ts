@@ -513,7 +513,15 @@ export const ACTIONS: Action[] = [
     command: "queue_content_version",
     group: "content",
     title: "加入安装队列",
-    fields: [text("token", "token"), text("version_id", "version_id"), text("mode", "mode"), text("path", "path")],
+    fields: [
+      text("token", "token"),
+      text("version_id", "version_id"),
+      text("mode", "mode"),
+      text("path", "path"),
+      instanceId(),
+      text("world", "world（数据包目标存档）"),
+      text("instance_name", "instance_name（整合包目标目录名）"),
+    ],
   },
   {
     id: "toggle_bookmark",
@@ -577,7 +585,12 @@ export const ACTIONS: Action[] = [
     command: "confirm_pack",
     group: "content",
     title: "确认安装整合包",
-    fields: [planId(), text("name", "name"), text("directory", "directory")],
+    fields: [
+      planId(),
+      text("name", "name"),
+      text("directory", "directory"),
+      json("optional_files", "optional_files", '["mods/optional.jar"]'),
+    ],
   },
   {
     id: "check_updates",
@@ -650,6 +663,13 @@ export const ACTIONS: Action[] = [
     group: "tasks",
     title: "操作任务",
     fields: [taskId(), text("action", "action", "cancel / pause / resume")],
+  },
+  {
+    id: "list_instance_saves",
+    command: "list_instance_saves",
+    group: "tasks",
+    title: "预览实例存档",
+    fields: [instanceId()],
   },
   {
     id: "list_save_backups",

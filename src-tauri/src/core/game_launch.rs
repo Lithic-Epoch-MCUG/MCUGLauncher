@@ -75,9 +75,196 @@ pub struct LaunchOptions<'a> {
     pub width: u32,
     pub height: u32,
     pub jvm_arguments: &'a str,
+    pub window_title: &'a str,
     pub server: &'a str,
     pub full_screen: bool,
     pub auto_chinese: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SystemMemory {
+    pub total_mb: u64,
+    pub available_mb: u64,
+}
+
+pub(crate) fn system_memory() -> Option<SystemMemory> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+        if ok != 0 && status.ullTotalPhys > 0 {
+            const MIB: u64 = 1024 * 1024;
+            return Some(SystemMemory {
+                total_mb: status.ullTotalPhys / MIB,
+                available_mb: status.ullAvailPhys / MIB,
+            });
+        }
+        None
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let content = fs::read_to_string("/proc/meminfo").ok()?;
+        parse_proc_meminfo(&content)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut total: u64 = 0;
+        let mut size = std::mem::size_of::<u64>();
+        let name = b"hw.memsize\0";
+        let rc = unsafe {
+            libc::sysctlbyname(
+                name.as_ptr().cast(),
+                (&mut total as *mut u64).cast(),
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc == 0 && total > 0 {
+            let total_mb = total / (1024 * 1024);
+            return Some(SystemMemory {
+                total_mb,
+                available_mb: total_mb.saturating_mul(60) / 100,
+            });
+        }
+        None
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        None
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_proc_meminfo(content: &str) -> Option<SystemMemory> {
+    let mut total_kb = None;
+    let mut avail_kb = None;
+    let mut free_kb = 0u64;
+    let mut buffers_kb = 0u64;
+    let mut cached_kb = 0u64;
+    for line in content.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(key) = parts.next() else { continue };
+        let Some(val) = parts.next().and_then(|v| v.parse::<u64>().ok()) else {
+            continue;
+        };
+        match key {
+            "MemTotal:" => total_kb = Some(val),
+            "MemAvailable:" => avail_kb = Some(val),
+            "MemFree:" => free_kb = val,
+            "Buffers:" => buffers_kb = val,
+            "Cached:" => cached_kb = val,
+            _ => {}
+        }
+    }
+    let total = total_kb.filter(|&v| v > 0)?;
+    let avail = avail_kb.unwrap_or(free_kb + buffers_kb + cached_kb);
+    Some(SystemMemory {
+        total_mb: total / 1024,
+        available_mb: avail / 1024,
+    })
+}
+
+/// 根据开关、系统物理内存和加载器类型计算最终 `-Xmx`（MB）。
+pub(crate) fn resolve_memory_mb(
+    auto_memory: bool,
+    configured_ram_mb: i64,
+    loader: &str,
+    memory: Option<SystemMemory>,
+) -> (u32, Option<SystemMemory>) {
+    let fallback = configured_ram_mb.clamp(512, 65536) as u32;
+    if !auto_memory {
+        return (fallback, None);
+    }
+    let Some(mem) = memory.filter(|m| m.total_mb > 0) else {
+        return (fallback, None);
+    };
+    let reserve_mb = if mem.total_mb >= 16384 {
+        4096
+    } else if mem.total_mb >= 8192 {
+        2048
+    } else if mem.total_mb >= 4096 {
+        1024
+    } else {
+        512
+    };
+    let is_vanilla = loader.trim().is_empty() || loader.eq_ignore_ascii_case("vanilla");
+    let cap_mb = if is_vanilla { 4096 } else { 8192 };
+    let ceiling_mb = (mem.total_mb.saturating_mul(60) / 100).min(cap_mb).max(512);
+    let min_mb = if mem.total_mb >= 4096 { 1024 } else { 512 };
+    let budget_mb = mem.available_mb.saturating_sub(reserve_mb);
+    let chosen = budget_mb.min(ceiling_mb).max(min_mb).min(ceiling_mb);
+    let stepped = ((chosen / 256) * 256).clamp(512, 65536) as u32;
+    (stepped, Some(mem))
+}
+
+pub(crate) fn sanitize_window_title(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    let truncated: String = trimmed.chars().take(120).collect();
+    (!truncated.is_empty()).then_some(truncated)
+}
+
+/// 在 Windows 上为目标游戏进程的可见顶层窗口应用自定义标题；若找到窗口则返回 `true`。
+#[cfg(windows)]
+pub(crate) fn apply_window_title(pid: u32, title: &str) -> bool {
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+            IsWindowVisible, SetWindowTextW,
+        },
+    };
+    let Some(clean) = sanitize_window_title(title) else {
+        return false;
+    };
+    struct Context {
+        pid: u32,
+        wide: Vec<u16>,
+        matched: bool,
+    }
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> i32 {
+        let ctx = unsafe { &mut *(lparam as *mut Context) };
+        let mut win_pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, &mut win_pid);
+        }
+        if win_pid != ctx.pid || unsafe { IsWindowVisible(hwnd) } == 0 {
+            return 1;
+        }
+        ctx.matched = true;
+        let len = unsafe { GetWindowTextLengthW(hwnd) };
+        let mut current = vec![0u16; (len.max(0) as usize) + 1];
+        let copied = unsafe { GetWindowTextW(hwnd, current.as_mut_ptr(), current.len() as i32) };
+        let existing = &current[..copied.max(0) as usize];
+        let desired = &ctx.wide[..ctx.wide.len().saturating_sub(1)];
+        if existing != desired {
+            unsafe {
+                SetWindowTextW(hwnd, ctx.wide.as_ptr());
+            }
+        }
+        1
+    }
+    let mut wide: Vec<u16> = clean.encode_utf16().collect();
+    wide.push(0);
+    let mut ctx = Context {
+        pid,
+        wide,
+        matched: false,
+    };
+    unsafe {
+        EnumWindows(Some(enum_proc), (&mut ctx as *mut Context) as LPARAM);
+    }
+    ctx.matched
+}
+
+#[cfg(not(windows))]
+pub(crate) fn apply_window_title(_pid: u32, _title: &str) -> bool {
+    false
 }
 
 pub struct PreparedLaunch {
@@ -236,6 +423,9 @@ pub(crate) fn prepare_launch(
     command
         .current_dir(&game_dir)
         .arg(format!("-Xmx{}M", options.ram_mb));
+    if let Some(title) = sanitize_window_title(options.window_title) {
+        command.arg(format!("-Dminecraft.window.title={title}"));
+    }
     command.args(options.java_agent.iter());
     #[cfg(windows)]
     {
@@ -253,10 +443,14 @@ pub(crate) fn prepare_launch(
     } else {
         let mut native_path = OsString::from("-Djava.library.path=");
         native_path.push(&natives_path);
+        let mut legacy_jvm = vec![
+            native_path,
+            OsString::from("-cp"),
+            fields.remove("classpath").unwrap(),
+        ];
+        ensure_macos_first_thread(&mut legacy_jvm, &extra_jvm, cfg!(target_os = "macos"));
         command
-            .arg(native_path)
-            .arg("-cp")
-            .arg(fields.remove("classpath").unwrap())
+            .args(legacy_jvm)
             .args(extra_jvm)
             .arg(&version.main_class);
         let args = version
@@ -283,6 +477,15 @@ pub(crate) fn prepare_launch(
         natives,
         language,
     })
+}
+
+fn ensure_macos_first_thread(jvm: &mut Vec<OsString>, extra_jvm: &[String], is_macos: bool) {
+    if is_macos
+        && !jvm.iter().any(|arg| arg == "-XstartOnFirstThread")
+        && !extra_jvm.iter().any(|arg| arg == "-XstartOnFirstThread")
+    {
+        jvm.insert(0, OsString::from("-XstartOnFirstThread"));
+    }
 }
 
 /// Split arguments without going through a shell. Preserve Windows path separators.
@@ -501,6 +704,7 @@ mod option_tests {
                     width: 1280,
                     height: 720,
                     jvm_arguments: r#"-Dlabel="two words""#,
+                    window_title: "MCUG Custom Title",
                     server: "example.org:25566",
                     full_screen: true,
                     auto_chinese: true,
@@ -514,6 +718,7 @@ mod option_tests {
                 .collect();
             assert_eq!(prepared.command.get_program(), java.executable.as_os_str());
             assert!(args.contains(&"-Xmx4096M"));
+            assert!(args.contains(&"-Dminecraft.window.title=MCUG Custom Title"));
             assert!(jar.is_absolute());
             let agent = format!("-javaagent:{}={url}", jar.display());
             assert!(
@@ -633,14 +838,7 @@ fn allowed(rules: Option<&[Rule]>, platform: &str, java: &JavaRuntime) -> bool {
                     && rule.os.as_ref().is_none_or(|os| {
                         os.name.as_deref().is_none_or(|name| name == platform)
                             && os.arch.as_deref().is_none_or(|arch| {
-                                arch == java.arch
-                                    || matches!(
-                                        (arch, java.arch.as_str()),
-                                        ("arm64", "aarch64")
-                                            | ("aarch64", "arm64")
-                                            | ("x86_64", "amd64")
-                                            | ("amd64", "x86_64")
-                                    )
+                                super::vanilla_download::arch_matches(arch, &java.arch)
                             })
                             && os.version.as_deref().is_none_or(|pattern| {
                                 Regex::new(pattern)
@@ -1206,5 +1404,82 @@ mod tests {
         )
         .unwrap();
         assert_eq!(resolve_game_dir(root.path(), &pcl_disabled), root.path());
+    }
+
+    #[test]
+    fn auto_memory_scales_with_system_ram_and_loader() {
+        // Disabled auto_memory uses configured value.
+        let (ram, info) = resolve_memory_mb(
+            false,
+            3072,
+            "fabric",
+            Some(SystemMemory {
+                total_mb: 32768,
+                available_mb: 24576,
+            }),
+        );
+        assert_eq!(ram, 3072);
+        assert!(info.is_none());
+
+        // High RAM: vanilla caps at 4096 MB, modded caps at 8192 MB.
+        let high = Some(SystemMemory {
+            total_mb: 32768,
+            available_mb: 20480,
+        });
+        assert_eq!(resolve_memory_mb(true, 2048, "vanilla", high).0, 4096);
+        assert_eq!(resolve_memory_mb(true, 2048, "neoforge", high).0, 8192);
+
+        // Mid RAM (16 GB total, 10 GB avail) leaves 4 GB OS headroom => 6144 MB.
+        let mid = Some(SystemMemory {
+            total_mb: 16384,
+            available_mb: 10240,
+        });
+        assert_eq!(resolve_memory_mb(true, 2048, "fabric", mid).0, 6144);
+
+        // Low RAM (4 GB total, 2 GB avail) => 1024 MB.
+        let low = Some(SystemMemory {
+            total_mb: 4096,
+            available_mb: 2048,
+        });
+        assert_eq!(resolve_memory_mb(true, 4096, "vanilla", low).0, 1024);
+
+        // Missing probe falls back to configured value.
+        assert_eq!(resolve_memory_mb(true, 3072, "fabric", None).0, 3072);
+    }
+
+    #[test]
+    fn sanitizes_window_title_and_rejects_control_chars() {
+        assert_eq!(
+            sanitize_window_title("  MCUG 1.21.4  ").as_deref(),
+            Some("MCUG 1.21.4")
+        );
+        assert!(sanitize_window_title("   ").is_none());
+        assert!(sanitize_window_title("bad\ntitle").is_none());
+        assert!(sanitize_window_title("bad\0title").is_none());
+    }
+
+    #[test]
+    fn parses_linux_proc_meminfo_and_adds_macos_first_thread_flag() {
+        let sample = "MemTotal:       16384000 kB\nMemFree:         2048000 kB\nMemAvailable:   10240000 kB\n";
+        let mem = parse_proc_meminfo(sample).unwrap();
+        assert_eq!(mem.total_mb, 16000);
+        assert_eq!(mem.available_mb, 10000);
+
+        let fallback = "MemTotal:        8192000 kB\nMemFree:         1024000 kB\nBuffers:          512000 kB\nCached:          2560000 kB\n";
+        let mem_fb = parse_proc_meminfo(fallback).unwrap();
+        assert_eq!(mem_fb.total_mb, 8000);
+        assert_eq!(mem_fb.available_mb, 4000);
+
+        let mut args = vec![OsString::from("-cp")];
+        ensure_macos_first_thread(&mut args, &[], true);
+        assert_eq!(args[0], "-XstartOnFirstThread");
+        // Does not duplicate if user already supplied it.
+        let mut args2 = vec![OsString::from("-cp")];
+        ensure_macos_first_thread(&mut args2, &["-XstartOnFirstThread".into()], true);
+        assert_eq!(args2.len(), 1);
+        // Not added on non-macOS.
+        let mut args3 = vec![OsString::from("-cp")];
+        ensure_macos_first_thread(&mut args3, &[], false);
+        assert_eq!(args3.len(), 1);
     }
 }

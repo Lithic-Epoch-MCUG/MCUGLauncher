@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   createKernel,
+  createScopedKernel,
   type PluginExtensionContext,
   type PluginExtensionModule,
   type PluginHookMap,
@@ -51,6 +52,8 @@ const PluginExtensionsContext = createContext<PluginExtensionsValue>({
   setNavigator: () => {},
 });
 
+const MAX_PLUGIN_STORAGE_BYTES = 512 * 1024;
+
 function createPluginStorage(pluginId: string): PluginStorage {
   const prefix = `mcugl.plugin.${pluginId}.`;
   return {
@@ -63,6 +66,15 @@ function createPluginStorage(pluginId: string): PluginStorage {
     },
     set: (key, value) => {
       try {
+        if (value.length * 2 > MAX_PLUGIN_STORAGE_BYTES) return;
+        let used = 0;
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const existing = window.localStorage.key(i);
+          if (existing && existing.startsWith(prefix) && existing !== `${prefix}${key}`) {
+            used += (window.localStorage.getItem(existing)?.length ?? 0) * 2;
+          }
+        }
+        if (used + value.length * 2 > MAX_PLUGIN_STORAGE_BYTES) return;
         window.localStorage.setItem(`${prefix}${key}`, value);
       } catch {
         /* 忽略存储配额异常 */
@@ -178,12 +190,13 @@ export function PluginExtensionsProvider({ children }: { children: ReactNode }) 
 
     for (const ext of extensions) {
       const pluginCleanups: (() => void)[] = [];
+      const scopedKernel = createScopedKernel(kernel, ext.permissions);
       const ctx: PluginExtensionContext = {
         pluginId: ext.pluginId,
         pluginName: ext.pluginName,
         version: ext.version,
-        permissions: ext.permissions,
-        kernel,
+        permissions: Object.freeze([...ext.permissions]),
+        kernel: scopedKernel,
         storage: createPluginStorage(ext.pluginId),
         notify: (message) => notify(`[${ext.pluginName}] ${message}`),
         navigate: (page) => navigatorRef.current?.(page),

@@ -47,6 +47,7 @@ fn launch_checked(
             width: 854,
             height: 480,
             jvm_arguments: "",
+            window_title: "",
             server: "",
             full_screen: false,
             auto_chinese: false,

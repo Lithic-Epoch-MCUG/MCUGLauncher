@@ -82,7 +82,7 @@ export const settingsZhCN = {
     },
     javaPicker: {
       removedHint: "已从 Java 列表移除该项（点击右侧刷新可重新扫描）。",
-      importTitle: "导入电脑中已有的 Java（javaw.exe / java.exe）",
+      importTitle: "导入本机已有的 Java（java / javaw.exe）",
       importFailed: "导入 Java 路径失败。",
       scanning: "正在扫描本机 Java…",
       countSummary: "共有 {count} 个 Java…",

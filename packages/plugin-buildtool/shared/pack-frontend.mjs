@@ -35,7 +35,7 @@ The directory root must contain frontend.json:
 
 Output defaults to dist-frontends/<identifier>-<version>.mcuglf.
 
-Parity check: a distributable frontend must cover all 78 kernel methods in
+Parity check: a distributable frontend must cover all 79 kernel methods in
 kernel-methods.json (host management commands excluded). Packing fails when
 methods are missing; --allow-incomplete is only for preview builds.`,
     errOutPath: "--out needs an output path",
@@ -82,7 +82,7 @@ methods are missing; --allow-incomplete is only for preview builds.`,
 
 输出默认写到 dist-frontends/<identifier>-<version>.mcuglf。
 
-功能对等检查：分发级前端必须覆盖 kernel-methods.json 里的全部 78 个内核方法
+功能对等检查：分发级前端必须覆盖 kernel-methods.json 里的全部 79 个内核方法
 （前端管理命令除外）。缺少方法时打包会失败；--allow-incomplete 仅用于预览版。`,
     errOutPath: "--out 后面需要一个输出路径",
     errNeedDir: "需要一个前端目录。",
@@ -403,7 +403,7 @@ if (files.length === 0) fail(t("errEmptyDir"));
 if (files.length > MAX_ENTRIES) fail(t("errTooManyFiles", { max: MAX_ENTRIES }));
 if (!files.some((file) => file.name === manifestFileName)) fail(t("errNoManifest"));
 
-// 功能对等检查：仅对提供前端界面的包执行 78 个内核方法覆盖校验。
+// 功能对等检查：仅对提供前端界面的包执行 79 个内核方法覆盖校验。
 const kernelMethods = hasFrontendContribution ? loadKernelMethods() : null;
 const allowPreview = allowIncomplete || process.env.MCUGL_PACK_ALLOW_INCOMPLETE === "1";
 let coverageLine = null;

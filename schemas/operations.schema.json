@@ -318,6 +318,26 @@
       "additionalProperties": false,
       "description": "ContentUpdatePreviewInfo：通过 Tauri 命令在前后端之间传输的数据对象。"
     },
+    "PackOptionalFileInfo": {
+      "type": "object",
+      "required": [
+        "path",
+        "fileSize"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "整合包内相对路径。"
+        },
+        "fileSize": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "文件字节大小。"
+        }
+      },
+      "additionalProperties": false,
+      "description": "PackOptionalFileInfo：Modrinth 整合包中的客户端可选文件。"
+    },
     "PackPreviewInfo": {
       "type": "object",
       "required": [
@@ -362,6 +382,14 @@
         "loader": {
           "type": "string",
           "description": "loader 字段。"
+        },
+        "optionalFiles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackOptionalFileInfo"
+          },
+          "default": [],
+          "description": "整合包声明的客户端可选文件列表。"
         }
       },
       "additionalProperties": false,
@@ -449,6 +477,59 @@
       },
       "additionalProperties": false,
       "description": "ServerPingInfo：通过 Tauri 命令在前后端之间传输的数据对象。"
+    },
+    "InstanceSaveInfo": {
+      "type": "object",
+      "required": [
+        "folder",
+        "name",
+        "lastPlayed",
+        "version",
+        "gameMode",
+        "icon",
+        "datapacks"
+      ],
+      "properties": {
+        "folder": {
+          "type": "string",
+          "description": "saves 目录下的文件夹名。"
+        },
+        "name": {
+          "type": "string",
+          "description": "level.dat 中的世界显示名称（解析失败时回退文件夹名）。"
+        },
+        "lastPlayed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "最近游玩时间（UTC RFC3339）。"
+        },
+        "version": {
+          "type": "string",
+          "description": "存档记录的 Minecraft 版本名。"
+        },
+        "gameMode": {
+          "type": "string",
+          "description": "默认游戏模式（survival / creative / adventure / spectator 或空串）。"
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "存档 icon.png 的 PNG data URL，缺失或无效时为 null。"
+        },
+        "datapacks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "该存档 datapacks 目录下已安装的数据包名称列表。"
+        }
+      },
+      "additionalProperties": false,
+      "description": "InstanceSaveInfo：实例存档预览信息。"
     },
     "SaveBackupInfo": {
       "type": "object",

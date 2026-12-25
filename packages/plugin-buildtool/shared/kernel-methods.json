@@ -47,6 +47,7 @@
     "pick_file",
     "pick_folder",
     "pick_save",
+    "list_instance_saves",
     "list_save_backups",
     "backup_saves",
     "restore_save",

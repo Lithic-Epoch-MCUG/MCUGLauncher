@@ -1,6 +1,6 @@
 # 后端任务进度
 
-更新日期为 2026-12-16。账号统一持久化基于 `tauri-feat/account-store` 的 `7001f6c`。
+更新日期为 2026-12-25。最新剩余工作总览见 [剩余工作与未实现接口清单](remaining-work.md)。
 
 ## 已实现后端模块
 
@@ -10,6 +10,8 @@
 
 | 功能 | 当前进度 |
 | --- | --- |
+| 跨平台、插件安全与运行细节 | 完成 Windows / Linux / macOS 三平台窗口存储、macOS 旧版 `-XstartOnFirstThread`、架构别名统一匹配、Linux/macOS 目录不覆盖重命名回退与 Java 扫描扩展，CI 升级为三平台矩阵。补齐 `autoMemory` 物理内存自动分配、`windowTitle` 自定义窗口标题与退出生命周期收敛。实现插件清单安全校验、SHA-256 完整性防篡改与 SDK `createScopedKernel` 权限隔离。 |
+| 整合包与数据包增强 | 支持 Modrinth `.mrpack` 可选文件预览与勾选安装、在线 Modrinth 整合包一键安装为独立实例，以及 `list_instance_saves` 实例存档 NBT/图标/数据包预览与选存档安装数据包。 |
 | 认证来源和整合包拖放 | Linux 和 Windows 主窗口同时接收皮肤站链接与本地整合包拖放。账号弹窗可预填地址，整合包经预览确认后进入安装任务。Windows 桌面拖放待实机验证。[拖放实现报告](2026-12-16-launcher-drag-and-drop.md) |
 | Yggdrasil 角色确认 | MUA、LittleSkin 和自定义 Yggdrasil 登录统一返回可确认的角色列表，单角色也需确认。已绑定令牌只显示其对应角色，未绑定时经确认后刷新绑定。真实账号进服待验证。[角色确认报告](2026-12-15-yggdrasil-profile-selection.md) |
 | 外置账号启动 | 外置登录保存规范化的 `apiUrl`，启动读取系统凭据库的 access token 并注入经过大小和 SHA-256 校验的 authlib-injector 1.2.7。普通和直连启动使用同一条准备流程。旧账号缺少地址时需重新登录。真实进服待实机验证。[实现与验证报告](2026-12-12-external-login-launch.md) |
@@ -29,11 +31,10 @@
 
 ## 待接通
 
-- 内核能力清单剩余 8 项未实现。[`save_launch_options` 接通报告](2026-12-02-launch-options.md)；本轮接通的 7 项见[服务器探测与系统命令报告](2026-12-06-server-ping-and-system-commands.md)。
-- **加载器与登录。** OptiFine、LiteLoader 等加载器的安装和启动，Minecraft 1.20.1 的旧版 NeoForge 安装，以及 OAuth 服务商的 Minecraft 角色与游戏令牌适配。
-- **实例与模组管理。** 实例卸载、克隆和导出仍待接通。实例内安装、读取与管理已实现。Windows 已编译验证（65 项测试通过），Linux 实机仍待验证。[实例模组管理报告](2026-11-29-instance-mod-management.md)
-- **维护功能。** 其他整合包格式、整合包可选文件选择、内容更新、存档备份与恢复，以及任务重启恢复。
-- 系统化的未实现接口清单见 [剩余工作与未实现接口清单](remaining-work.md)。
+- **外置账号深度闭环**：启动前外置令牌自动刷新、OAuth 服务商的 Minecraft 角色与游戏令牌适配、外置账号皮肤/披风拉取，以及 `authlib-injector` 镜像下载回退。
+- **加载器与格式扩展**：OptiFine、LiteLoader 等加载器的安装和启动、Minecraft 1.20.1 的旧版 NeoForge 与更早 Forge、以及其他整合包格式。
+- **插件签名与外部源**：Ed25519 非对称签名、CurseForge 独立搜索与指纹反查（当前暂缓）。
+- 完整清单与最新验证缺口见 [剩余工作与未实现接口清单](remaining-work.md)。
 
 ## 已验证
 

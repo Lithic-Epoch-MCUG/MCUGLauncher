@@ -100,12 +100,30 @@ pub(super) struct PlatformRule {
     pub(super) version: Option<String>,
 }
 
+pub(super) fn arch_matches(rule_arch: &str, current_arch: &str) -> bool {
+    fn normalize(arch: &str) -> String {
+        let lower = arch.trim().to_ascii_lowercase();
+        match lower.as_str() {
+            "amd64" | "x86_64" | "x64" => "x86_64".into(),
+            "aarch64" | "arm64" => "arm64".into(),
+            "x86" | "i386" | "i486" | "i586" | "i686" => "x86".into(),
+            _ => lower,
+        }
+    }
+    let left = normalize(rule_arch);
+    let right = normalize(current_arch);
+    !left.is_empty() && left == right
+}
+
 impl Rule {
     fn applies(&self, os: &str, arch: &str) -> bool {
         self.features.values().all(|enabled| !enabled)
             && self.os.as_ref().is_none_or(|platform| {
                 platform.name.as_deref().is_none_or(|name| name == os)
-                    && platform.arch.as_deref().is_none_or(|name| name == arch)
+                    && platform
+                        .arch
+                        .as_deref()
+                        .is_none_or(|name| arch_matches(name, arch))
                     // 下载阶段保留可能需要的库，系统版本条件由启动阶段判定。
                     && (platform.version.is_none() || self.action == "allow")
             })
@@ -497,6 +515,17 @@ pub(super) fn transfer_files(
 mod scheduling_tests {
     use super::*;
     use std::sync::{Mutex, mpsc};
+    #[test]
+    fn arch_matches_handles_cross_platform_aliases() {
+        assert!(arch_matches("arm64", "aarch64"));
+        assert!(arch_matches("aarch64", "arm64"));
+        assert!(arch_matches("amd64", "x86_64"));
+        assert!(arch_matches("x64", "x86_64"));
+        assert!(arch_matches("i686", "x86"));
+        assert!(!arch_matches("arm64", "x86_64"));
+        assert!(!arch_matches("x86", "x86_64"));
+    }
+
     #[test]
     fn fills_a_vacancy_before_the_slowest_file_finishes() {
         let (send, receive) = mpsc::channel();

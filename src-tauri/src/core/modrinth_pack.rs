@@ -95,9 +95,12 @@ impl Archive {
             ));
         }
         manifest.files.retain(|file| {
-            file.env
-                .as_ref()
-                .is_none_or(|env| matches!(env.client, ClientSupport::Required))
+            file.env.as_ref().is_none_or(|env| {
+                matches!(
+                    env.client,
+                    ClientSupport::Required | ClientSupport::Optional
+                )
+            })
         });
         let mut paths = HashSet::new();
         for file in &manifest.files {
@@ -160,6 +163,15 @@ impl Archive {
         })
     }
 
+    pub(crate) fn optional_files(&self) -> Vec<(String, u64)> {
+        self.manifest
+            .files
+            .iter()
+            .filter(|file| file.is_optional())
+            .map(|file| (file.path.clone(), file.file_size))
+            .collect()
+    }
+
     /// 安装到调用方独占的暂存目录。普通覆盖先应用，客户端覆盖后应用。
     #[cfg(test)]
     pub(crate) fn install_files(
@@ -167,7 +179,8 @@ impl Archive {
         root: &Path,
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.download_files(root, false, report)?;
+        let none = HashSet::new();
+        self.download_files(root, false, &none, report)?;
         self.extract_overrides(root, report)
     }
 
@@ -175,6 +188,7 @@ impl Archive {
         &self,
         root: &Path,
         restoring_after_overrides: bool,
+        selected_optional: &HashSet<String>,
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
     ) -> io::Result<()> {
         let blocking = BlockingClient::builder()
@@ -208,8 +222,14 @@ impl Archive {
             .filter(|_| restoring_after_overrides)
             .map(|(_, _, path)| path.to_string_lossy().replace('\\', "/"))
             .collect();
-        let total = self.manifest.files.len() as u64;
-        for (index, file) in self.manifest.files.iter().enumerate() {
+        let selected_files: Vec<_> = self
+            .manifest
+            .files
+            .iter()
+            .filter(|file| !file.is_optional() || selected_optional.contains(&file.path))
+            .collect();
+        let total = selected_files.len() as u64;
+        for (index, file) in selected_files.into_iter().enumerate() {
             report("downloadingPack", Some((index as u64, total)))?;
             // A local override may already have replaced the download. It will be
             // rewritten from the original archive; all other files get reverified.
@@ -245,6 +265,12 @@ impl Archive {
 }
 
 impl PackFile {
+    fn is_optional(&self) -> bool {
+        self.env
+            .as_ref()
+            .is_some_and(|env| matches!(env.client, ClientSupport::Optional))
+    }
+
     fn download(&self, client: &DownloadClient, root: &Path) -> io::Result<()> {
         let destination = staged_destination(root, &pack_path(&self.path)?)?;
         let integrity = FileIntegrity {
@@ -444,16 +470,74 @@ mod tests {
         let retained = root.join("mods/reused.jar");
         fs::create_dir_all(retained.parent().unwrap()).unwrap();
         fs::write(&retained, b"abc").unwrap();
+        let none = HashSet::new();
         pack.extract_overrides(&root, &|_, _| Ok(())).unwrap();
-        pack.download_files(&root, true, &|_, _| Ok(())).unwrap();
+        pack.download_files(&root, true, &none, &|_, _| Ok(()))
+            .unwrap();
         assert_eq!(
             fs::read(root.join("mods/replaced.jar")).unwrap(),
             b"override"
         );
 
         fs::write(&retained, b"bad").unwrap();
-        assert!(pack.download_files(&root, true, &|_, _| Ok(())).is_err());
+        assert!(
+            pack.download_files(&root, true, &none, &|_, _| Ok(()))
+                .is_err()
+        );
         assert_eq!(fs::read(&retained).unwrap(), b"bad");
+    }
+
+    #[test]
+    fn optional_files_are_listed_and_only_downloaded_when_selected() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("optional.mrpack");
+        let sha1 = "a9993e364706816aba3e25717850c26c9cd0d89d";
+        let sha512 = format!("{:x}", Sha512::digest(b"abc"));
+        let mut zip = ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file(INDEX, SimpleFileOptions::default()).unwrap();
+        zip.write_all(
+            format!(
+                r#"{{
+                "formatVersion":1,"game":"minecraft","name":"OptionalPack",
+                "dependencies":{{"minecraft":"1.21.1"}},
+                "files":[{{
+                    "path":"mods/opt.jar",
+                    "downloads":["https://cdn.modrinth.com/data/opt.jar"],
+                    "fileSize":3,
+                    "hashes":{{"sha1":"{sha1}","sha512":"{sha512}"}},
+                    "env":{{"client":"optional"}}
+                }}]
+            }}"#
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        zip.finish().unwrap();
+
+        let pack = Archive::open(&path).unwrap();
+        assert_eq!(pack.optional_files(), vec![("mods/opt.jar".into(), 3)]);
+
+        let root = temp.path().join("game");
+        let reported = std::cell::RefCell::new(Vec::new());
+        pack.download_files(&root, false, &HashSet::new(), &|phase, progress| {
+            reported.borrow_mut().push((phase.to_string(), progress));
+            Ok(())
+        })
+        .unwrap();
+        assert!(reported.borrow().is_empty());
+
+        // Pre-seed the verified optional file so selection verifies without network.
+        let target = root.join("mods/opt.jar");
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(&target, b"abc").unwrap();
+        let selected = HashSet::from(["mods/opt.jar".to_string()]);
+        pack.download_files(&root, false, &selected, &|phase, progress| {
+            reported.borrow_mut().push((phase.to_string(), progress));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(reported.borrow().len(), 1);
+        assert_eq!(reported.borrow()[0].1, Some((0, 1)));
     }
 
     #[test]

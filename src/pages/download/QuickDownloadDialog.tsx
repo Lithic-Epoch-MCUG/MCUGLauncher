@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { listContentVersions } from '../../api/commands/content';
+import { listInstanceSaves } from '../../api/commands/saves';
 import SvgIcon from '../../components/SvgIcon';
 import checkIcon from '../../assets/icons/ui/check.svg';
 import chevronDownIcon from '../../assets/icons/ui/chevron-down.svg';
@@ -11,12 +12,13 @@ import {
     pickPreferredVersion,
     usePreferReleaseDownload,
 } from '../../shell/downloadPrefs';
-import { AppSelect } from '../../components/AppInput';
+import { AppInput, AppSelect } from '../../components/AppInput';
 import { usePresence } from '../../shell/usePresence';
 import { translate, useI18n } from '../../i18n';
 import type {
     ContentItem,
     InstanceInfo,
+    InstanceSaveInfo,
     ResourceVersionInfo,
     ResourceVersionsInfo,
 } from '../../types/launcher';
@@ -32,11 +34,17 @@ interface QuickDownloadDialogProps {
     localOnly: boolean;
     /** 当前页面已加载的版本列表（未选实例时已经是全量） */
     currentVersions: ResourceVersionsInfo | null;
-    onDownloadVersion: (token: string, versionId: string, mode: 'instance' | 'local') => void;
+    onDownloadVersion: (
+        token: string,
+        versionId: string,
+        mode: 'instance' | 'local',
+        options?: { world?: string; instanceName?: string },
+    ) => void;
     onInstallToInstance?: (
         instance: InstanceInfo,
         token: string,
         version: ResourceVersionInfo,
+        world?: string,
     ) => Promise<void> | void;
     onOpenAllVersions: () => void;
     onClose: () => void;
@@ -166,6 +174,11 @@ export default function QuickDownloadDialog({
     const [loadingAll, setLoadingAll] = useState(false);
     const [loadError, setLoadError] = useState('');
     const [pickedInstanceId, setPickedInstanceId] = useState('');
+    const [packInstanceName, setPackInstanceName] = useState('');
+    const [instanceSaves, setInstanceSaves] = useState<InstanceSaveInfo[]>([]);
+    const [loadingSaves, setLoadingSaves] = useState(false);
+    const [savesError, setSavesError] = useState('');
+    const [selectedWorld, setSelectedWorld] = useState('');
 
     const [selectedGame, setSelectedGame] = useState('');
     const [selectedLoader, setSelectedLoader] = useState('');
@@ -371,8 +384,7 @@ export default function QuickDownloadDialog({
     const canInstallToAnyInstance =
         !scopedInstance &&
         Boolean(onInstallToInstance) &&
-        category !== 'modpack' &&
-        category !== 'datapack';
+        category !== 'modpack';
 
     const compatibleInstances = useMemo(() => {
         if (!canInstallToAnyInstance || !allVersions || allVersions.items.length === 0) return [];
@@ -400,6 +412,77 @@ export default function QuickDownloadDialog({
         compatibleInstances.find((entry) => entry.instance.id === pickedInstanceId) ??
         compatibleInstances[0] ??
         null;
+
+    const datapackTarget = useMemo(() => {
+        if (category !== 'datapack') return null;
+        if (scopedInstance && currentVersions && currentVersions.items.length > 0) {
+            const preferred = pickPreferredVersion(currentVersions.items, preferRelease);
+            if (preferred) {
+                return {
+                    instance: scopedInstance,
+                    token: currentVersions.token,
+                    version: preferred,
+                };
+            }
+        }
+        if (pickedInstanceEntry && allVersions) {
+            return {
+                instance: pickedInstanceEntry.instance,
+                token: allVersions.token,
+                version: pickedInstanceEntry.version,
+            };
+        }
+        return null;
+    }, [category, scopedInstance, currentVersions, preferRelease, pickedInstanceEntry, allVersions]);
+
+    const modpackPreferred = useMemo(() => {
+        if (category !== 'modpack' || !allVersions || allVersions.items.length === 0) return null;
+        const preferred = pickPreferredVersion(allVersions.items, preferRelease);
+        return preferred ? { token: allVersions.token, version: preferred } : null;
+    }, [category, allVersions, preferRelease]);
+
+    useEffect(() => {
+        if (!open) return;
+        setPackInstanceName(item.name);
+    }, [open, item.name]);
+
+    const datapackInstanceId = datapackTarget?.instance.id ?? '';
+    useEffect(() => {
+        if (!open || category !== 'datapack' || !datapackInstanceId) {
+            setInstanceSaves([]);
+            setSelectedWorld('');
+            setSavesError('');
+            setLoadingSaves(false);
+            return;
+        }
+        let cancelled = false;
+        setLoadingSaves(true);
+        setSavesError('');
+        void listInstanceSaves(datapackInstanceId)
+            .then((saves) => {
+                if (cancelled) return;
+                setInstanceSaves(saves);
+                setSelectedWorld((prev) =>
+                    saves.some((save) => save.folder === prev) ? prev : (saves[0]?.folder ?? ''),
+                );
+            })
+            .catch((error) => {
+                if (cancelled) return;
+                setInstanceSaves([]);
+                setSelectedWorld('');
+                setSavesError(
+                    error instanceof Error
+                        ? error.message
+                        : t('download.quickDownload.datapackLoadSavesFailed'),
+                );
+            })
+            .finally(() => {
+                if (!cancelled) setLoadingSaves(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [open, category, datapackInstanceId, t]);
 
     if (!presence.mounted) return null;
 
@@ -440,7 +523,187 @@ export default function QuickDownloadDialog({
                 </div>
 
                 <div className="dl-qd-body">
-                    {scopedInstance && !localOnly && instanceQuickTarget ? (
+                    {category === 'modpack' && modpackPreferred ? (
+                        <>
+                            <div className="dl-qd-quick-install" style={{ gap: 8 }}>
+                                <AppInput
+                                    value={packInstanceName}
+                                    placeholder={t('download.quickDownload.modpackInstanceNamePlaceholder')}
+                                    onChange={(event) => setPackInstanceName(event.target.value)}
+                                />
+                                <button
+                                    type="button"
+                                    className="btn primary dl-qd-install-btn"
+                                    onClick={() => {
+                                        onDownloadVersion(
+                                            modpackPreferred.token,
+                                            modpackPreferred.version.id,
+                                            'instance',
+                                            { instanceName: packInstanceName.trim() || undefined },
+                                        );
+                                        onClose();
+                                    }}
+                                >
+                                    <SvgIcon src={downloadIcon} className="dl-mr-btn-ico" />
+                                    {t('download.quickDownload.installModpackAsInstance')}
+                                </button>
+                                <span className="dl-qd-install-meta">
+                                    {t('download.quickDownload.willInstallVersion', {
+                                        version: modpackPreferred.version.name,
+                                    })}
+                                </span>
+                            </div>
+                            <div className="dl-qd-divider">
+                                <span>{t('download.quickDownload.manualDownload')}</span>
+                            </div>
+                        </>
+                    ) : category === 'datapack' && datapackTarget ? (
+                        <>
+                            <div className="dl-qd-quick-install" style={{ gap: 8 }}>
+                                {!scopedInstance && compatibleInstances.length > 0 ? (
+                                    <AppSelect
+                                        aria-label={t('download.selectTargetInstanceAria')}
+                                        value={datapackTarget.instance.id}
+                                        onChange={(event) => setPickedInstanceId(event.target.value)}
+                                    >
+                                        {compatibleInstances.map((entry) => (
+                                            <option key={entry.instance.id} value={entry.instance.id}>
+                                                {entry.instance.displayName} ({entry.instance.minecraft} ·{' '}
+                                                {entry.instance.loader || t('download.quickDownload.vanilla')})
+                                            </option>
+                                        ))}
+                                    </AppSelect>
+                                ) : null}
+                                {loadingSaves ? (
+                                    <span className="dl-qd-install-meta">
+                                        {t('download.quickDownload.datapackLoadingSaves')}
+                                    </span>
+                                ) : savesError ? (
+                                    <span className="dl-qd-install-meta">{savesError}</span>
+                                ) : instanceSaves.length === 0 ? (
+                                    <span className="dl-qd-install-meta">
+                                        {t('download.quickDownload.datapackNoSaves')}
+                                    </span>
+                                ) : (
+                                    <>
+                                        <div
+                                            role="radiogroup"
+                                            aria-label={t('download.quickDownload.datapackSelectWorld')}
+                                            style={{
+                                                display: 'grid',
+                                                gap: 6,
+                                                maxHeight: 168,
+                                                overflowY: 'auto',
+                                                width: '100%',
+                                            }}
+                                        >
+                                            {instanceSaves.map((save) => {
+                                                const active = save.folder === selectedWorld;
+                                                return (
+                                                    <button
+                                                        key={save.folder}
+                                                        type="button"
+                                                        role="radio"
+                                                        aria-checked={active}
+                                                        className={`btn ghost${active ? ' active' : ''}`}
+                                                        style={{
+                                                            display: 'flex',
+                                                            alignItems: 'center',
+                                                            gap: 10,
+                                                            textAlign: 'left',
+                                                            padding: '8px 10px',
+                                                            justifyContent: 'flex-start',
+                                                            border: active
+                                                                ? '1px solid var(--accent, currentColor)'
+                                                                : undefined,
+                                                        }}
+                                                        onClick={() => setSelectedWorld(save.folder)}
+                                                    >
+                                                        {save.icon ? (
+                                                            <img
+                                                                src={save.icon}
+                                                                alt=""
+                                                                style={{
+                                                                    width: 28,
+                                                                    height: 28,
+                                                                    borderRadius: 6,
+                                                                    objectFit: 'cover',
+                                                                    flexShrink: 0,
+                                                                }}
+                                                            />
+                                                        ) : null}
+                                                        <span style={{ display: 'grid', flex: 1, minWidth: 0 }}>
+                                                            <span
+                                                                style={{
+                                                                    fontWeight: 600,
+                                                                    overflow: 'hidden',
+                                                                    textOverflow: 'ellipsis',
+                                                                    whiteSpace: 'nowrap',
+                                                                }}
+                                                            >
+                                                                {save.name}
+                                                            </span>
+                                                            <span className="dl-qd-install-meta">
+                                                                {[
+                                                                    save.folder !== save.name ? save.folder : '',
+                                                                    save.version,
+                                                                    save.gameMode,
+                                                                    t('download.quickDownload.datapackInstalledCount', {
+                                                                        count: save.datapacks.length,
+                                                                    }),
+                                                                ]
+                                                                    .filter(Boolean)
+                                                                    .join(' · ')}
+                                                            </span>
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="btn primary dl-qd-install-btn"
+                                            disabled={!selectedWorld}
+                                            onClick={() => {
+                                                if (!selectedWorld) return;
+                                                if (scopedInstance) {
+                                                    onDownloadVersion(
+                                                        datapackTarget.token,
+                                                        datapackTarget.version.id,
+                                                        'instance',
+                                                        { world: selectedWorld },
+                                                    );
+                                                } else {
+                                                    void onInstallToInstance?.(
+                                                        datapackTarget.instance,
+                                                        datapackTarget.token,
+                                                        datapackTarget.version,
+                                                        selectedWorld,
+                                                    );
+                                                }
+                                                onClose();
+                                            }}
+                                        >
+                                            <SvgIcon src={downloadIcon} className="dl-mr-btn-ico" />
+                                            {t('download.quickDownload.datapackInstallToWorld', {
+                                                world:
+                                                    instanceSaves.find((s) => s.folder === selectedWorld)?.name ??
+                                                    selectedWorld,
+                                            })}
+                                        </button>
+                                        <span className="dl-qd-install-meta">
+                                            {t('download.quickDownload.willInstallVersion', {
+                                                version: datapackTarget.version.name,
+                                            })}
+                                        </span>
+                                    </>
+                                )}
+                            </div>
+                            <div className="dl-qd-divider">
+                                <span>{t('download.quickDownload.manualDownload')}</span>
+                            </div>
+                        </>
+                    ) : scopedInstance && !localOnly && instanceQuickTarget ? (
                         <>
                             <div className="dl-qd-quick-install">
                                 <button

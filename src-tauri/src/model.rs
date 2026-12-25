@@ -18,10 +18,10 @@ pub use crate::schema_dto::generated::content::{
     VanillaVersionInfo,
 };
 pub use crate::schema_dto::generated::operations::AppSettingsPatch;
-pub use crate::schema_dto::generated::operations::{JavaInfo, ServerPingInfo};
 pub use crate::schema_dto::generated::operations::{
-    KeyResultInfo, SaveBackupInfo, SystemInfoInfo, TestResultInfo,
+    InstanceSaveInfo, KeyResultInfo, SaveBackupInfo, SystemInfoInfo, TestResultInfo,
 };
+pub use crate::schema_dto::generated::operations::{JavaInfo, ServerPingInfo};
 pub use crate::schema_dto::generated::tasks::LaunchAcceptedInfo;
 pub use crate::schema_dto::generated::tasks::TaskProgressInfo;
 pub use crate::schema_dto::generated::tasks::{GameSessionInfo, TaskInfo};
@@ -35,7 +35,8 @@ pub use crate::schema_dto::generated::instances::{
     SavedServerInfo, SettingsInfo, VersionChoice, VersionGroupInfo,
 };
 pub use crate::schema_dto::generated::operations::{
-    ContentUpdatePreviewInfo, ContentUpdatesInfo, PackPreviewInfo, UninstallPreviewInfo,
+    ContentUpdatePreviewInfo, ContentUpdatesInfo, PackOptionalFileInfo, PackPreviewInfo,
+    UninstallPreviewInfo,
 };
 
 #[derive(Clone, Serialize, Default)]

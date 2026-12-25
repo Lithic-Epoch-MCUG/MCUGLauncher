@@ -51,11 +51,17 @@ interface ContentDetailProps {
     localOnly: boolean;
     onLoadVersions: () => void;
     onDownload: () => void;
-    onQuickDownload: (token: string, versionId: string, mode: 'instance' | 'local') => void;
+    onQuickDownload: (
+        token: string,
+        versionId: string,
+        mode: 'instance' | 'local',
+        options?: { world?: string; instanceName?: string },
+    ) => void;
     onInstallToInstance?: (
         instance: InstanceInfo,
         token: string,
         version: ResourceVersionInfo,
+        world?: string,
     ) => Promise<void> | void;
     onBack: () => void;
 }

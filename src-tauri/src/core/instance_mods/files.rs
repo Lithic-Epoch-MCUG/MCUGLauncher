@@ -30,6 +30,95 @@ pub(crate) fn content_destination(
     check_available(&content_dir(root, kind, true)?, name)
 }
 
+pub(crate) fn datapack_destination(root: &Path, world: &str, name: &OsStr) -> io::Result<PathBuf> {
+    validate_install_name(name, ContentKind::Datapack)?;
+    let dir = crate::core::saves::world_datapacks_dir(root, world, true)?;
+    check_available(&dir, name)
+}
+
+pub(crate) fn datapack_recovery_destination(
+    root: &Path,
+    world: &str,
+    name: &OsStr,
+    saved: &Path,
+) -> io::Result<(PathBuf, bool)> {
+    validate_install_name(name, ContentKind::Datapack)?;
+    let changed = || io::Error::new(io::ErrorKind::AlreadyExists, "数据包目标路径已变更。");
+    let directory = match crate::core::saves::world_datapacks_dir(root, world, false) {
+        Ok(directory) => directory,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let dir = crate::core::saves::world_datapacks_dir(root, world, true)?;
+            if saved.as_os_str() != dir.join(name).as_os_str() {
+                return Err(changed());
+            }
+            dir
+        }
+        Err(error) => return Err(error),
+    };
+    let target = directory.join(name);
+    if target.as_os_str() != saved.as_os_str() {
+        return Err(changed());
+    }
+    match check_available(&directory, name) {
+        Ok(_) => return Ok((target, false)),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    let mut exact = false;
+    for entry in fs::read_dir(&directory)? {
+        let entry = entry?;
+        let actual = entry.file_name();
+        if same_filename(&actual, name) {
+            if actual.as_os_str() != name || !entry.file_type()?.is_file() {
+                return Err(changed());
+            }
+            exact = true;
+        }
+    }
+    if !exact {
+        return Err(changed());
+    }
+    let existing = existing_child(&directory, name)?;
+    if existing.as_os_str() != target.as_os_str() || !fs::metadata(&existing)?.is_file() {
+        return Err(changed());
+    }
+    Ok((existing, true))
+}
+
+pub(crate) fn stage_datapack(
+    root: &Path,
+    world: &str,
+    client: &DownloadClient,
+    url: &str,
+    integrity: &FileIntegrity<'_>,
+) -> io::Result<NamedTempFile> {
+    let dir = crate::core::saves::world_datapacks_dir(root, world, false)?;
+    stage_file(client, url, &dir, integrity)
+}
+
+pub(crate) fn publish_datapack(
+    root: &Path,
+    world: &str,
+    destination: &Path,
+    staged: NamedTempFile,
+) -> io::Result<()> {
+    let directory = crate::core::saves::world_datapacks_dir(root, world, false)?;
+    if destination.parent() != Some(directory.as_path()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "数据包目录已变更。",
+        ));
+    }
+    let destination = check_available(
+        &directory,
+        destination.file_name().expect("validated destination"),
+    )?;
+    staged
+        .persist_noclobber(destination)
+        .map_err(|failure| failure.error)?;
+    Ok(())
+}
+
 /// Allow adoption only for a saved target in the current canonical content directory.
 /// Enumerating the actual spelling avoids treating a case-only alias as the saved file.
 pub(crate) fn recovery_destination(
@@ -87,7 +176,7 @@ fn validate_install_name(name: &OsStr, kind: ContentKind) -> io::Result<()> {
     validate_filename(name)?;
     let valid = match kind {
         ContentKind::Mod => enabled(name) == Some(true),
-        ContentKind::Shader | ContentKind::Resourcepack => Path::new(name)
+        ContentKind::Shader | ContentKind::Resourcepack | ContentKind::Datapack => Path::new(name)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("zip")),
         _ => false,

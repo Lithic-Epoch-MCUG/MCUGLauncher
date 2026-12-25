@@ -62,6 +62,7 @@ pub const METHODS: &[&str] = &[
     "pick_file",
     "pick_folder",
     "pick_save",
+    "list_instance_saves",
     "list_save_backups",
     "backup_saves",
     "restore_save",
@@ -239,7 +240,7 @@ mod tests {
 
     #[test]
     fn manifest_only_lists_real_methods() {
-        assert_eq!(METHODS.len(), 78);
+        assert_eq!(METHODS.len(), 79);
         assert!(
             METHODS.windows(4).any(
                 |methods| methods == ["read_avatar", "read_cape", "export_skin", "start_login"]

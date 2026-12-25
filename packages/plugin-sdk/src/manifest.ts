@@ -115,6 +115,7 @@ export interface PluginSummary {
   hasIcon: boolean;
   contributes: PluginContributions;
   legacyFrontend: boolean;
+  sha256?: string | null;
   activeFrontend: boolean;
   enabled: boolean;
 }

@@ -83,6 +83,7 @@ fn live_direct_connect() -> io::Result<()> {
                 width: 854,
                 height: 480,
                 jvm_arguments: "",
+                window_title: "",
                 server: &addr.to_string(),
                 full_screen: false,
                 auto_chinese: false,

@@ -19,8 +19,9 @@ use crate::{
     core::{
         external_auth::{injector, launch as external_launch},
         game_launch::{
-            LaunchLog, LaunchOptions, PlayerProfile, diagnose_crash_log, offline_profile,
-            prepare_launch,
+            LaunchLog, LaunchOptions, PlayerProfile, apply_window_title, diagnose_crash_log,
+            offline_profile, prepare_launch, resolve_memory_mb, sanitize_window_title,
+            system_memory,
         },
         launch_profile::VersionProfile,
         microsoft,
@@ -368,6 +369,18 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
         } else {
             None
         };
+        let (ram_mb, detected_mem) = resolve_memory_mb(
+            request.settings.auto_memory,
+            request.settings.ram_mb,
+            &request.loader,
+            system_memory(),
+        );
+        if let Some(mem) = detected_mem {
+            backend.data.lock().unwrap().log(&format!(
+                "自动分配内存：已为 {} 分配 {} MB（系统可用 {} MB / 总计 {} MB）",
+                request.name, ram_mb, mem.available_mb, mem.total_mb
+            ));
+        }
         prepare_launch(
             &version,
             LaunchOptions {
@@ -377,10 +390,11 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
                 java: &java,
                 player,
                 java_agent,
-                ram_mb: request.settings.ram_mb.clamp(512, 65536) as u32,
+                ram_mb,
                 width: request.settings.width.clamp(640, 7680) as u32,
                 height: request.settings.height.clamp(480, 4320) as u32,
                 jvm_arguments: &request.settings.jvm_arguments,
+                window_title: &request.settings.window_title,
                 server: &request.settings.server,
                 full_screen: request.settings.full_screen,
                 auto_chinese: request.settings.auto_chinese,
@@ -466,6 +480,8 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
     drop(data);
 
     let mut killed = false;
+    let custom_title = sanitize_window_title(&request.settings.window_title);
+    let child_pid = child.id();
     let mut log = LaunchLog::open(&log_path).ok();
     let spawned_at = Instant::now();
     let mut ready = false;
@@ -478,6 +494,9 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
                 break Err(error);
             }
             Ok(None) => {}
+        }
+        if let Some(title) = custom_title.as_deref() {
+            apply_window_title(child_pid, title);
         }
         if !ready {
             ready = log.as_mut().is_some_and(|log| log.ready().unwrap_or(false))

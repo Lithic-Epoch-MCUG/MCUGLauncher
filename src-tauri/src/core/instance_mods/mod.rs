@@ -7,8 +7,9 @@ mod scan;
 pub(crate) use scan::{MODRINTH_VERSION_FILES_URL, enabled, sha1_file_hex};
 
 pub(crate) use files::{
-    content_destination, delete, install_destination, publish, recovery_destination, stage_install,
-    toggle,
+    content_destination, datapack_destination, datapack_recovery_destination, delete,
+    install_destination, publish, publish_datapack, recovery_destination, stage_datapack,
+    stage_install, toggle,
 };
 #[cfg(test)]
 pub(crate) use scan::scan;

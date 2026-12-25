@@ -32,10 +32,18 @@ pub(super) enum Job {
         version: Box<ModVersion>,
         destination: PathBuf,
         instance_id: Option<String>,
+        #[serde(default)]
+        world: Option<String>,
     },
     Pack {
         path: PathBuf,
         fingerprint: [u8; 32],
+        destination: PathBuf,
+        #[serde(default)]
+        optional_files: Vec<String>,
+    },
+    OnlinePack {
+        version: Box<ModVersion>,
         destination: PathBuf,
     },
 }
@@ -44,7 +52,9 @@ impl Job {
     fn target(&self) -> &Path {
         match self {
             Self::Version { root, .. } | Self::Update { root } => root,
-            Self::Content { destination, .. } | Self::Pack { destination, .. } => destination,
+            Self::Content { destination, .. }
+            | Self::Pack { destination, .. }
+            | Self::OnlinePack { destination, .. } => destination,
         }
     }
     fn prefix(&self) -> &str {
@@ -52,7 +62,7 @@ impl Job {
             Self::Update { .. } => "update-content",
             Self::Version { .. } => "install-version",
             Self::Content { version, .. } => version.kind.task().0,
-            Self::Pack { .. } => "install-pack",
+            Self::Pack { .. } | Self::OnlinePack { .. } => "install-pack",
         }
     }
     fn task_kind(&self) -> &str {
@@ -64,7 +74,7 @@ impl Job {
             } => "installVanilla",
             Self::Version { .. } => "installLoader",
             Self::Content { version, .. } => version.kind.task().0,
-            Self::Pack { .. } => "installPack",
+            Self::Pack { .. } | Self::OnlinePack { .. } => "installPack",
         }
     }
     fn task_name(&self) -> String {
@@ -72,7 +82,7 @@ impl Job {
             Self::Update { .. } => "更新实例内容".into(),
             Self::Version { request, .. } => format!("安装 {}", request.profile()),
             Self::Content { version, .. } => format!("下载 {}", version.name),
-            Self::Pack { destination, .. } => format!(
+            Self::Pack { destination, .. } | Self::OnlinePack { destination, .. } => format!(
                 "安装整合包 {}",
                 destination
                     .file_name()
@@ -84,6 +94,9 @@ impl Job {
     fn pack_cleanup(&self) -> Option<[u8; 32]> {
         match self {
             Self::Pack { fingerprint, .. } => Some(*fingerprint),
+            Self::OnlinePack { version, .. } => {
+                Some(modrinth_pack::online_fingerprint(&version.file.sha1))
+            }
             _ => None,
         }
     }
@@ -109,6 +122,7 @@ impl Job {
             Self::Content {
                 version,
                 instance_id,
+                world,
                 destination,
             } => {
                 let folder = if instance_id.is_none() {
@@ -124,6 +138,7 @@ impl Job {
                     *version,
                     folder,
                     instance_id,
+                    world,
                     Some(ticket),
                 )?
             }
@@ -131,6 +146,7 @@ impl Job {
                 path,
                 destination,
                 fingerprint,
+                optional_files,
             } => {
                 if modrinth_pack::recover_published(
                     &backend,
@@ -167,7 +183,35 @@ impl Job {
                     preview.plan_id,
                     name.into(),
                     parent.into(),
+                    optional_files,
                     Some((ticket, fingerprint)),
+                )?
+            }
+            Self::OnlinePack {
+                version,
+                destination,
+            } => {
+                let fp = modrinth_pack::online_fingerprint(&version.file.sha1);
+                if modrinth_pack::recover_published(&backend, &destination, &ticket.id, &fp)? {
+                    ticket.finish(true, false);
+                    return Ok(());
+                }
+                let invalid = || download_error("CONFLICT", "整合包恢复路径无效。");
+                let name = destination
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or_else(invalid)?;
+                let parent = destination
+                    .parent()
+                    .and_then(Path::to_str)
+                    .ok_or_else(invalid)?;
+                mod_download::submit_online_pack(
+                    app.clone(),
+                    backend,
+                    *version,
+                    Some(parent.into()),
+                    Some(name.into()),
+                    Some(ticket),
                 )?
             }
         };
@@ -242,7 +286,7 @@ impl Ticket {
         let id = generated_id(prefix);
         // Signed/nonpublic content URLs must never be persisted. Other failures to journal
         // should stop the task before any data is written, not silently lose resumability.
-        let record = if matches!(&job, Job::Content { version, .. } if serde_json::to_vec(version).is_err())
+        let record = if matches!(&job, Job::Content { version, .. } | Job::OnlinePack { version, .. } if serde_json::to_vec(version).is_err())
         {
             None
         } else {
@@ -730,14 +774,21 @@ mod tests {
                     path: temp.path().join("a.mrpack"),
                     destination: temp.path().join("game"),
                     fingerprint: [17; 32],
+                    optional_files: vec!["mods/opt.jar".into()],
                 },
             )
             .unwrap(),
         );
         let (_guard, job) = Ticket::load(path).unwrap();
-        let Job::Pack { fingerprint, .. } = job else {
+        let Job::Pack {
+            fingerprint,
+            optional_files,
+            ..
+        } = job
+        else {
             panic!()
         };
         assert_eq!(fingerprint, [17; 32]);
+        assert_eq!(optional_files, vec!["mods/opt.jar"]);
     }
 }
