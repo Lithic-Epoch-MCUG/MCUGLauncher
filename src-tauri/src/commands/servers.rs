@@ -10,6 +10,12 @@ use crate::{
     state::Backend,
 };
 
+pub(super) fn checked_address<'a>(address: &'a str, field: &str) -> Result<&'a str, ApiError> {
+    crate::core::server_ping::parse_address(address)
+        .map_err(|message| ApiError::validation("服务器地址无效。", field, message))?;
+    Ok(address.trim())
+}
+
 /// 按稳定 ID 新增或更新服务器收藏。
 #[tauri::command]
 pub fn save_server(
@@ -20,6 +26,7 @@ pub fn save_server(
     id: Option<String>,
     instance_id: Option<String>,
 ) -> Result<SavedInfo, ApiError> {
+    let address = checked_address(&address, "address")?.to_owned();
     let mut message = "服务器已添加。".to_string();
     {
         let mut data = backend.data.lock().unwrap();

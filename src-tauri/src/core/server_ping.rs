@@ -6,7 +6,7 @@
 //!
 //! 语义约定：**服务器不可达不算错误**。DNS 失败、拒绝连接、超时都会返回
 //! `online = false` 并把原因写进 `error`，因为启动器要在列表里显示"离线"，
-//! 而不是弹一个失败对话框。只有地址本身不合法（空主机名）才返回 `Err`。
+//! 而不是弹一个失败对话框。只有地址格式不合法才返回错误。
 
 use std::{
     io::{self, Read, Write},
@@ -85,6 +85,15 @@ pub fn ping_default(address: &str) -> Result<PingReport, String> {
 
 /// 拆分 `host:port`，兼容 IPv6 字面量（`[::1]:25565`）与省略端口。
 pub fn split_address(address: &str) -> Result<(String, u16), String> {
+    let (host, port) = parse_address(address)?;
+    Ok((
+        host.trim_matches(['[', ']']).into(),
+        port.unwrap_or(DEFAULT_PORT),
+    ))
+}
+
+/// 保留 IPv6 方括号和端口是否显式填写，供新旧客户端拼接直连参数。
+pub(crate) fn parse_address(address: &str) -> Result<(&str, Option<u16>), String> {
     let text = address.trim();
     if text.is_empty() {
         return Err("服务器地址为空。".into());
@@ -95,35 +104,49 @@ pub fn split_address(address: &str) -> Result<(String, u16), String> {
         let (host, tail) = rest
             .split_once(']')
             .ok_or_else(|| "IPv6 地址缺少右方括号。".to_string())?;
-        if host.is_empty() {
-            return Err("服务器地址为空。".into());
+        if host.parse::<std::net::Ipv6Addr>().is_err() {
+            return Err("方括号内必须是有效的 IPv6 地址。".into());
         }
-        let port = match tail.strip_prefix(':') {
-            None | Some("") => DEFAULT_PORT,
-            Some(value) => parse_port(value)?,
+        let port = match tail {
+            "" => None,
+            _ => Some(parse_port(
+                tail.strip_prefix(':')
+                    .ok_or("IPv6 地址后只能填写冒号和端口。")?,
+            )?),
         };
-        return Ok((host.to_string(), port));
+        return Ok((&text[..text.len() - tail.len()], port));
     }
 
-    match text.rsplit_once(':') {
-        // 只有一段冒号才是端口分隔；多段说明是没加方括号的 IPv6，视为非法。
-        Some((host, port_text)) if !host.contains(':') => {
-            if host.is_empty() {
-                return Err("服务器地址缺少主机名。".into());
-            }
-            Ok((host.to_string(), parse_port(port_text)?))
+    let (host, port) = match text.split_once(':') {
+        Some((_, port)) if port.contains(':') => {
+            return Err("IPv6 地址需要用方括号括起来，例如 [::1]:25565。".into());
         }
-        Some(_) => Err("IPv6 地址需要用方括号括起来，例如 [::1]:25565。".into()),
-        None => Ok((text.to_string(), DEFAULT_PORT)),
+        Some((host, port)) => (host, Some(parse_port(port)?)),
+        None => (text, None),
+    };
+    if host.is_empty()
+        || host.len() > MAX_HOST_BYTES
+        || host.starts_with('-')
+        || host.trim_end_matches('.').is_empty()
+        || host.starts_with('.')
+        || host.contains("..")
+        || host.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, '[' | ']' | '/' | '\\' | '@' | '?' | '#')
+        })
+    {
+        return Err("请填写有效的主机名或 IP 地址，不要包含协议、路径或空格。".into());
     }
+    Ok((host, port))
 }
 
 fn parse_port(text: &str) -> Result<u16, String> {
     // 端口 0 能被 `u16` 解析，但它不是一个可连接的目标端口，
     // 而 `to_socket_addrs` 会把它当成"由系统分配"，行为与用户预期不符。
     match text.parse::<u16>() {
-        Ok(0) | Err(_) => Err(format!("端口 `{text}` 不是 1-65535 之间的数字。")),
-        Ok(port) => Ok(port),
+        Ok(port) if port != 0 && text.bytes().all(|b| b.is_ascii_digit()) => Ok(port),
+        _ => Err("端口必须是 1–65535 之间的数字。".into()),
     }
 }
 
@@ -149,25 +172,14 @@ fn ping_host(host: &str, port: u16, timeout: Duration) -> PingReport {
             break;
         }
         match TcpStream::connect_timeout(&address, remaining) {
-            Ok(mut stream) => {
-                // 读/写也用剩余预算，避免连接很快但读包卡住。
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                let read_timeout = if remaining.is_zero() {
-                    timeout
-                } else {
-                    remaining
-                };
-                let _ = stream.set_read_timeout(Some(read_timeout));
-                let _ = stream.set_write_timeout(Some(read_timeout));
-                match request_status(&mut stream, host, port) {
-                    Ok(json) => {
-                        let mut report = parse_status(&json);
-                        report.ping = started.elapsed().as_millis() as i64;
-                        return report;
-                    }
-                    Err(error) => last_error = describe(&error),
+            Ok(mut stream) => match request_status(&mut stream, host, port, deadline) {
+                Ok(json) => {
+                    let mut report = parse_status(&json);
+                    report.ping = started.elapsed().as_millis() as i64;
+                    return report;
                 }
-            }
+                Err(error) => last_error = describe(&error),
+            },
             Err(error) => last_error = describe(&error),
         }
     }
@@ -185,7 +197,12 @@ fn describe(error: &io::Error) -> String {
 }
 
 /// 发送握手 + status 请求，返回 status 响应的 JSON 文本。
-fn request_status(stream: &mut TcpStream, host: &str, port: u16) -> io::Result<String> {
+fn request_status(
+    stream: &mut TcpStream,
+    host: &str,
+    port: u16,
+    deadline: Instant,
+) -> io::Result<String> {
     if host.len() > MAX_HOST_BYTES {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "主机名过长。"));
     }
@@ -206,10 +223,16 @@ fn request_status(stream: &mut TcpStream, host: &str, port: u16) -> io::Result<S
     write_varint(&mut packet, 1);
     write_varint(&mut packet, 0x00);
 
+    stream.set_write_timeout(Some(remaining(deadline)?))?;
     stream.write_all(&packet)?;
     stream.flush()?;
 
-    let length = read_varint(stream)?;
+    let mut body = CountingReader {
+        inner: stream,
+        consumed: 0,
+        deadline,
+    };
+    let length = read_varint(&mut body)?;
     if length < 0 || length as usize > MAX_PACKET_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -219,7 +242,7 @@ fn request_status(stream: &mut TcpStream, host: &str, port: u16) -> io::Result<S
 
     // 包体 = packetId(VarInt) + stringLength(VarInt) + string。
     // 三段消耗的字节数必须正好等于 `length`，否则对端在撒谎。
-    let mut body = CountingReader::new(stream);
+    body.consumed = 0;
     let packet_id = read_varint(&mut body)?;
     if packet_id != 0 {
         return Err(io::Error::new(
@@ -236,6 +259,7 @@ fn request_status(stream: &mut TcpStream, host: &str, port: u16) -> io::Result<S
     }
     let mut buffer = vec![0u8; string_length as usize];
     body.read_exact(&mut buffer)?;
+    remaining(deadline)?;
     if body.consumed != length as usize {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -253,16 +277,21 @@ fn request_status(stream: &mut TcpStream, host: &str, port: u16) -> io::Result<S
 struct CountingReader<'a> {
     inner: &'a mut TcpStream,
     consumed: usize,
+    deadline: Instant,
 }
 
-impl<'a> CountingReader<'a> {
-    fn new(inner: &'a mut TcpStream) -> Self {
-        Self { inner, consumed: 0 }
-    }
+fn remaining(deadline: Instant) -> io::Result<Duration> {
+    deadline
+        .checked_duration_since(Instant::now())
+        .filter(|d| !d.is_zero())
+        .ok_or_else(|| io::ErrorKind::TimedOut.into())
 }
 
 impl std::io::Read for CountingReader<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        // 套接字超时只限制单次读取。分段到达时不能重新获得完整预算。
+        self.inner
+            .set_read_timeout(Some(remaining(self.deadline)?))?;
         let read = self.inner.read(buffer)?;
         self.consumed += read;
         Ok(read)
@@ -350,7 +379,7 @@ fn write_varint(out: &mut Vec<u8>, mut value: i32) {
     }
 }
 
-fn read_varint(stream: &mut impl Read) -> io::Result<i32> {
+pub(crate) fn read_varint(stream: &mut impl Read) -> io::Result<i32> {
     let mut result: u32 = 0;
     for index in 0..5 {
         let mut byte = [0u8; 1];
@@ -449,6 +478,24 @@ mod tests {
 
     #[test]
     fn rejects_malformed_addresses() {
+        for invalid in [
+            "[::1]junk",
+            "[::1]:",
+            "[abc]",
+            "[127.0.0.1]:80",
+            "host:+1",
+            "host:",
+            "host name",
+            "host/path",
+            "user@host",
+            "--port",
+            "host\0name",
+            "host..name",
+            "https://example.org",
+        ] {
+            assert!(split_address(invalid).is_err(), "{invalid:?}");
+        }
+        assert!(split_address(&"a".repeat(MAX_HOST_BYTES + 1)).is_err());
         assert!(split_address("").is_err());
         assert!(split_address("   ").is_err());
         assert!(split_address(":25565").is_err());
@@ -556,6 +603,39 @@ mod tests {
             let _ = stream.flush();
         });
         address
+    }
+
+    #[test]
+    fn slow_status_fragments_do_not_reset_the_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let sender = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = [0; 512];
+            let _ = stream.read(&mut request);
+            let json = br#"{"description":"slow"}"#;
+            let mut packet = vec![(json.len() + 2) as u8, 0, json.len() as u8];
+            packet.extend_from_slice(json);
+            for chunk in packet.chunks(3) {
+                if stream.write_all(chunk).is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let started = Instant::now();
+        let report = ping(&address.to_string(), Duration::from_millis(350)).unwrap();
+        let elapsed = started.elapsed();
+        sender.join().unwrap();
+        assert!(
+            !report.online,
+            "分段响应耗时 {elapsed:?}，超过总预算仍显示在线"
+        );
+        assert!(report.error.contains("超时"), "{}", report.error);
+        assert!(elapsed < Duration::from_millis(750), "{elapsed:?}");
     }
 
     #[test]

@@ -114,9 +114,6 @@ pub fn launch_game(
 /// 与 `launch_game` 走同一条编排，只是把服务器地址塞进 `LaunchSettings.server`——
 /// 参数拼装（`--quickPlayMultiplayer` / `--server` + `--port`）由
 /// `core::game_launch` 按版本决定，这里不重复实现。
-///
-/// 地址只做"非空 + 能拆出主机名"的校验：端口不合法时 `game_launch` 会退回
-/// `--server <整串>`，让客户端自己报错，比在这里猜更可靠。
 #[tauri::command]
 pub fn launch_to_server(
     app: AppHandle,
@@ -125,14 +122,7 @@ pub fn launch_to_server(
     account_id: String,
     server_address: String,
 ) -> Result<LaunchAcceptedInfo, ApiError> {
-    let address = server_address.trim();
-    if address.is_empty() {
-        return Err(ApiError::validation(
-            "服务器地址为空。",
-            "serverAddress",
-            "请填写要连接的服务器地址。",
-        ));
-    }
+    let address = super::servers::checked_address(&server_address, "serverAddress")?;
     start_launch(app, backend, instance_id, account_id, Some(address))
 }
 
@@ -210,6 +200,8 @@ fn start_launch(
                 launch_options::resolve(backend.config_dir(), &instance_id, &data.state.config).0;
             if let Some(address) = server {
                 settings.server = address.to_string();
+            } else if !settings.server.trim().is_empty() {
+                super::servers::checked_address(&settings.server, "server")?;
             }
             settings
         },

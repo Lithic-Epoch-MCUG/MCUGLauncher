@@ -328,6 +328,9 @@ pub fn save_launch_options(
     }
     let inherit = inherit.unwrap_or(false);
     if !inherit {
+        if !settings.server.trim().is_empty() {
+            super::servers::checked_address(&settings.server, "server")?;
+        }
         for (field, value, min, max) in [
             ("ramMb", settings.ram_mb, 512, 65536),
             ("width", settings.width, 640, 7680),
