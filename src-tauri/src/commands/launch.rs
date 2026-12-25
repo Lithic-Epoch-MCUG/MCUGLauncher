@@ -318,7 +318,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
         if request.loader != "vanilla" {
             use crate::core::instance_mods::{dependencies::Inventory, game_dir};
             match game_dir(&request.instance)
-                .and_then(|root| Inventory::scan(&root, &request.loader))
+                .and_then(|root| Inventory::for_launch(&root, &request.loader))
             {
                 Ok(local) => {
                     for message in local.problems().take(20) {

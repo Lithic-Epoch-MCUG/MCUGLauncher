@@ -1,5 +1,5 @@
 /**
- * The 72 kernel methods plus the host management commands, with their
+ * The 78 kernel methods plus the host management commands, with their
  * argument and result types.
  *
  * Invoke names stay snake_case and arguments stay camelCase: that is exactly
@@ -15,6 +15,7 @@ import type {
   ContentUpdatePreviewInfo,
   ContentUpdatesInfo,
   DataSourceSet,
+  DependencyReportInfo,
   FavoriteInfo,
   GameSessionInfo,
   InstanceCatalogInfo,
@@ -135,6 +136,7 @@ export interface CommandArgsMap {
   list_instances: undefined;
   list_all_instances: undefined;
   list_instance_mods: { instanceId: string };
+  analyze_instance_dependencies: { instanceId: string };
   list_servers: undefined;
   list_bookmarks: undefined;
   select_instance: { instanceId: string };
@@ -254,6 +256,7 @@ export interface CommandResultMap {
   list_instances: Snapshot<InstanceCatalogInfo>;
   list_all_instances: InstanceCatalogInfo;
   list_instance_mods: Snapshot<ModInfo[]>;
+  analyze_instance_dependencies: DependencyReportInfo;
   list_servers: Snapshot<SavedServerInfo[]>;
   list_bookmarks: Snapshot<FavoriteInfo[]>;
   select_instance: SavedInfo;
@@ -353,6 +356,7 @@ export const KERNEL_METHODS = [
   "list_instances",
   "list_all_instances",
   "list_instance_mods",
+  "analyze_instance_dependencies",
   "list_servers",
   "list_bookmarks",
   "select_instance",

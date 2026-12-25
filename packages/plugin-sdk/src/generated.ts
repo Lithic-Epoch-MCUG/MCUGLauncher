@@ -73,6 +73,8 @@ export interface LauncherDTO {
   FavoriteInfo?: FavoriteInfo;
   DataSourceSet?: DataSourceSet;
   SettingsInfo?: SettingsInfo;
+  DependencyIssueInfo?: DependencyIssueInfo;
+  DependencyReportInfo?: DependencyReportInfo;
   AppSettingsPatch?: AppSettingsPatch;
   ContentUpdateInfo?: ContentUpdateInfo;
   ContentUpdatesInfo?: ContentUpdatesInfo;
@@ -1004,6 +1006,56 @@ export interface DataSourceSet3 {
    * quotes 字段。
    */
   quotes: string;
+}
+/**
+ * DependencyIssueInfo：通过 Tauri 命令在前后端之间传输的数据对象。
+ */
+export interface DependencyIssueInfo {
+  /**
+   * kind 字段。
+   */
+  kind: string;
+  /**
+   * severity 字段。
+   */
+  severity: string;
+  /**
+   * modId 字段。
+   */
+  modId: string;
+  /**
+   * dependencyId 字段。
+   */
+  dependencyId: string;
+  /**
+   * requiredVersions 字段。
+   */
+  requiredVersions: string[];
+  /**
+   * installedVersion 字段。
+   */
+  installedVersion: string;
+  /**
+   * files 字段。
+   */
+  files: string[];
+}
+/**
+ * DependencyReportInfo：通过 Tauri 命令在前后端之间传输的数据对象。
+ */
+export interface DependencyReportInfo {
+  /**
+   * instanceId 字段。
+   */
+  instanceId: string;
+  /**
+   * scannedMods 字段。
+   */
+  scannedMods: number;
+  /**
+   * issues 字段。
+   */
+  issues: DependencyIssueInfo[];
 }
 /**
  * AppSettingsPatch：通过 Tauri 命令在前后端之间传输的数据对象。

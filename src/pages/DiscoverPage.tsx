@@ -1,3 +1,4 @@
+import { useDependencyCheck } from "../shell/DependencyCheck";
 import { useEffect, useState } from "react";
 import { launchToServer } from "../api/commands/launch";
 import {
@@ -70,6 +71,7 @@ export default function DiscoverPage({
 }) {
   const { overview, instances: instanceCatalog, servers, community, refreshState, refreshCommunity } = useLauncher();
   const { notify } = useToast();
+  const checkDependencies = useDependencyCheck();
   const { t } = useI18n();
   const navGroups: NavItem[][] = NAV_GROUPS_DEF.map((group) =>
     group.map(({ key, labelKey, icon }) => ({ key, label: t(labelKey), icon })),
@@ -177,6 +179,7 @@ export default function DiscoverPage({
     }
     const instanceName =
       instanceCatalog.items.find((item) => item.id === server.instanceId)?.displayName ?? server.instanceId;
+    if (!await checkDependencies(server.instanceId, instanceName)) return;
     notify(t("discover.servers.openingWith", { instance: instanceName, address: server.address }));
     const result = await launchToServer(server.instanceId, overview.activeAccountId ?? "", server.address);
     notify(t("instances.launchAccepted", { sessionId: result.sessionId }));

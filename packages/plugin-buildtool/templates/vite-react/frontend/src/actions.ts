@@ -40,7 +40,7 @@ export interface Action {
   group: GroupId;
   title: string;
   note?: string;
-  /** Host management command: not part of the 77 kernel methods. */
+  /** Host management command: not part of the 78 kernel methods. */
   host?: boolean;
   fields: ActionField[];
 }
@@ -56,7 +56,7 @@ export const GROUPS: { id: GroupId; label: string; hint: string }[] = [
   {
     id: "frontends",
     label: "前端",
-    hint: "宿主管理接口，不属于 77 个内核方法",
+    hint: "宿主管理接口，不属于 78 个内核方法",
   },
 ];
 
@@ -208,6 +208,13 @@ export const ACTIONS: Action[] = [
     command: "list_instance_mods",
     group: "instances",
     title: "列出实例模组",
+    fields: [instanceId()],
+  },
+  {
+    id: "analyze_instance_dependencies",
+    command: "analyze_instance_dependencies",
+    group: "instances",
+    title: "检查实例模组依赖",
     fields: [instanceId()],
   },
   {

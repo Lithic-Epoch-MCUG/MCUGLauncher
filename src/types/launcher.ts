@@ -10,7 +10,7 @@ export type {
   AccountInfo, AnnouncementInfo, AppSettingsPatch, AvatarInfo, CommunityData,
   ContentChangeInfo, ContentItem, ContentSearchResult, ContentUpdateInfo,
   ContentUpdatePreviewInfo, ContentUpdatesInfo, DataSourceSet, FavoriteInfo,
-  GameSessionInfo, InstanceCatalogInfo, InstanceInfo, JavaInfo, KeyResultInfo,
+  DependencyIssueInfo, DependencyReportInfo, GameSessionInfo, InstanceCatalogInfo, InstanceInfo, JavaInfo, KeyResultInfo,
   LauncherOverview,
   LaunchAcceptedInfo, LaunchOptionsInfo, LaunchSettings, LoaderListInfo,
   LoginSessionInfo, LoginSourceInfo, ModInfo, MuaProfileInfo, PackPreviewInfo, QuoteInfo,

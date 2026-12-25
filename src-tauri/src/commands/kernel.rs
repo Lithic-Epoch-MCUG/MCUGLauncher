@@ -23,6 +23,7 @@ pub const METHODS: &[&str] = &[
     "list_instances",
     "list_all_instances",
     "list_instance_mods",
+    "analyze_instance_dependencies",
     "list_servers",
     "list_bookmarks",
     "select_instance",
@@ -238,7 +239,7 @@ mod tests {
 
     #[test]
     fn manifest_only_lists_real_methods() {
-        assert_eq!(METHODS.len(), 77);
+        assert_eq!(METHODS.len(), 78);
         assert!(
             METHODS.windows(4).any(
                 |methods| methods == ["read_avatar", "read_cape", "export_skin", "start_login"]

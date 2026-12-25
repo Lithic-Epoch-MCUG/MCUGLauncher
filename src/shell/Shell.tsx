@@ -1,3 +1,4 @@
+import { DependencyCheckProvider } from "./DependencyCheck";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "../api/invoke";
 import { appWindow, mainWindowAcceptsPackDrops, openPackImportWindow, sendWindowsFileDrop } from "../api/window";
@@ -324,6 +325,7 @@ export default function Shell() {
 
   return (
     <NavigationContext.Provider value={{ goHome, openAccount, openDiscoverBookmarks, openInstanceManager, openDownloadDetail }}>
+      <DependencyCheckProvider>
       <div className="shell">
         <PackImport
           open={packImportOpen}
@@ -449,6 +451,7 @@ export default function Shell() {
           </main>
         </div>
       </div>
+      </DependencyCheckProvider>
     </NavigationContext.Provider>
   );
 }

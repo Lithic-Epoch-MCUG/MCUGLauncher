@@ -2,6 +2,7 @@
 use std::path::Path;
 use std::{ffi::OsStr, io, path::PathBuf};
 
+use crate::schema_dto::generated::instances::DependencyReportInfo;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -85,6 +86,41 @@ pub(super) fn file_error(field: &str, failure: io::Error) -> ApiError {
         retryable: code == "IO_ERROR",
         field_errors: Default::default(),
     }
+}
+
+#[tauri::command]
+pub async fn analyze_instance_dependencies(
+    backend: State<'_, Backend>,
+    instance_id: String,
+) -> Result<DependencyReportInfo, ApiError> {
+    let (path, loader) = {
+        let data = backend.data.lock().unwrap();
+        let path = registered_instance_path(&data, &instance_id)?;
+        let loader = data
+            .state
+            .instances
+            .iter()
+            .find(|v| v.id == instance_id)
+            .unwrap()
+            .loader
+            .to_ascii_lowercase();
+        (path, loader)
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        if loader == "vanilla" {
+            return Ok(DependencyReportInfo {
+                instance_id,
+                scanned_mods: 0,
+                issues: vec![],
+            });
+        }
+        let root = instance_mods::game_dir(&path)?;
+        instance_mods::dependencies::Inventory::for_launch(&root, &loader)
+            .map(|inventory| inventory.report(instance_id))
+    })
+    .await
+    .map_err(|e| file_error("instanceId", io::Error::other(e)))?
+    .map_err(|e| file_error("instanceId", e))
 }
 
 #[tauri::command]

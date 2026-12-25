@@ -514,6 +514,83 @@
       },
       "additionalProperties": false,
       "description": "SettingsInfo：通过 Tauri 命令在前后端之间传输的数据对象。"
+    },
+    "DependencyIssueInfo": {
+      "type": "object",
+      "required": [
+        "kind",
+        "severity",
+        "modId",
+        "dependencyId",
+        "requiredVersions",
+        "installedVersion",
+        "files"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "kind 字段。"
+        },
+        "severity": {
+          "type": "string",
+          "description": "severity 字段。"
+        },
+        "modId": {
+          "type": "string",
+          "description": "modId 字段。"
+        },
+        "dependencyId": {
+          "type": "string",
+          "description": "dependencyId 字段。"
+        },
+        "requiredVersions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "requiredVersions 字段。"
+        },
+        "installedVersion": {
+          "type": "string",
+          "description": "installedVersion 字段。"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "files 字段。"
+        }
+      },
+      "additionalProperties": false,
+      "description": "DependencyIssueInfo：通过 Tauri 命令在前后端之间传输的数据对象。"
+    },
+    "DependencyReportInfo": {
+      "type": "object",
+      "required": [
+        "instanceId",
+        "scannedMods",
+        "issues"
+      ],
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "description": "instanceId 字段。"
+        },
+        "scannedMods": {
+          "type": "integer",
+          "description": "scannedMods 字段。"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DependencyIssueInfo"
+          },
+          "description": "issues 字段。"
+        }
+      },
+      "additionalProperties": false,
+      "description": "DependencyReportInfo：通过 Tauri 命令在前后端之间传输的数据对象。"
     }
   }
 }

@@ -1,5 +1,8 @@
 import { call } from "../invoke";
-import type { LaunchAcceptedInfo } from "../../types/launcher";
+import type { DependencyReportInfo, LaunchAcceptedInfo } from "../../types/launcher";
+
+export const analyzeInstanceDependencies = (instanceId: string) =>
+  call<DependencyReportInfo>("analyze_instance_dependencies", { instanceId });
 
 /** 启动指定版本或实例。 */
 export const launchGame = (instanceId: string, accountId: string) =>

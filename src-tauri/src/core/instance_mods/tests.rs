@@ -252,3 +252,122 @@ fn oversized_metadata_falls_back_to_filename() {
     assert_eq!(item.name, "large");
     assert_eq!(item.version, "3.2");
 }
+
+#[test]
+fn prelaunch_report_distinguishes_conflicts_missing_and_disabled() {
+    use dependencies::Inventory;
+    let (_tmp, root) = fixture();
+    let mods = root.join("mods");
+    fs::create_dir_all(&mods).unwrap();
+    let jar = |name: &str, body: &str| write_jar(&mods.join(name), "fabric.mod.json", body);
+    jar(
+        "main.jar",
+        r#"{"id":"owner","depends":{"missing":"*","off":"*","lib":">=2","alias":"*","minecraft":"1.20.1"},"breaks":{"lib":"<2","absent":"*"},"conflicts":{"lib":"*","alias":">=2"}}"#,
+    );
+    jar(
+        "lib.jar",
+        r#"{"id":"lib","version":"1.0","provides":["alias"]}"#,
+    );
+    jar("off.jar.disabled", r#"{"id":"off"}"#);
+    jar(
+        "server.jar",
+        r#"{"id":"server","environment":"server","depends":{"x":"*"}}"#,
+    );
+    let inv = Inventory::for_launch(&root, "fabric").unwrap();
+    let report = inv.report("demo".into());
+    assert_eq!(report.scanned_mods, 3);
+    assert_eq!(inv.problems().count(), 3);
+    let kinds = report
+        .issues
+        .iter()
+        .map(|issue| issue.kind.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds,
+        ["breaks", "disabled", "missing", "version", "conflicts"]
+    );
+    assert_eq!(report.issues[3].installed_version, "1.0");
+    assert_eq!(report.issues[4].severity, "warning");
+    assert_eq!(report.issues[0].files, ["main.jar"]);
+    fs::rename(mods.join("off.jar.disabled"), mods.join("off.jar")).unwrap();
+    jar("lib2.jar", r#"{"id":"lib","version":"1.0"}"#);
+    fs::write(mods.join("bad.jar"), b"bad").unwrap();
+    let changed = Inventory::for_launch(&root, "fabric")
+        .unwrap()
+        .report("demo".into());
+    assert!(changed.issues.iter().all(|i| i.kind != "disabled"));
+    assert!(
+        changed
+            .issues
+            .iter()
+            .any(|i| i.kind == "duplicate" && i.files == ["lib.jar", "lib2.jar"])
+    );
+    assert!(
+        changed
+            .issues
+            .iter()
+            .any(|i| i.kind == "unreadable" && i.severity == "warning")
+    );
+}
+
+#[test]
+fn prelaunch_respects_quilt_exceptions_and_neoforge_sides() {
+    use dependencies::Inventory;
+    let (_tmp, root) = fixture();
+    let mods = root.join("mods");
+    fs::create_dir_all(&mods).unwrap();
+    write_jar(
+        &mods.join("one.jar"),
+        "quilt.mod.json",
+        r#"{"quilt_loader":{"id":"one","breaks":[{"id":"two","unless":"bridge"}]}}"#,
+    );
+    write_jar(
+        &mods.join("two.jar"),
+        "fabric.mod.json",
+        r#"{"id":"two","version":"custom"}"#,
+    );
+    let check = || {
+        Inventory::for_launch(&root, "quilt")
+            .unwrap()
+            .report("demo".into())
+            .issues
+    };
+    assert_eq!(check()[0].kind, "breaks");
+    write_jar(
+        &mods.join("bridge.jar"),
+        "fabric.mod.json",
+        r#"{"id":"bridge"}"#,
+    );
+    assert!(check().is_empty());
+
+    let (_tmp, root) = fixture();
+    let mods = root.join("mods");
+    fs::create_dir_all(&mods).unwrap();
+    write_jar(
+        &mods.join("a.jar"),
+        "META-INF/neoforge.mods.toml",
+        r#"
+[[mods]]
+modId="a"
+[[dependencies.a]]
+modId="b"
+type="incompatible"
+versionRange="[1,2)"
+[[dependencies.a]]
+modId="b"
+type="discouraged"
+side="SERVER"
+"#,
+    );
+    write_jar(
+        &mods.join("b.jar"),
+        "META-INF/neoforge.mods.toml",
+        "[[mods]]\nmodId='b'\nversion='1.5'",
+    );
+    let issues = Inventory::for_launch(&root, "neoforge")
+        .unwrap()
+        .report("demo".into())
+        .issues;
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].kind, "breaks");
+}

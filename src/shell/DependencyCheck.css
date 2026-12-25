@@ -1,0 +1,37 @@
+.preflight-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+.preflight-issues {
+  max-height: 42vh;
+  overflow: auto;
+  border-block: 1px solid var(--app-line);
+}
+.preflight-issue {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.preflight-issue + .preflight-issue { border-top: 1px solid var(--app-line); }
+.preflight-issue strong {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+}
+.preflight-error { color: var(--app-red); overflow-wrap: anywhere; }
+.preflight-issue .preflight-error { background: var(--app-red-bg); }
+.preflight-warning { color: var(--app-amber); background: var(--app-amber-bg); }
+.preflight-actions {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.modal-actions .preflight-actions .btn { width: auto; }
+.preflight-actions .btn:first-child:not(:only-child) { margin-right: auto; }

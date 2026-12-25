@@ -162,7 +162,7 @@ const unsupported = (command: string) =>
 
 const DEMO_METHODS = [
   "get_overview", "get_settings", "list_accounts", "list_instances", "list_all_instances",
-  "list_instance_mods", "list_servers", "list_bookmarks", "list_tasks", "list_game_sessions",
+  "read_launch_options", "analyze_instance_dependencies", "list_instance_mods", "list_servers", "list_bookmarks", "list_tasks", "list_game_sessions",
   "get_community", "refresh_community", "read_avatar", "read_cape", "export_skin",
   "get_system_info", "kernel_manifest", "select_instance", "add_offline_account",
   "select_account", "forget_account", "save_settings", "toggle_bookmark",
@@ -314,6 +314,30 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
       return saved("已删除模组", [{ kind: "instanceMods", instanceId }], [modId]) as T;
     }
 
+    case "read_launch_options": {
+      const instanceId = text(args, "instanceId");
+      const instance = state.catalog.items.find((item) => item.id === instanceId);
+      if (!instance) throw new DemoApiError("没有这个实例。", "NOT_FOUND");
+      const { java, autoMemory, ram, width, height, autoChinese } = state.settings;
+      return {
+        instanceId, requestId: text(args, "requestId"), token: `launch-${instanceId}`,
+        displayName: instance.displayName || instance.name, inherited: true,
+        settings: { java, autoMemory, ramMb: ram, width, height, autoChinese, fullScreen: false,
+          jvmArguments: "", windowTitle: "", server: "" },
+      } as T;
+    }
+    case "analyze_instance_dependencies": {
+      const instanceId = text(args, "instanceId");
+      const mods = state.mods[instanceId] ?? [];
+      const active = mods.filter((mod) => mod.enabled);
+      const iris = active.find((mod) => mod.id === "mod-iris");
+      const sodium = mods.find((mod) => mod.id === "mod-sodium");
+      const issues = iris && !sodium?.enabled ? [{
+        kind: sodium ? "disabled" : "missing", severity: "error", modId: "iris", dependencyId: "sodium",
+        installedVersion: "", requiredVersions: ["*"], files: [iris.file],
+      }] : [];
+      return { instanceId, scannedMods: active.length, issues } as T;
+    }
     case "launch_game": {
       const instanceId = text(args, "instanceId");
       const accountId = text(args, "accountId");
