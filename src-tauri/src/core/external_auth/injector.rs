@@ -25,15 +25,29 @@ struct JarIntegrity<'a> {
 
 pub(crate) fn ensure_jar(config_dir: &Path, client: &Client) -> io::Result<PathBuf> {
     ensure_jar_with(config_dir, &JAR, |url, file| {
-        let response = client
-            .get(url)
-            .timeout(DOWNLOAD_TIMEOUT)
-            .send()
-            .and_then(reqwest::blocking::Response::error_for_status)
-            .map_err(io::Error::other)?;
-        io::copy(&mut response.take(JAR.size + 1), file)?;
-        Ok(())
+        download_jar(client, url, file)
     })
+}
+
+#[cfg(test)]
+pub(crate) fn fallback_test_jar(config_dir: &Path, client: &Client) -> io::Result<PathBuf> {
+    ensure_jar_with(config_dir, &JAR, |url, file| {
+        if url.starts_with(RELEASE_URL) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        download_jar(client, url, file)
+    })
+}
+
+fn download_jar(client: &Client, url: &str, file: &mut File) -> io::Result<()> {
+    let response = client
+        .get(url)
+        .timeout(DOWNLOAD_TIMEOUT)
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(io::Error::other)?;
+    io::copy(&mut response.take(JAR.size + 1), file)?;
+    Ok(())
 }
 
 fn ensure_jar_with(
