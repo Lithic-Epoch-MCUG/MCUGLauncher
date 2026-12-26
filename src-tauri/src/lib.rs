@@ -722,6 +722,8 @@ pub fn run() {
             commands::accounts::select_account,
             commands::accounts::forget_account,
             commands::accounts::set_offline_skin,
+            commands::accounts::upload_microsoft_skin,
+            commands::accounts::reset_microsoft_skin,
             // 设置与系统
             commands::settings::save_settings,
             commands::settings::remove_game_root,

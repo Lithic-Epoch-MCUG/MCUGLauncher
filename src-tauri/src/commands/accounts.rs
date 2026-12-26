@@ -272,6 +272,113 @@ pub fn set_offline_skin(
     Ok(avatar)
 }
 
+/// 返回值仅表示本地缓存是否成功落盘，远端失败始终返回错误。
+#[tauri::command]
+pub async fn upload_microsoft_skin(
+    app: AppHandle,
+    account_id: String,
+    data_url: String,
+    variant: String,
+) -> Result<bool, ApiError> {
+    change_skin(app, account_id, Some((data_url, variant))).await
+}
+
+#[tauri::command]
+pub async fn reset_microsoft_skin(app: AppHandle, account_id: String) -> Result<bool, ApiError> {
+    change_skin(app, account_id, None).await
+}
+
+async fn change_skin(
+    app: AppHandle,
+    id: String,
+    input: Option<(String, String)>,
+) -> Result<bool, ApiError> {
+    tauri::async_runtime::spawn_blocking(move || change_skin_blocking(app, id, input))
+        .await
+        .map_err(|_| internal_error("更换在线皮肤的后台任务意外结束。"))?
+}
+
+fn change_skin_blocking(
+    app: AppHandle,
+    id: String,
+    input: Option<(String, String)>,
+) -> Result<bool, ApiError> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = BUSY
+        .try_lock()
+        .map_err(|_| ApiError::validation("已有皮肤操作正在进行。", "accountId", "请稍后再试"))?;
+    let backend = app.state::<Backend>();
+    let lookup = || {
+        backend
+            .data
+            .lock()
+            .unwrap()
+            .state
+            .accounts
+            .iter()
+            .find(|a| a.kind == "microsoft" && a.id == id)
+            .cloned()
+            .ok_or_else(|| {
+                ApiError::validation("请选择有效的微软账号。", "accountId", "账号不可用")
+            })
+    };
+    let account = lookup()?;
+    let uuid = microsoft::store::uuid(&account).map_err(|e| ApiError::from(&e))?;
+    if uuid.len() != 32 || !uuid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ApiError::validation(
+            "无效的角色 UUID。",
+            "accountId",
+            "UUID 无效",
+        ));
+    }
+    let upload = input
+        .map(|(url, variant)| microsoft::skin::Upload::parse(&url, &variant))
+        .transpose()?;
+    let action = match &upload {
+        Some(skin) => format!("上传新皮肤（{}）", skin.variant),
+        None => "恢复默认皮肤".into(),
+    };
+    let prompt = format!(
+        "确认给 {} {action}？\nUUID  {uuid}\n这会修改 Minecraft Java 版在线角色，影响所有设备。",
+        account.player
+    );
+    if !app
+        .dialog()
+        .message(prompt)
+        .title("更改在线皮肤")
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show()
+    {
+        return Err(ApiError {
+            code: "CANCELLED".into(),
+            message: "已取消更换皮肤。".into(),
+            retryable: false,
+            field_errors: Default::default(),
+        });
+    }
+    lookup()?;
+    microsoft::skin::change(&backend.credentials, &account, upload.as_ref())
+        .map_err(|e| ApiError::from(&e))?;
+    let persisted = backend.avatar_cache.apply_microsoft_skin(
+        backend.config_dir(),
+        uuid,
+        upload.as_ref().map(|skin| skin.bytes.as_slice()),
+    );
+    let active = backend
+        .data
+        .lock()
+        .unwrap()
+        .state
+        .active_account_id
+        .as_deref()
+        == Some(&id);
+    if active {
+        emit(&app, EVENT_AVATAR, backend.resolve_avatar(Some(&id), false));
+    }
+    Ok(persisted)
+}
+
 /// 查询登录会话。
 #[tauri::command]
 pub fn get_login_session(

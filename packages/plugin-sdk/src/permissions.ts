@@ -84,6 +84,8 @@ const WRITE_COMMANDS = new Set<string>([
   "select_account",
   "forget_account",
   "set_offline_skin",
+  "upload_microsoft_skin",
+  "reset_microsoft_skin",
   "save_settings",
   "remove_game_root",
   "save_custom_sources",

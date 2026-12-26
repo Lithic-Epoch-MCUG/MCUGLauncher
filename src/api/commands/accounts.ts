@@ -62,3 +62,10 @@ export const forgetAccount = (accountId: string) => call<SavedInfo>("forget_acco
 
 /** 设置离线皮肤；`path` 为空字符串表示清除。 */
 export const setOfflineSkin = (path: string) => call<AvatarInfo>("set_offline_skin", { path });
+
+/** 成功时返回本地磁盘缓存是否已同步。 */
+export const uploadMicrosoftSkin = (args: CommandArgs<"upload_microsoft_skin">) =>
+  call<boolean>("upload_microsoft_skin", args);
+
+export const resetMicrosoftSkin = (accountId: string) =>
+  call<boolean>("reset_microsoft_skin", { accountId });

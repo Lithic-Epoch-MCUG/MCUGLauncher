@@ -1,5 +1,5 @@
 /**
- * The 79 kernel methods plus the host management commands, with their
+ * The 81 kernel methods plus the host management commands, with their
  * argument and result types.
  *
  * Invoke names stay snake_case and arguments stay camelCase: that is exactly
@@ -158,6 +158,8 @@ export interface CommandArgsMap {
   add_offline_account: { player: string };
   select_account: { accountId: string };
   forget_account: { accountId: string };
+  upload_microsoft_skin: { accountId: string; dataUrl: string; variant: "classic" | "slim" };
+  reset_microsoft_skin: { accountId: string };
   set_offline_skin: { path: string };
   get_login_session: { authSessionId: string };
   select_login_profile: { authSessionId: string; profileId: string };
@@ -308,6 +310,9 @@ export interface CommandResultMap {
   select_account: SavedInfo;
   forget_account: SavedInfo;
   set_offline_skin: AvatarInfo;
+  /** A successful call returns whether the local disk cache was updated. */
+  upload_microsoft_skin: boolean;
+  reset_microsoft_skin: boolean;
   get_login_session: LoginSessionInfo;
   select_login_profile: LoginSessionInfo;
   cancel_login: LoginSessionInfo;
@@ -379,7 +384,7 @@ export type CommandName = keyof CommandArgsMap;
 export type CommandArgs<C extends CommandName> = CommandArgsMap[C];
 export type CommandResult<C extends CommandName> = CommandResultMap[C];
 
-/** The 79 methods advertised by `mcugl.kernel/v1`, in registration order. */
+/** The 81 methods advertised by `mcugl.kernel/v1`, in registration order. */
 export const KERNEL_METHODS = [
   "get_overview",
   "get_settings",
@@ -412,6 +417,8 @@ export const KERNEL_METHODS = [
   "select_account",
   "forget_account",
   "set_offline_skin",
+  "upload_microsoft_skin",
+  "reset_microsoft_skin",
   "save_settings",
   "remove_game_root",
   "scan_java",
