@@ -7,7 +7,8 @@ import shirtIcon from "../../assets/icons/ui/shirt.svg";
 import trashIcon from "../../assets/icons/ui/trash.svg";
 import * as accountsApi from "../../api/commands/accounts";
 import { pickSave } from "../../api/commands/pathPicker";
-import { ModrinthSkinRenderer } from "../../components/modrinthSkinRenderer";
+import OnlineSkinDialog from "./OnlineSkinDialog";
+import { ModrinthSkinRenderer, type PlayerVariant } from "../../components/modrinthSkinRenderer";
 import SkinAvatar from "../../components/SkinAvatar";
 import SvgIcon from "../../components/SvgIcon";
 import { useI18n } from "../../i18n";
@@ -26,6 +27,7 @@ interface AccountWorkbenchProps {
   refreshingId: string | null;
   modeLabel: (kind: string) => string;
   onSelectAccount: (account: AccountInfo) => Promise<boolean>;
+  onSkinChanged: (account: AccountInfo) => Promise<void>;
   onRefreshSkin: (account: AccountInfo) => Promise<void>;
   onCopyUuid: (account: AccountInfo) => Promise<void>;
   onDeleteAccount: (account: AccountInfo) => void;
@@ -99,6 +101,7 @@ export default function AccountWorkbench({
   modeLabel,
   onSelectAccount,
   onRefreshSkin,
+  onSkinChanged,
   onCopyUuid,
   onDeleteAccount,
   onChooseOfflineSkin,
@@ -127,6 +130,8 @@ export default function AccountWorkbench({
   const rendererRef = useRef<ModrinthSkinRenderer | null>(null);
   const dragStateRef = useRef({ dragging: false, lastX: 0, moved: false });
   const [savingSkin, setSavingSkin] = useState(false);
+  const [skinTarget, setSkinTarget] = useState<AccountInfo | null>(null);
+  const modelOverrides = useRef(new Map<string, { dataUrl: string; variant: PlayerVariant }>());
   const [skinActionBusy, setSkinActionBusy] = useState(false);
   const [headTopPx, setHeadTopPx] = useState<number | null>(null);
 
@@ -394,7 +399,8 @@ export default function AccountWorkbench({
     if (!instance || !src) return;
     lastLoadedSkinRef.current = src;
     try {
-      await instance.setSkin(src);
+      const model = modelOverrides.current.get(latestStageRef.current.account?.id ?? "");
+      await instance.setSkin(src, model?.dataUrl === src ? model.variant : undefined);
     } catch {
       const fallbackUrl = getDefaultSkinUrl();
       if (fallbackUrl !== src) {
@@ -677,6 +683,19 @@ export default function AccountWorkbench({
 
   return (
     <div className="account-workbench">
+      {skinTarget && createPortal(
+        <OnlineSkinDialog account={skinTarget} current={getAccountSkinUrl(skinTarget)}
+          defaultSkin={getDefaultSkinUrl(pickDefaultSkinVariant(getAccountSeed(skinTarget)))}
+          onClose={() => setSkinTarget(null)}
+          onChanged={async (selection) => {
+            if (selection) modelOverrides.current.set(skinTarget.id, selection);
+            else modelOverrides.current.delete(skinTarget.id);
+            if (skinTarget.id === activeAccountId && selection?.dataUrl === activeSkinSource) {
+              await applySkinToRenderer(activeSkinSource);
+            }
+            await onSkinChanged(skinTarget);
+          }} />, document.body)}
+
       {/* 左栏：无卡片边框的 3D 皮肤模型舞台（含头顶名牌，切换角色时整体左右滑动） */}
       <section className="account-skin-panel" aria-label={t("account.viewSkin")}>
         <div className="account-skin-stage">
@@ -855,21 +874,32 @@ export default function AccountWorkbench({
                   aria-label={ctxAccount.player || t("account.unnamed")}
                 >
                 {ctxAccount.kind === "microsoft" ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    aria-label={t("account.refreshSkin")}
-                    data-tip={t("account.refreshSkin")}
-                    data-tip-side="left"
-                    className={`account-ctx-item${ctxIsRefreshing ? " is-spinning" : ""}`}
-                    disabled={refreshingId !== null}
-                    onClick={() => {
-                      setCtxMenu(null);
-                      void handleRefreshTarget(ctxAccount);
-                    }}
-                  >
-                    <SvgIcon src={refreshIcon} />
-                  </button>
+                  <>
+                    <button type="button" role="menuitem" className="account-ctx-item"
+                      aria-label={t("account.onlineSkin")} data-tip={t("account.onlineSkin")} data-tip-side="left"
+                      disabled={refreshingId !== null}
+                      onClick={() => {
+                        setCtxMenu(null);
+                        setSkinTarget(ctxAccount);
+                      }}>
+                      <SvgIcon src={shirtIcon} />
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-label={t("account.refreshSkin")}
+                      data-tip={t("account.refreshSkin")}
+                      data-tip-side="left"
+                      className={`account-ctx-item${ctxIsRefreshing ? " is-spinning" : ""}`}
+                      disabled={refreshingId !== null}
+                      onClick={() => {
+                        setCtxMenu(null);
+                        void handleRefreshTarget(ctxAccount);
+                      }}
+                    >
+                      <SvgIcon src={refreshIcon} />
+                    </button>
+                  </>
                 ) : null}
 
                 {ctxAccount.kind === "offline" ? (

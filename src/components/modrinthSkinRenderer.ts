@@ -369,6 +369,15 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
   });
 }
 
+export function detectArmModel(ctx: CanvasRenderingContext2D, width: number): PlayerVariant {
+  const scale = width / 64;
+  const sample = ctx.getImageData(54 * scale, 20 * scale, 2 * scale, 12 * scale).data;
+  for (let i = 3; i < sample.length; i += 4) {
+    if (sample[i] > 16) return "classic";
+  }
+  return "slim";
+}
+
 /** 检测 64×64 皮肤是否为纤细（Alex / Slim）手臂模型，同时兼容旧版 64×32 皮肤。 */
 async function loadSkinTextureAndVariant(
   src: string,
@@ -394,21 +403,7 @@ async function loadSkinTextureAndVariant(
       ctx.drawImage(img, 0, 16 * u, 16 * u, 16 * u, 16 * u, 48 * u, 16 * u, 16 * u);
       ctx.drawImage(img, 40 * u, 16 * u, 16 * u, 16 * u, 32 * u, 48 * u, 16 * u, 16 * u);
     } else if (w >= 64 && h >= 64) {
-      const scale = w / 64;
-      const sample = ctx.getImageData(
-        Math.floor(54 * scale),
-        Math.floor(20 * scale),
-        Math.max(1, Math.floor(2 * scale)),
-        Math.max(1, Math.floor(12 * scale)),
-      ).data;
-      let allTransparent = true;
-      for (let i = 3; i < sample.length; i += 4) {
-        if (sample[i] > 16) {
-          allTransparent = false;
-          break;
-        }
-      }
-      if (allTransparent) variant = "slim";
+      variant = detectArmModel(ctx, w);
     }
   }
 
@@ -566,9 +561,10 @@ export class ModrinthSkinRenderer {
     void loadCachedGltf(slimModelUrl).catch(() => {});
   }
 
-  async setSkin(src: string): Promise<void> {
+  async setSkin(src: string, override?: PlayerVariant): Promise<void> {
     const seq = ++this.skinLoadSeq;
-    const { texture, variant } = await loadSkinTextureAndVariant(src);
+    const { texture, variant: detected } = await loadSkinTextureAndVariant(src);
+    const variant = override ?? detected;
     if (this.disposed || seq !== this.skinLoadSeq) {
       texture.dispose();
       return;

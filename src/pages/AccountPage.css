@@ -822,3 +822,48 @@
   flex-shrink: 0;
   white-space: nowrap;
 }
+
+.online-skin {
+  display: grid;
+  gap: 12px;
+  overflow-y: auto;
+  max-height: 65vh;
+}
+
+.online-skin-preview,
+.online-skin-options {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+.online-skin-preview figure {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--app-line);
+  border-radius: calc(12px * var(--radius-scale));
+  text-align: center;
+  font-size: 13px;
+}
+
+.online-skin-preview :is(canvas, img) {
+  display: block;
+  width: 100%;
+  height: clamp(128px, 29vh, 236px);
+  object-fit: contain;
+  image-rendering: pixelated;
+  touch-action: none;
+  cursor: grab;
+}
+
+.online-skin-preview canvas:active {
+  cursor: grabbing;
+}
+
+.online-skin-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
