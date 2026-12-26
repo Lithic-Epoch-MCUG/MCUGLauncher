@@ -334,10 +334,9 @@ pub(crate) fn apply_preset(
     directory: &std::path::Path,
     source: &mut ThirdPartySource,
 ) -> Result<(), Error> {
+    let saved = super::store::oauth_preset(directory, &source.api_url, Some(source))?;
     let preset = &mut source.preset;
-    if let Some(saved) =
-        super::store::oauth_preset(directory, &source.api_url, preset.client_id.as_deref())?
-    {
+    if let Some(saved) = saved {
         preset.client_id = preset.client_id.take().or(saved.client_id);
         preset.scope = preset.scope.take().or(saved.scope);
         preset.device_code_path = preset.device_code_path.take().or(saved.device_code_path);
@@ -438,10 +437,9 @@ pub(crate) async fn game_login(
         return Err(Error::InvalidResponse);
     }
     result.tokens.access_token = game.access_token;
-    if game.expires_in.is_some() {
-        result.tokens.expires_at = expiry(game.expires_in)?;
-        result.tokens.expires_in = game.expires_in;
-    }
+    // 换票后的有效期独立于授权令牌；未声明则在下次启动重新验证或换票。
+    result.tokens.expires_at = expiry(game.expires_in)?;
+    result.tokens.expires_in = game.expires_in;
     result.selected_profile = Some(game.selected_profile);
     result.available_profiles.clear();
     Ok(result)

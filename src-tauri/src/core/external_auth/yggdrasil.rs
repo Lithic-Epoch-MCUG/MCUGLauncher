@@ -66,14 +66,19 @@ impl Yggdrasil {
         read_login(request, client_token).await
     }
 
-    pub async fn validate(&self, access_token: &str, client_token: &str) -> Result<bool, Error> {
+    pub async fn validate(
+        &self,
+        access_token: &str,
+        client_token: Option<&str>,
+    ) -> Result<bool, Error> {
+        let mut payload = json!({"accessToken": access_token});
+        if let Some(client_token) = client_token {
+            payload["clientToken"] = json!(client_token);
+        }
         let response = send(
             self.client
                 .post(endpoint(&self.root, "authserver/validate")?)
-                .json(&json!({
-                    "accessToken": access_token,
-                    "clientToken": client_token
-                })),
+                .json(&payload),
         )
         .await?;
         parse_validation(response.status().as_u16())

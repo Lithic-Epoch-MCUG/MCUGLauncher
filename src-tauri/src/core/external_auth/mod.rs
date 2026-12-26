@@ -25,6 +25,8 @@ pub(crate) enum Error {
     InvalidInput,
     InvalidStore,
     SourceNotFound,
+    DuplicateSource,
+    AmbiguousSource,
     Storage,
     InvalidCredentials,
     RateLimited,

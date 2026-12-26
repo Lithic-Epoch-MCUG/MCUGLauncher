@@ -97,6 +97,11 @@ fn store_preset(preset: SourcePresetInput) -> external_auth::SourcePresetInput {
 fn source_error(error: Error) -> ApiError {
     let (code, message, retryable) = match error {
         Error::InvalidInput => ("VALIDATION_ERROR", "登录来源参数无效。", false),
+        Error::DuplicateSource => (
+            "CONFLICT",
+            "相同地址、认证类型和客户端 ID 的登录来源已存在。",
+            false,
+        ),
         Error::SourceNotFound => ("NOT_FOUND", "登录来源不存在。", false),
         Error::InvalidStore => ("IO_ERROR", "登录来源配置文件无效。", false),
         Error::Storage => ("IO_ERROR", "无法读取或保存登录来源。", true),

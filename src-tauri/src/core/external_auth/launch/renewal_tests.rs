@@ -245,3 +245,27 @@ fn legacy_refresh_requires_one_matching_source() {
     assert!(!prepare_legacy(directory.path(), root, &mut tokens, 100).unwrap());
     assert!(tokens.oauth_preset.is_none());
 }
+
+#[tokio::test]
+async fn exchange_without_lifetime_does_not_inherit_oauth_expiry() {
+    let mut tokens = decode_secret(OAUTH).unwrap();
+    let game = r#"{"accessToken":"game","selectedProfile":{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Steve"}}"#;
+    let (result, _) = simulate(&mut tokens, vec![(200, TOKEN), (200, game)]).await;
+    assert_eq!(result, Ok(true));
+    let mut stored = decode_secret(&serde_json::to_vec(&tokens).unwrap()).unwrap();
+    assert_eq!((stored.expires_at, stored.expires_in), (None, None));
+    assert!(needs_check(&stored, oauth::now()).unwrap());
+    let (result, calls) = simulate(&mut stored, vec![(200, TOKEN), (200, GAME)]).await;
+    assert_eq!(result, Ok(true));
+    assert!(calls[0].contains("refresh_token=rotated"));
+    assert_eq!(stored.expires_in, Some(300));
+
+    tokens.refresh_token = None;
+    assert!(needs_check(&tokens, oauth::now()).unwrap());
+    let (result, calls) = simulate(&mut tokens, vec![(204, "")]).await;
+    assert_eq!(result, Ok(false));
+    assert!(calls[0].starts_with("POST /base/authserver/validate "));
+    assert!(calls[0].ends_with(r#"{"accessToken":"game"}"#));
+    let (result, _) = simulate(&mut tokens, vec![(403, "")]).await;
+    assert_eq!(result, Err(AuthError::ExpiredToken));
+}

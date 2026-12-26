@@ -99,7 +99,11 @@ fn needs_check(tokens: &Tokens, now: u64) -> Result<bool, Error> {
             return Ok(false);
         }
     }
-    Ok(tokens.refresh_token.is_some())
+    Ok(tokens.refresh_token.is_some()
+        || tokens
+            .oauth_preset
+            .as_ref()
+            .is_some_and(|preset| preset.game_token_path.is_some()))
 }
 
 // 旧凭据未记录 OAuth 客户端。仅匹配唯一的同源预设，缺失时沿用尚未明确过期的游戏令牌。
@@ -117,7 +121,7 @@ fn prepare_legacy(
             tokens.oauth_preset = Some(preset);
             Ok(true)
         }
-        Ok(_) | Err(super::Error::InvalidInput) if tokens.expires_at.is_none_or(|t| t > now) => {
+        Ok(_) | Err(super::Error::AmbiguousSource) if tokens.expires_at.is_none_or(|t| t > now) => {
             Ok(false)
         }
         Ok(_) => Err(super::Error::SourceNotFound),
@@ -132,9 +136,21 @@ async fn renew(
 ) -> Result<bool, super::Error> {
     use super::Error::InvalidResponse;
     let root = account.api_url.as_deref().ok_or(InvalidResponse)?;
+    // 换票接口未给有效期且没有刷新凭据时，只验证游戏令牌，不发送 OAuth 授权令牌。
+    if tokens.client_token.is_none() && tokens.refresh_token.is_none() {
+        let api = Yggdrasil::with_client(root.to_owned(), client);
+        return if api.validate(&tokens.access_token, None).await? {
+            Ok(false)
+        } else {
+            Err(super::Error::ExpiredToken)
+        };
+    }
     let result = if let Some(client_token) = &tokens.client_token {
         let api = Yggdrasil::with_client(root.to_owned(), client);
-        if api.validate(&tokens.access_token, client_token).await? {
+        if api
+            .validate(&tokens.access_token, Some(client_token))
+            .await?
+        {
             return Ok(false);
         }
         let result = api

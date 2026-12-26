@@ -229,6 +229,11 @@ fn save(app: &AppHandle, source: &ThirdPartySource, profile: &Profile, tokens: &
 
 fn login_error(error: Error) -> ApiError {
     let (code, message, retryable) = match error {
+        Error::AmbiguousSource => (
+            "VALIDATION_ERROR",
+            "存在多份无法区分的登录来源，请在来源设置中重命名或移除重复项。",
+            false,
+        ),
         Error::InvalidInput => (
             "VALIDATION_ERROR",
             "外置登录参数无效，来源必须为公网 HTTPS 地址。",
