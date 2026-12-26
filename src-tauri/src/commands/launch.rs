@@ -8,7 +8,7 @@ use std::{
     path::PathBuf,
     sync::Arc,
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use tauri::{AppHandle, Manager, State};
@@ -437,6 +437,12 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
     let logs = backend.config_dir().join("game-logs");
     let log_path = logs.join(format!("{}.log", request.session_id));
     data.games[game_index].status = "starting".into();
+    let game_dir = prepared
+        .as_ref()
+        .ok()
+        .and_then(|launch| launch.game_dir())
+        .map(PathBuf::from);
+    let started = SystemTime::now();
     let spawned = prepared.and_then(|launch| {
         fs::create_dir_all(&logs).map_err(|error| {
             io::Error::new(
@@ -531,10 +537,13 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
         thread::sleep(Duration::from_millis(150));
     };
 
-    // 在全局锁外读取崩溃日志尾部的关键原因，避免持锁磁盘 I/O。
-    let crash_reason = if !exit.as_ref().is_ok_and(|status| status.success() || killed) {
+    // 只诊断本次异常退出，读取报告时不持有全局锁。
+    let crash_reason = if !killed && exit.as_ref().is_ok_and(|status| !status.success()) {
         diagnose_crash_log(
             &log_path,
+            game_dir.as_deref(),
+            started,
+            child_pid,
             online.as_ref().map(|player| player.access_token.as_str()),
         )
     } else {
