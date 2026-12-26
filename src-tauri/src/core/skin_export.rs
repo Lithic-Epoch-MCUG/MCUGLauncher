@@ -18,7 +18,7 @@ pub(crate) enum Error {
     Io(io::Error),
 }
 
-fn decode(data_url: &str) -> Result<Vec<u8>, Error> {
+pub(crate) fn decode(data_url: &str) -> Result<Vec<u8>, Error> {
     let encoded = data_url
         .strip_prefix("data:image/png;base64,")
         .ok_or_else(|| Error::Data("需要 data:image/png;base64, 格式。".into()))?;
