@@ -129,6 +129,23 @@ async fn send(request: RequestBuilder) -> Result<reqwest::Response, Error> {
     request.send().await.map_err(|_| Error::Network)
 }
 
+pub(crate) async fn limited_body(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<Vec<u8>, Error> {
+    if response.content_length().is_some_and(|n| n > limit as u64) {
+        return Err(Error::InvalidResponse);
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| Error::Network)? {
+        if chunk.len() > limit - bytes.len() {
+            return Err(Error::InvalidResponse);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 async fn body(response: reqwest::Response) -> Result<Vec<u8>, Error> {
     Ok(response.bytes().await.map_err(|_| Error::Network)?.to_vec())
 }

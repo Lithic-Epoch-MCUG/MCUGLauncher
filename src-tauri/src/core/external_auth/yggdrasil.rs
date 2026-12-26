@@ -122,7 +122,7 @@ impl Yggdrasil {
             return Ok(None);
         }
         check_status(status)?;
-        decode(&body(response).await?).map(Some)
+        decode(&super::limited_body(response, 256 * 1024).await?).map(Some)
     }
 }
 
