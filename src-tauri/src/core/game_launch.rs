@@ -5,7 +5,7 @@ use std::{
     env,
     ffi::OsString,
     fs::{self, File},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
 };
@@ -19,6 +19,11 @@ use super::{
     launch_profile::{Argument, ArgumentValue, VersionProfile},
     vanilla_download::{Artifact, Library, Rule, library_path, maven_library_path, safe_component},
 };
+
+mod diagnostics;
+pub(crate) use diagnostics::diagnose_crash_log;
+#[cfg(test)]
+use diagnostics::diagnose_crash_text;
 
 pub struct PlayerProfile {
     pub name: String,
@@ -302,6 +307,10 @@ impl LaunchLog {
 }
 
 impl PreparedLaunch {
+    pub(crate) fn game_dir(&self) -> Option<&Path> {
+        self.command.get_current_dir()
+    }
+
     pub fn spawn(mut self, log_path: &Path) -> io::Result<(Child, TempDir)> {
         let log = fs::OpenOptions::new()
             .write(true)
@@ -335,7 +344,10 @@ impl PreparedLaunch {
             .map_err(|error| {
                 io::Error::new(
                     error.kind(),
-                    format!("无法启动 Java 进程（{program}，工作目录：{cwd}）：{error}"),
+                    format!(
+                        "无法启动 Java 进程（{program}，工作目录：{cwd}）：{error}。{}",
+                        diagnostics::spawn_hint(&error)
+                    ),
                 )
             })?;
         Ok((child, self.natives))
@@ -1160,156 +1172,6 @@ fn extract_natives(path: &Path, destination: &Path) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// 从游戏输出日志末尾提取最关键的崩溃原因，便于在 toast 中直接展示。
-pub(crate) fn diagnose_crash_log(path: &Path, access_token: Option<&str>) -> Option<String> {
-    const MAX_READ_BYTES: u64 = 128 * 1024;
-    let mut file = File::open(path).ok()?;
-    let len = file.metadata().ok().map(|meta| meta.len()).unwrap_or(0);
-    if len > MAX_READ_BYTES {
-        let _ = file.seek(SeekFrom::Start(len - MAX_READ_BYTES));
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_READ_BYTES).read_to_end(&mut bytes).ok()?;
-    let text = String::from_utf8_lossy(&bytes);
-    let text = if len > MAX_READ_BYTES && access_token.is_some() {
-        // The first line can begin in the middle of a token after tail truncation.
-        text.split_once('\n').map_or("", |(_, rest)| rest)
-    } else {
-        &text
-    };
-    match access_token {
-        Some(token) => diagnose_crash_text(&text.replace(token, "[redacted]")),
-        None => diagnose_crash_text(text),
-    }
-}
-
-fn diagnose_crash_text(text: &str) -> Option<String> {
-    let lines: Vec<&str> = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    if lines.is_empty() {
-        return None;
-    }
-
-    // 1. 文件/目录权限拒绝（如 AppData / 受控文件夹 / 只读目录）
-    for line in &lines {
-        if let Some((_, rest)) = line.split_once("AccessDeniedException:") {
-            let target = truncate_reason(rest.trim(), 96);
-            return Some(if target.is_empty() {
-                "游戏目录无写入权限（AccessDeniedException），请检查目录权限或更换游戏目录".into()
-            } else {
-                format!("游戏目录无写入权限（拒绝访问：{target}），请检查目录权限或更换游戏目录")
-            });
-        }
-        if let Some((_, rest)) = line.split_once("Could not create directory ") {
-            let target = truncate_reason(rest.trim(), 96);
-            return Some(format!(
-                "无法创建游戏目录（{target}），请检查目录写入权限或更换游戏目录"
-            ));
-        }
-    }
-
-    // 2. 内存不足
-    if lines.iter().any(|line| {
-        line.contains("OutOfMemoryError")
-            || line.contains("Could not reserve enough space")
-            || line.contains("There is insufficient memory")
-    }) {
-        return Some(
-            "内存不足（OutOfMemoryError），请在启动设置中调大最大内存或关闭其他程序".into(),
-        );
-    }
-
-    // 3. Java 版本不兼容
-    if lines.iter().any(|line| {
-        line.contains("UnsupportedClassVersionError")
-            || line.contains("has been compiled by a more recent version of the Java Runtime")
-    }) {
-        return Some(
-            "Java 版本不兼容（UnsupportedClassVersionError），请切换到该版本要求的 Java".into(),
-        );
-    }
-
-    // 4. 无效 JVM 参数
-    for line in &lines {
-        if let Some((_, opt)) = line
-            .split_once("Unrecognized option:")
-            .or_else(|| line.split_once("Unrecognized VM option"))
-        {
-            let opt = truncate_reason(opt.trim(), 60);
-            return Some(if opt.is_empty() {
-                "JVM 启动参数无效，请检查自定义 JVM 参数".into()
-            } else {
-                format!("JVM 启动参数无效（{opt}），请检查自定义 JVM 参数")
-            });
-        }
-    }
-
-    // 5. 模组冲突或缺少前置
-    if lines.iter().any(|line| {
-        line.contains("ModResolutionException")
-            || line.contains("Incompatible mods found")
-            || line.contains("Missing or unsupported mandatory dependencies")
-            || line.contains("ModLoadingException")
-    }) {
-        return Some("模组加载冲突或缺少前置模组，请检查已安装的模组".into());
-    }
-
-    // 6. 显卡 / OpenGL / GLFW / SDL 初始化失败
-    if lines.iter().any(|line| {
-        line.contains("GLFW error")
-            || line.contains("Pixel format not accelerated")
-            || line.contains("Couldn't set pixel format")
-            || line.contains("No OpenGL context")
-            || line.contains("Failed to create window")
-    }) {
-        return Some("显卡驱动或图形界面（OpenGL/GLFW）初始化失败，请更新显卡驱动".into());
-    }
-
-    // 7. 缺少主类或依赖
-    for line in &lines {
-        if line.contains("Could not find or load main class")
-            || line.contains("ClassNotFoundException:")
-            || line.contains("NoClassDefFoundError:")
-        {
-            return Some(format!(
-                "缺少主类或运行库（{}），请检查实例完整性",
-                truncate_reason(line, 96)
-            ));
-        }
-    }
-
-    // 8. 兜底：提取最后一条 Caused by，或 Crash Report 中的异常首行
-    if let Some(caused) = lines
-        .iter()
-        .rev()
-        .find_map(|line| line.strip_prefix("Caused by:").map(str::trim))
-        .filter(|value| !value.is_empty())
-    {
-        return Some(truncate_reason(caused, 110));
-    }
-
-    for window in lines.windows(2) {
-        if window[0].starts_with("Description:") && !window[1].starts_with("--") {
-            return Some(truncate_reason(window[1], 110));
-        }
-    }
-
-    None
-}
-
-fn truncate_reason(text: &str, max_chars: usize) -> String {
-    let mut chars = text.chars();
-    let collected: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        format!("{collected}…")
-    } else {
-        collected
-    }
 }
 
 #[cfg(test)]

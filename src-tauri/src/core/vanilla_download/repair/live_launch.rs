@@ -1,5 +1,6 @@
 //! 使用本地原版文件创建一次性实例，不读取账号或复制用户游戏数据。
 use super::*;
+mod diagnostics;
 mod direct_connect;
 mod mod_dependencies;
 use crate::core::{
@@ -185,6 +186,13 @@ fn copy_base(
 #[test]
 #[ignore = "需要本地原版、网络和图形环境，会下载 Java、安装加载器并启动游戏"]
 fn live_managed_profile() -> io::Result<()> {
+    run_profile(None, launch)
+}
+
+fn run_profile(
+    configured: Option<&str>,
+    run: impl FnOnce(&Path, &VersionProfile, &JavaRuntime, &str) -> io::Result<()>,
+) -> io::Result<()> {
     use crate::core::{forge, meta_loader::MetaLoader, neoforge, vanilla_download::VersionTarget};
     let spec = env::var("MCUGL_TEST_PROFILE").expect("指定游戏版本和可选的加载器版本");
     let tmp = tempfile::tempdir()?;
@@ -201,9 +209,9 @@ fn live_managed_profile() -> io::Result<()> {
         ] => (*game, *kind, *loader),
         _ => return Err(invalid("测试组合格式错误。")),
     };
-    let (base, java, _) = copy_base(root, game, None)?;
+    let (base, java, _) = copy_base(root, game, configured)?;
     if kind.is_empty() {
-        return launch(root, &base, &java, "vanilla");
+        return run(root, &base, &java, "vanilla");
     }
     let managed = root.join("java-runtimes");
     let paths = (
@@ -232,7 +240,7 @@ fn live_managed_profile() -> io::Result<()> {
     }
     let version = VersionProfile::resolve(&root.join("versions"), "loader-test")?;
     assert!(java.major >= version.required_java());
-    launch(root, &version, &java, kind)
+    run(root, &version, &java, kind)
 }
 
 #[test]
