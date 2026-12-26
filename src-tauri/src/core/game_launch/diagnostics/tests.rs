@@ -2,6 +2,35 @@ use super::*;
 use std::{fs, time::Duration};
 
 #[test]
+fn forge_native_failure_is_not_a_driver_or_account_error() {
+    // Forge 和 NeoForge 将原生库错误包装在异步加载异常中。
+    let text = "Caused by: com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401
+java.lang.RuntimeException: java.util.concurrent.ExecutionException: java.lang.UnsatisfiedLinkError: Failed to locate library: mcugl_missing_opengl.dll
+Caused by: java.lang.UnsatisfiedLinkError: Failed to locate library: mcugl_missing_opengl.dll";
+    let reason = diagnose_crash_text(text).unwrap();
+    assert!(reason.contains("找不到原生库"));
+    assert!(reason.contains("LWJGL"));
+    assert!(!reason.contains("mcugl_missing"));
+}
+
+#[test]
+fn fabric_solver_identifies_missing_mod_across_locales() {
+    let log = "[main/INFO]: Immediate reason: [HARD_DEP_NO_CANDIDATE example 1.0.0 {depends test_lib @ [*]}]\n[main/ERROR]: Incompatible mods found!\n - 模组 example 需要 test_lib 的 任意版本，但没有安装它！";
+    let reason = diagnose_crash_text(log).unwrap();
+    assert!(reason.contains("缺少前置模组 test_lib"));
+    let quilt = "MCUGL Diagnostic requires any version of test_lib, which is missing!";
+    assert_eq!(diagnose_crash_text(quilt).unwrap(), reason);
+    assert!(
+        !diagnose_crash_text(&log.replace("test_lib", "secret/path"))
+            .unwrap()
+            .contains("secret")
+    );
+    assert!(
+        diagnose_crash_text("[CHAT] HARD_DEP_NO_CANDIDATE a {depends test_lib @ [*]}").is_none()
+    );
+}
+
+#[test]
 fn distinguishes_memory_failures_and_loader_causes() {
     for (line, expected) in [
         (

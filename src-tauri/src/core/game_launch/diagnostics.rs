@@ -95,6 +95,31 @@ fn java_version(text: &str) -> Option<u16> {
     (52..=100).contains(&major).then(|| major - 44)
 }
 
+// Fabric 的求解器标记不随界面语言变化。仅展示符合模组 ID 格式的依赖名。
+fn missing_dependency(line: &str) -> Option<String> {
+    let id = if let Some((_, reason)) = line.split_once("HARD_DEP_NO_CANDIDATE ") {
+        let (_, dependency) = reason.split_once("{depends ")?;
+        dependency.split_once(" @ ")?.0
+    } else {
+        // Quilt 使用依赖说明，不能把含空格的显示名称当作 ID。
+        line.trim_end()
+            .split_once(" requires any version of ")?
+            .1
+            .strip_suffix(", which is missing!")?
+    };
+    if !(2..=64).contains(&id.len())
+        || !id.as_bytes()[0].is_ascii_lowercase()
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'))
+    {
+        return None;
+    }
+    Some(format!(
+        "缺少前置模组 {id}，请安装与当前游戏和加载器匹配的版本"
+    ))
+}
+
 fn specific(line: &str) -> Option<String> {
     let has = |patterns: &[&str]| patterns.iter().any(|s| line.contains(s));
     let hint = if has(&[
@@ -191,11 +216,9 @@ fn specific(line: &str) -> Option<String> {
         "No OpenGL context",
     ]) {
         "OpenGL 初始化失败，请更新显卡驱动并确认显卡支持当前游戏版本"
-    } else if has(&[
-        "UnsatisfiedLinkError",
-        "Failed to locate library: lwjgl",
-        "Can't load IA 32-bit",
-    ]) {
+    } else if line.contains("Failed to locate library:") {
+        "找不到原生库，请修复实例文件，并检查自定义 JVM 参数中的 LWJGL 库名与路径"
+    } else if has(&["UnsatisfiedLinkError", "Can't load IA 32-bit"]) {
         "原生库加载失败，请核对 Java 与系统架构，检查原生库文件及安全软件隔离记录"
     } else if has(&["Could not find or load main class", "找不到或无法加载主类"]) {
         "无法加载游戏主类，请检查版本配置、客户端文件和加载器安装是否完整"
@@ -207,6 +230,9 @@ fn specific(line: &str) -> Option<String> {
 
 pub(super) fn diagnose_crash_text(text: &str) -> Option<String> {
     let lines = text.lines().rev().filter(|line| !line.contains("[CHAT]"));
+    if let Some(reason) = lines.clone().find_map(missing_dependency) {
+        return Some(reason);
+    }
     // 优先匹配具体异常，避免加载器外层异常或较早的普通警告遮盖根因。
     if let Some(reason) = lines.clone().find_map(specific) {
         return Some(reason);
