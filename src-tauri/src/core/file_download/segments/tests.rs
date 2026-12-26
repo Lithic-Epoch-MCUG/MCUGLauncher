@@ -258,6 +258,45 @@ fn disconnect_then_resume_in_fresh_process() {
 }
 
 #[test]
+fn failed_part_persist_rolls_back_before_retry() {
+    const ID: &str = "test-failed-part-persist";
+    task::bind_meter(ID.into());
+    let dir = tempfile::tempdir().unwrap();
+    let (url, job) = server(2, 206);
+    let client = Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let transfer = Transfer {
+        client: &client,
+        url: &url,
+        parts: dir.path(),
+        size: DATA.len() as u64,
+        block: 3,
+    };
+    // 用同名目录阻止第二块重命名，不依赖平台权限或磁盘空间。
+    fs::create_dir(transfer.path(1)).unwrap();
+    let progress = FileProgress::new(Some(transfer.size));
+    let mut cursor = 0;
+    assert!(transfer.fetch(&mut cursor, 1, false, &progress).is_err());
+    assert_eq!(cursor, 1);
+    assert_eq!(fs::read(transfer.path(0)).unwrap(), b"abc");
+    assert_eq!(task::sample_transfer(ID).unwrap().0, 3);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+
+    fs::remove_dir(transfer.path(1)).unwrap();
+    assert!(matches!(
+        transfer.fetch(&mut cursor, 1, false, &progress).unwrap(),
+        Part::Ready
+    ));
+    assert_eq!(job.join().unwrap(), [0, 3]);
+    assert_eq!(cursor, 2);
+    assert_eq!(fs::read(transfer.path(1)).unwrap(), b"def");
+    assert_eq!(task::sample_transfer(ID).unwrap().0, 6);
+}
+
+#[test]
 fn interrupted_stream_retries_only_from_last_complete_block() {
     task::bind_meter("test-truncated".into());
     let dir = tempfile::tempdir().unwrap();

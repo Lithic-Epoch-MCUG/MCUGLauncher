@@ -258,9 +258,10 @@ impl Transfer<'_> {
             let mut reader = super::task::ResponseReader::new(&mut response);
             while *cursor <= last {
                 let len = self.end(*cursor) + 1 - *cursor * self.block;
-                let mut tmp = NamedTempFile::new_in(self.parts)?;
+                // 分离文件句柄和临时路径，让进度回退保护持续到分片保存成功。
+                let (mut file, path) = NamedTempFile::new_in(self.parts)?.into_parts();
                 let limit = len + u64::from(*cursor == last);
-                let mut writer = progress.writer(tmp.as_file_mut());
+                let mut writer = progress.writer(&mut file);
                 let received = reader.copy_to(&mut writer, limit).await?;
                 if received < len {
                     return Err(io::Error::new(
@@ -271,8 +272,8 @@ impl Transfer<'_> {
                 if received > len {
                     return Ok(Part::Unsupported);
                 }
+                path.persist(self.path(*cursor)).map_err(|e| e.error)?;
                 writer.commit();
-                tmp.persist(self.path(*cursor)).map_err(|e| e.error)?;
                 *cursor += 1;
                 // 只测正文，避免将 DNS、握手或服务端首字节等待误判为低带宽。
                 if adaptive
