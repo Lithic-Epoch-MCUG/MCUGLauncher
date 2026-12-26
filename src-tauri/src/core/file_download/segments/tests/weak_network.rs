@@ -70,6 +70,8 @@ fn serve(
 #[test]
 #[ignore = "本地模拟每连接 1 MiB/s、120 ms 首包延迟、429 和中途断流"]
 fn throttled_downloads() {
+    task::bind_meter("test-throttled".into());
+    let mut completed = 0;
     let data = Arc::new(vec![42u8; 20 * 1024 * 1024]);
     let sha1 = format!("{:x}", Sha1::digest(&*data));
     let integrity = FileIntegrity {
@@ -126,6 +128,11 @@ fn throttled_downloads() {
             );
             let file = result.unwrap().unwrap();
             verify_file(file.path(), &integrity).unwrap();
+            completed += data.len() as u64;
+            assert_eq!(
+                task::sample_transfer("test-throttled").unwrap().0,
+                completed
+            );
             if mode != "single" {
                 assert!(peak.load(Ordering::Relaxed) >= 2);
             }

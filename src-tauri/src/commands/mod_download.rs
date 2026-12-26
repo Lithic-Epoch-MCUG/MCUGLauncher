@@ -636,9 +636,15 @@ fn run(
         });
     } else {
         task.status = "succeeded".into();
+        let total = task
+            .progress
+            .as_ref()
+            .filter(|p| p.unit == "bytes")
+            .and_then(|p| p.total)
+            .unwrap_or(version.file.size);
         task.progress = Some(TaskProgressInfo {
-            completed: version.file.size,
-            total: Some(version.file.size),
+            completed: total,
+            total: Some(total),
             unit: "bytes".into(),
             bytes_per_sec: None,
         });
@@ -696,7 +702,11 @@ fn install_mod(
     let (game, loader) = target()?;
     let mut plan = dependencies::resolve(root, version, &game, &loader).map_err(io_error)?;
     plan.missing.push(version.clone());
-    let total_bytes: u64 = plan.missing.iter().map(|item| item.file.size).sum();
+    let total_bytes = plan
+        .missing
+        .iter()
+        .try_fold(0u64, |sum, item| sum.checked_add(item.file.size))
+        .ok_or_else(|| error("INVALID_DATA", "模组与依赖文件总大小超出范围。"))?;
     set_byte_progress(backend, task_id, total_bytes);
     let client = download_client().map_err(|e| error("NETWORK_ERROR", e.without_url()))?;
     let files = updates::stage_versions(

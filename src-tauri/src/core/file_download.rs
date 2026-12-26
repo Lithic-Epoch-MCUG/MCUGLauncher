@@ -128,7 +128,10 @@ pub fn download_file(
 ) -> io::Result<()> {
     validate_integrity(integrity)?;
     match verify_file(destination, integrity) {
-        Ok(()) => return Ok(()),
+        Ok(()) => {
+            task::FileProgress::new(integrity.size).finish(fs::metadata(destination)?.len());
+            return Ok(());
+        }
         Err(error)
             if matches!(
                 error.kind(),
@@ -284,9 +287,16 @@ fn download_once(
     directory: &Path,
     integrity: &FileIntegrity<'_>,
 ) -> io::Result<NamedTempFile> {
-    let response = task::block_on(task::send(client.asynchronous().get(url)))?;
-    let response = control::check(url, response)?;
-    store_response(response, directory, integrity)
+    store_response(
+        whole_response(client.asynchronous(), url)?,
+        directory,
+        integrity,
+    )
+}
+
+fn whole_response(client: &Client, url: &str) -> io::Result<reqwest::Response> {
+    let response = task::block_on(task::send(client.get(url)))?;
+    control::check(url, response)
 }
 
 fn store_response(
@@ -301,20 +311,16 @@ fn store_response(
         ));
     }
     let mut temporary = NamedTempFile::new_in(directory)?;
-    if let Some(size) = integrity.size {
-        task::block_on(task::copy_response(
-            &mut response,
-            temporary.as_file_mut(),
-            size.saturating_add(1),
-        ))?;
-    } else {
-        task::block_on(task::copy_response(
-            &mut response,
-            temporary.as_file_mut(),
-            u64::MAX,
-        ))?;
-    }
+    let progress = task::FileProgress::new(integrity.size);
+    let mut writer = progress.writer(temporary.as_file_mut());
+    let size = task::block_on(task::copy_response(
+        &mut response,
+        &mut writer,
+        integrity.size.unwrap_or(u64::MAX).saturating_add(1),
+    ))?;
+    writer.commit();
     verify_file(temporary.path(), integrity)?;
+    progress.finish(size);
     Ok(temporary)
 }
 
@@ -404,6 +410,67 @@ mod tests {
     }
 
     #[test]
+    fn pause_discards_partial_response_before_resuming() {
+        const ID: &str = "test-pause-progress";
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let paused = Arc::new(AtomicBool::new(false));
+        let probe = paused.clone();
+        let worker = thread::spawn(move || {
+            task::bind_meter(ID.into());
+            task::bind(move || {
+                if probe.load(Ordering::Acquire) {
+                    task::State::Paused
+                } else {
+                    task::State::Running
+                }
+            });
+            let dir = tempfile::tempdir().unwrap();
+            let client = test_client(Duration::from_secs(6));
+            let integrity = FileIntegrity {
+                size: Some(3),
+                sha1: "a9993e364706816aba3e25717850c26c9cd0d89d",
+            };
+            let file = stage_file(&client, &url, dir.path(), &integrity).unwrap();
+            assert_eq!(fs::read(file.path()).unwrap(), b"abc");
+        });
+        let reply = |body: &str| {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                request.extend(byte);
+            }
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\n{body}"
+            )
+            .unwrap();
+            stream
+        };
+        let wait_for = |expected| {
+            let start = std::time::Instant::now();
+            while task::sample_transfer(ID).unwrap().0 != expected {
+                assert!(start.elapsed() < Duration::from_secs(3));
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let first = reply("ab");
+        wait_for(2);
+        paused.store(true, Ordering::Release);
+        wait_for(0);
+        drop(first);
+        paused.store(false, Ordering::Release);
+        drop(reply("abc"));
+        worker.join().unwrap();
+        assert_eq!(task::sample_transfer(ID).unwrap().0, 3);
+    }
+
+    #[test]
     fn cancellation_interrupts_stalled_headers_and_body() {
         for stall_body in [false, true] {
             let dir = tempfile::tempdir().unwrap();
@@ -435,6 +502,7 @@ mod tests {
             let path = dir.path().to_owned();
             let (done, result) = mpsc::channel();
             let worker = thread::spawn(move || {
+                task::bind_meter("test-cancel-progress".into());
                 task::bind(move || {
                     if probe.load(Ordering::Acquire) {
                         task::State::Cancelled
@@ -457,6 +525,7 @@ mod tests {
             release.send(()).unwrap();
             server.join().unwrap();
             worker.join().unwrap();
+            assert_eq!(task::sample_transfer("test-cancel-progress").unwrap().0, 0);
             assert_eq!(
                 outcome
                     .expect("cancel must not wait for the network timeout")
