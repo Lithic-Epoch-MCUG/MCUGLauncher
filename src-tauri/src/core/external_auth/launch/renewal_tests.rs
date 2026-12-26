@@ -28,10 +28,15 @@ async fn simulate(
     tokens: &mut Tokens,
     replies: Vec<(u16, &'static str)>,
 ) -> (Result<bool, AuthError>, Vec<String>) {
+    let (root, server) = serve(replies);
+    let account = AccountRecord::external(&source_id(&root), ID, "Steve", Some(&root)).unwrap();
+    let result = renew(&account, tokens, client()).await;
+    (result, server.join().unwrap())
+}
+
+fn serve(replies: Vec<(u16, &'static str)>) -> (String, std::thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let root = format!("http://{}/base", listener.local_addr().unwrap());
-    let account = AccountRecord::external(&source_id(&root), ID, "Steve", Some(&root)).unwrap();
-    let directory = tempfile::tempdir().unwrap();
     listener.set_nonblocking(true).unwrap();
     let server = std::thread::spawn(move || {
         let mut requests = Vec::new();
@@ -75,13 +80,15 @@ async fn simulate(
         }
         requests
     });
-    let client = reqwest::Client::builder()
+    (root, server)
+}
+
+fn client() -> reqwest::Client {
+    reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(3))
         .build()
-        .unwrap();
-    let result = renew(directory.path(), &account, tokens, client).await;
-    (result, server.join().unwrap())
+        .unwrap()
 }
 
 #[tokio::test]
@@ -128,7 +135,8 @@ async fn rejects_wrong_profile_and_failed_exchange_without_exposing_bearer() {
         let (result, _) = simulate(&mut tokens, vec![(200, TOKEN), reply]).await;
         assert!(result.is_err());
         assert_eq!(tokens.access_token, "old");
-        assert_eq!(tokens.refresh_token.as_deref(), Some("rotated"));
+        let expected = if reply.0 == 503 { "rotated" } else { "refresh" };
+        assert_eq!(tokens.refresh_token.as_deref(), Some(expected));
     }
 }
 
@@ -149,4 +157,91 @@ async fn direct_oauth_refresh_keeps_original_refresh_token_and_needs_no_exchange
     assert_eq!(stored.refresh_token.as_deref(), Some("refresh"));
     assert_eq!(stored.access_token, "new");
     assert!(!needs_check(&stored, oauth::now()).unwrap());
+}
+
+#[tokio::test]
+async fn wrong_identity_in_refresh_never_reaches_exchange() {
+    let mut tokens = decode_secret(OAUTH).unwrap();
+    let before = serde_json::to_vec(&tokens).unwrap();
+    let wrong = r#"{"access_token":"bearer","token_type":"Bearer","refresh_token":"rotated","selected_profile":{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Steve"}}"#;
+    let (result, calls) = simulate(&mut tokens, vec![(200, wrong)]).await;
+    assert_eq!(result, Err(AuthError::InvalidResponse));
+    assert_eq!(calls.len(), 1);
+    assert_eq!(serde_json::to_vec(&tokens).unwrap(), before);
+}
+
+#[tokio::test]
+async fn chooses_before_exchange_and_checks_returned_role() {
+    use crate::core::external_auth::oauth::{TokenResponse, parse_token};
+    let choices = br#"{"access_token":"bearer","token_type":"Bearer","available_profiles":[{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Alex"},{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Steve"}]}"#;
+    for (response, valid) in [
+        (GAME, true),
+        (
+            r#"{"accessToken":"wrong","selectedProfile":{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Alex"}}"#,
+            false,
+        ),
+    ] {
+        let (root, server) = serve(vec![(200, response)]);
+        let source = ThirdPartySource {
+            id: source_id(&root),
+            name: "OAuth".into(),
+            api_url: root,
+            auth_type: AuthType::OAuth,
+            preset: decode_secret(OAUTH).unwrap().oauth_preset.unwrap(),
+        };
+        let TokenResponse::Authorized(login) = parse_token(200, choices, None).unwrap() else {
+            panic!()
+        };
+        let result = oauth::finish_login(&client(), &source, *login, |mut profiles| async move {
+            assert_eq!(profiles.len(), 2);
+            Ok(profiles.pop().unwrap())
+        })
+        .await;
+        let calls = server.join().unwrap();
+        assert!(calls[0].ends_with(&format!(r#"{{"profileId":"{ID}"}}"#)));
+        if valid {
+            let (profile, tokens) = result.unwrap();
+            assert_eq!(profile.name, "Steve");
+            assert_eq!(tokens.access_token, "game");
+        } else {
+            assert!(matches!(result, Err(AuthError::InvalidResponse)));
+        }
+    }
+}
+
+#[test]
+fn legacy_refresh_requires_one_matching_source() {
+    use crate::core::external_auth::{SourcePresetInput, store};
+    let directory = tempfile::tempdir().unwrap();
+    let root = "https://example.test/oauth";
+    let mut tokens = decode_secret(br#"{"accessToken":"old","refreshToken":"refresh"}"#).unwrap();
+    assert!(!prepare_legacy(directory.path(), root, &mut tokens, 100).unwrap());
+    tokens.expires_at = Some(99);
+    assert_eq!(
+        prepare_legacy(directory.path(), root, &mut tokens, 100),
+        Err(AuthError::SourceNotFound)
+    );
+    let add = |id: &str| {
+        store::add(
+            directory.path(),
+            id,
+            root,
+            AuthType::OAuth,
+            Some(SourcePresetInput {
+                client_id: Some(id.into()),
+                ..Default::default()
+            }),
+        )
+        .unwrap()
+    };
+    add("one");
+    assert!(prepare_legacy(directory.path(), root, &mut tokens, 100).unwrap());
+    assert_eq!(
+        tokens.oauth_preset.take().unwrap().client_id.as_deref(),
+        Some("one")
+    );
+    add("two");
+    tokens.expires_at = None;
+    assert!(!prepare_legacy(directory.path(), root, &mut tokens, 100).unwrap());
+    assert!(tokens.oauth_preset.is_none());
 }

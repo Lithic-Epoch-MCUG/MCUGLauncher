@@ -12,7 +12,7 @@ use crate::{
             normalized_public_root,
             oauth::{self, DeviceSession, OAuth, OAuthOptions, Poll},
             public_client,
-            session::{self, ExternalSession, LoginProfiles},
+            session::{self, ExternalSession},
             source_id, validate_authorization_url,
             yggdrasil::Yggdrasil,
         },
@@ -113,16 +113,11 @@ pub async fn start_third_party_login(
             let worker = external.clone();
             run_worker(external, lifetime, async move {
                 let result = poll_device(&mut device).await?;
-                let result = oauth::game_login(&client, &source, result, None).await?;
-                let (profile, tokens) = match session::login_profiles(result)? {
-                    LoginProfiles::Selected(profile, tokens) => (profile, tokens),
-                    LoginProfiles::Choices(profiles, tokens) => {
-                        let receiver = worker
-                            .show_profiles(&profiles)
-                            .ok_or(Error::SessionFinished)?;
-                        (choose(profiles, receiver).await?, tokens)
-                    }
-                };
+                let (profile, tokens) = oauth::finish_login(&client, &source, result, |profiles| {
+                    let receiver = worker.show_profiles(&profiles);
+                    async move { choose(profiles, receiver.ok_or(Error::SessionFinished)?).await }
+                })
+                .await?;
                 persist(app, worker, source, profile, tokens).await
             });
             Ok(initial)

@@ -350,6 +350,36 @@ pub(crate) fn apply_preset(
     Ok(())
 }
 
+/// 有角色列表时先让用户选角。只返回授权令牌的站点由换票接口提供角色。
+pub(crate) async fn finish_login<F, Fut>(
+    client: &Client,
+    source: &ThirdPartySource,
+    mut result: LoginResult,
+    choose: F,
+) -> Result<(super::Profile, Tokens), Error>
+where
+    F: FnOnce(Vec<super::Profile>) -> Fut,
+    Fut: std::future::Future<Output = Result<super::Profile, Error>>,
+{
+    use super::session::{LoginProfiles, login_profiles};
+    if result.selected_profile.is_some() || !result.available_profiles.is_empty() {
+        let (profile, tokens) = match login_profiles(result)? {
+            LoginProfiles::Selected(profile, tokens) => (profile, tokens),
+            LoginProfiles::Choices(profiles, tokens) => (choose(profiles).await?, tokens),
+        };
+        result = LoginResult {
+            tokens,
+            selected_profile: Some(profile),
+            available_profiles: Vec::new(),
+        };
+    }
+    let login = game_login(client, source, result, None).await?;
+    match login_profiles(login)? {
+        LoginProfiles::Selected(profile, tokens) => Ok((profile, tokens)),
+        LoginProfiles::Choices(..) => Err(Error::InvalidResponse),
+    }
+}
+
 // 可选同源 POST。只将游戏令牌交给游戏，OAuth 刷新凭据仍由原授权端点管理。
 pub(crate) async fn game_login(
     client: &Client,
@@ -399,7 +429,12 @@ pub(crate) async fn game_login(
             return Err(Error::InvalidResponse);
         }
     }
-    if game.access_token.trim().is_empty() {
+    if result
+        .selected_profile
+        .as_ref()
+        .is_some_and(|p| p.name != game.selected_profile.name)
+        || game.access_token.trim().is_empty()
+    {
         return Err(Error::InvalidResponse);
     }
     result.tokens.access_token = game.access_token;

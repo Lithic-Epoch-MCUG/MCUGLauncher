@@ -38,7 +38,10 @@ pub(crate) fn resolve_profile(
         })?;
         let root = api_url(account)?;
         let mut tokens = decode_secret(&secret)?;
-        if !needs_check(&tokens, oauth::now())? {
+        let now = oauth::now();
+        if !needs_check(&tokens, now)?
+            || !prepare_legacy(directory, root, &mut tokens, now).map_err(renew_error)?
+        {
             return Ok(player(account, tokens));
         }
         let save = |tokens: &Tokens| {
@@ -49,7 +52,7 @@ pub(crate) fn resolve_profile(
         let previous = tokens.refresh_token.clone();
         let result = tauri::async_runtime::block_on(async {
             let client = public_client(root).await?;
-            renew(directory, account, &mut tokens, client).await
+            renew(account, &mut tokens, client).await
         });
         // 换票暂时不可用时仍保留已轮换的刷新令牌，不能把授权令牌传给游戏。
         if tokens.refresh_token != previous || matches!(result, Ok(true)) {
@@ -60,15 +63,23 @@ pub(crate) fn resolve_profile(
     })
 }
 
+fn temporary(error: &super::Error) -> bool {
+    matches!(
+        error,
+        super::Error::Network
+            | super::Error::RateLimited
+            | super::Error::ServiceUnavailable
+            | super::Error::Http(408)
+    )
+}
+
 fn renew_error(error: super::Error) -> Error {
     match error {
-        super::Error::Network | super::Error::RateLimited | super::Error::ServiceUnavailable => {
-            Error {
-                code: "NETWORK_ERROR",
-                message: "外置认证服务暂不可用，请稍后重试。".into(),
-                retryable: true,
-            }
-        }
+        error if temporary(&error) => Error {
+            code: "NETWORK_ERROR",
+            message: "外置认证服务暂不可用，请稍后重试。".into(),
+            retryable: true,
+        },
         _ => Error::auth("外置账号认证失败或角色不匹配，请重新登录该外置账号。"),
     }
 }
@@ -91,8 +102,30 @@ fn needs_check(tokens: &Tokens, now: u64) -> Result<bool, Error> {
     Ok(tokens.refresh_token.is_some())
 }
 
-async fn renew(
+// 旧凭据未记录 OAuth 客户端。仅匹配唯一的同源预设，缺失时沿用尚未明确过期的游戏令牌。
+fn prepare_legacy(
     directory: &Path,
+    root: &str,
+    tokens: &mut Tokens,
+    now: u64,
+) -> Result<bool, super::Error> {
+    if tokens.client_token.is_some() || tokens.oauth_preset.is_some() {
+        return Ok(true);
+    }
+    match super::store::oauth_preset(directory, root, None) {
+        Ok(Some(preset)) if preset.client_id.is_some() => {
+            tokens.oauth_preset = Some(preset);
+            Ok(true)
+        }
+        Ok(_) | Err(super::Error::InvalidInput) if tokens.expires_at.is_none_or(|t| t > now) => {
+            Ok(false)
+        }
+        Ok(_) => Err(super::Error::SourceNotFound),
+        Err(error) => Err(error),
+    }
+}
+
+async fn renew(
     account: &AccountRecord,
     tokens: &mut Tokens,
     client: reqwest::Client,
@@ -112,11 +145,10 @@ async fn renew(
         }
         result
     } else {
-        let preset = match &tokens.oauth_preset {
-            Some(preset) => preset.clone(),
-            None => super::store::oauth_preset(directory, root, None)?
-                .ok_or(super::Error::SourceNotFound)?,
-        };
+        let preset = tokens
+            .oauth_preset
+            .clone()
+            .ok_or(super::Error::SourceNotFound)?;
         let source = ThirdPartySource {
             api_url: root.into(),
             name: account.player.clone(),
@@ -128,11 +160,28 @@ async fn renew(
         let result = api
             .refresh(tokens.refresh_token.as_deref().ok_or(InvalidResponse)?)
             .await?;
-        tokens
-            .refresh_token
-            .clone_from(&result.tokens.refresh_token);
-        oauth::game_login(&client, &source, result, Some(&account.uuid)).await?
+        check_identity(account, &result)?;
+        let rotated = result.tokens.refresh_token.clone();
+        match oauth::game_login(&client, &source, result, Some(&account.uuid)).await {
+            Ok(login) => login,
+            Err(error) => {
+                if temporary(&error) {
+                    tokens.refresh_token = rotated;
+                }
+                return Err(error);
+            }
+        }
     };
+    check_identity(account, &result)?;
+    *tokens = result.tokens;
+    Ok(true)
+}
+
+fn check_identity(
+    account: &AccountRecord,
+    result: &super::LoginResult,
+) -> Result<(), super::Error> {
+    use super::Error::InvalidResponse;
     let matches = |profile: &super::Profile| {
         uuid::Uuid::parse_str(&profile.id).is_ok_and(|id| id.simple().to_string() == account.uuid)
             && profile.name == account.player
@@ -146,8 +195,7 @@ async fn renew(
     {
         return Err(InvalidResponse);
     }
-    *tokens = result.tokens;
-    Ok(true)
+    Ok(())
 }
 
 fn decode_secret(secret: &[u8]) -> Result<Tokens, Error> {
