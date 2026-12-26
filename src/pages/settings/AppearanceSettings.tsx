@@ -53,6 +53,14 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
 
   return (
     <div className="settings-cards">
+      <input
+        ref={languageInput}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        onChange={(event) => void importLanguageFile(event.target.files)}
+      />
+
       <SettingsCard title={t("settings.appearance.themeCard")}>
         <SettingRow
           title={t("settings.appearance.themeMode")}
@@ -153,13 +161,6 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
               )}
             </div>
           }
-        />
-        <input
-          ref={languageInput}
-          type="file"
-          accept="application/json,.json"
-          hidden
-          onChange={(event) => void importLanguageFile(event.target.files)}
         />
 
         <SettingRow

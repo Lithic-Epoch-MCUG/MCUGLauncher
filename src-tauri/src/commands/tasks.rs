@@ -2,7 +2,7 @@
 //!
 //! 任务动作由后端状态机校验；游戏停止只表示停止请求，不等于进程已经退出。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use tauri::{AppHandle, State};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -10,7 +10,8 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 pub use super::launch::stop_game;
 use super::{EVENT_TASKS, emit};
 use crate::{
-    model::{ApiError, ResourceKeyInfo, ResourceSnapshot, SavedInfo, TaskInfo},
+    core::file_download::task as transfer_task,
+    model::{ApiError, ResourceKeyInfo, ResourceSnapshot, SavedInfo, TaskInfo, TaskProgressInfo},
     runtime::StateResource,
     state::Backend,
 };
@@ -19,12 +20,44 @@ use crate::{
 #[tauri::command]
 pub fn list_tasks(backend: State<'_, Backend>) -> ResourceSnapshot {
     let data = backend.data.lock().unwrap();
+    let active_ids: HashSet<&str> = data
+        .tasks
+        .iter()
+        .filter(|task| !matches!(task.status.as_str(), "succeeded" | "failed" | "cancelled"))
+        .map(|task| task.id.as_str())
+        .collect();
+    transfer_task::prune_meters(&active_ids);
     let tasks: Vec<TaskInfo> = data
         .tasks
         .iter()
         .cloned()
         .map(|mut task| {
             task.allowed_actions = task.actions();
+            if task.status == "running"
+                && let Some((bytes, bps)) = transfer_task::sample_transfer(&task.id)
+            {
+                let live_bps = (bps > 0).then_some(bps);
+                match task.progress.as_mut() {
+                    Some(progress) => {
+                        progress.bytes_per_sec = live_bps;
+                        if progress.unit == "bytes" && bytes > progress.completed {
+                            progress.completed = match progress.total {
+                                Some(total) if total > 0 => bytes.min(total),
+                                _ => bytes,
+                            };
+                        }
+                    }
+                    None if bytes > 0 || bps > 0 => {
+                        task.progress = Some(TaskProgressInfo {
+                            completed: bytes,
+                            total: None,
+                            unit: "bytes".into(),
+                            bytes_per_sec: live_bps,
+                        });
+                    }
+                    None => {}
+                }
+            }
             task
         })
         .collect();

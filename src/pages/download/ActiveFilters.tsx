@@ -1,4 +1,5 @@
 import banIcon from '../../assets/icons/ui/ban.svg';
+import closeIcon from '../../assets/icons/ui/close.svg';
 import SvgIcon from '../../components/SvgIcon';
 import { useI18n } from '../../i18n';
 import { formatTagLabel } from './modIcons';
@@ -27,8 +28,10 @@ export default function ActiveFilters({
     return (
         <div className="dl-active">
             <button type="button" className="dl-clear" onClick={onClear}>
-                <span className="dl-clear-x">×</span>
-                {t('download.filters.clearAll')}
+                <span className="dl-clear-x" aria-hidden="true">
+                    <SvgIcon src={closeIcon} className="dl-clear-x-icon" />
+                </span>
+                <span>{t('download.filters.clearAll')}</span>
             </button>
             {gameVersions.map((ver) => (
                 <button
@@ -37,14 +40,14 @@ export default function ActiveFilters({
                     className="dl-active-chip"
                     onClick={() => onRemoveGameVersion?.(ver)}
                 >
-                    {ver}
-                    <span className="dl-active-x">×</span>
+                    <span>{ver}</span>
+                    <SvgIcon src={closeIcon} className="dl-active-x" />
                 </button>
             ))}
             {tags.map((tag) => (
                 <button key={tag} type="button" className="dl-active-chip" onClick={() => onRemoveTag(tag)}>
-                    {formatTagLabel(tag)}
-                    <span className="dl-active-x">×</span>
+                    <span>{formatTagLabel(tag)}</span>
+                    <SvgIcon src={closeIcon} className="dl-active-x" />
                 </button>
             ))}
             {excludedTags.map((tag) => (
@@ -55,8 +58,8 @@ export default function ActiveFilters({
                     onClick={() => onRemoveExcludedTag(tag)}
                 >
                     <SvgIcon src={banIcon} className="dl-active-ban" />
-                    {formatTagLabel(tag)}
-                    <span className="dl-active-x">×</span>
+                    <span>{formatTagLabel(tag)}</span>
+                    <SvgIcon src={closeIcon} className="dl-active-x" />
                 </button>
             ))}
         </div>

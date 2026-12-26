@@ -126,6 +126,15 @@ function formatCompactCount(value: number): string {
     return value.toLocaleString();
 }
 
+function formatRawCount(raw: string | undefined): string {
+    const trimmed = raw?.trim() ?? '';
+    if (!trimmed) return '';
+    if (!/^\d+$/.test(trimmed)) return trimmed;
+    const value = Number(trimmed);
+    if (!Number.isFinite(value) || value <= 0) return '';
+    return formatCompactCount(value);
+}
+
 function formatIsoDate(raw: string): string {
     if (!raw) return '';
     const date = new Date(raw);
@@ -452,8 +461,13 @@ export default function ContentDetail({
     const displayDesc = detail?.description?.trim() || item.description;
     const displayIcon = detail?.iconUrl || item.icon;
     const displayDownloads =
-        detail && detail.downloads > 0 ? formatCompactCount(detail.downloads) : item.downloads;
-    const displayFollowers = detail && detail.followers > 0 ? formatCompactCount(detail.followers) : '';
+        detail && detail.downloads > 0
+            ? formatCompactCount(detail.downloads)
+            : formatRawCount(item.downloads);
+    const displayFollowers =
+        detail && detail.followers > 0
+            ? formatCompactCount(detail.followers)
+            : formatRawCount(item.followers);
 
     const rawLoaders = useMemo(() => {
         const list =

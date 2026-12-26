@@ -51,14 +51,17 @@
   --font-ui: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
   --font-quote: Georgia, "Times New Roman", serif;
 
-  /* 圆角（默认统一使用曲率连续超椭圆 squircle，适当放大半径以呈现饱满曲率） */
-  --corner-shape: squircle;
-  --radius-card: 18px;
-  --radius-launch: 16px;
-  --radius-btn: 13px;
-  --radius-input: 12px;
-  --radius-pill: 22px;
-  --radius-panel: 24px;
+  /* 圆角：以不支持 corner-shape 的平台（Linux WebKitGTK / macOS）为视觉半径基准；
+     在支持连续曲率 superellipse 的内核（Windows WebView2 / Chromium）上自动放大半径，
+     使两平台轮廓圆润度保持一致，同时保留曲率连续过渡。 */
+  --corner-shape: round;
+  --radius-scale: 1;
+  --radius-card: calc(18px * var(--radius-scale));
+  --radius-launch: calc(16px * var(--radius-scale));
+  --radius-btn: calc(13px * var(--radius-scale));
+  --radius-input: calc(12px * var(--radius-scale));
+  --radius-pill: calc(22px * var(--radius-scale));
+  --radius-panel: calc(24px * var(--radius-scale));
 
   /* 阴影（克制使用：常规卡片无阴影，仅脱离文档流的浮层/弹窗保留轻投影） */
   --shadow-card: none;
@@ -105,4 +108,18 @@
   --shadow-nav: 0 6px 20px rgb(0 0 0 / 38%);
   --shadow-dialog: 0 18px 48px rgb(0 0 0 / 55%);
   --shadow-host-inset: none;
+}
+
+@supports (corner-shape: superellipse(1.5)) {
+  :root {
+    --corner-shape: superellipse(1.5);
+    --radius-scale: 1.35;
+  }
+}
+
+@supports (corner-shape: squircle) and (not (corner-shape: superellipse(1.5))) {
+  :root {
+    --corner-shape: squircle;
+    --radius-scale: 1.55;
+  }
 }

@@ -23,6 +23,7 @@ const USER_AGENT: &str = concat!(
 
 pub(crate) fn client() -> Result<Client, reqwest::Error> {
     Client::builder()
+        .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(15))
         .user_agent(USER_AGENT)
         .redirect(reqwest::redirect::Policy::none())

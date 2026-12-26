@@ -494,6 +494,7 @@ pub(super) fn report_install(
                     completed,
                     total: Some(total),
                     unit: "items".into(),
+                    bytes_per_sec: None,
                 });
                 task.updated_at = download_timestamp();
                 data.touch(StateResource::Tasks);

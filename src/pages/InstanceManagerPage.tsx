@@ -8,10 +8,12 @@ import FadeScrollbar from "../components/FadeScrollbar";
 import SvgIcon from "../components/SvgIcon";
 import checkIcon from "../assets/icons/ui/check.svg";
 import chevronDownIcon from "../assets/icons/ui/chevron-down.svg";
+import closeIcon from "../assets/icons/ui/close.svg";
 import cubeIcon from "../assets/icons/ui/cube.svg";
 import editIcon from "../assets/icons/ui/edit.svg";
 import gearIcon from "../assets/icons/ui/gear.svg";
 import listIcon from "../assets/icons/ui/list.svg";
+import plusIcon from "../assets/icons/ui/plus.svg";
 import trashIcon from "../assets/icons/ui/trash.svg";
 import { useI18n } from "../i18n";
 import {
@@ -824,7 +826,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
                 disabled={switchingRoot}
                 onClick={() => void addGameDirectory()}
               >
-                +
+                <SvgIcon src={plusIcon} className="inst-lib-root-add-icon" />
               </button>
             </div>
           </div>
@@ -835,7 +837,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
               className="btn ghost inst-lib-pill-btn"
               onClick={createCustomGroup}
             >
-              <span className="inst-lib-plus" aria-hidden="true">+</span>
+              <SvgIcon src={plusIcon} className="inst-lib-plus-icon" />
               <span>{t("instances.newGroup")}</span>
             </button>
             <button
@@ -843,7 +845,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
               className="btn primary inst-lib-pill-btn"
               onClick={openDownload}
             >
-              <span className="inst-lib-plus" aria-hidden="true">+</span>
+              <SvgIcon src={plusIcon} className="inst-lib-plus-icon" />
               <span>{t("instances.newInstance")}</span>
             </button>
           </div>
@@ -1040,7 +1042,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
               onClick={() => setFilterLoaders((prev) => prev.filter((x) => x !== loader))}
             >
               <span>{loader}</span>
-              <span aria-hidden="true">×</span>
+              <SvgIcon src={closeIcon} className="inst-lib-chip-close" />
             </button>
           ))}
 
@@ -1052,7 +1054,7 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
               onClick={() => setFilterVersions((prev) => prev.filter((x) => x !== ver))}
             >
               <span>{ver}</span>
-              <span aria-hidden="true">×</span>
+              <SvgIcon src={closeIcon} className="inst-lib-chip-close" />
             </button>
           ))}
 

@@ -270,6 +270,7 @@ fn run_online_pack(
     let backend = app.state::<Backend>();
     let result = (|| -> Result<(Vec<TaskResource>, String), ApiError> {
         phase(&backend, task_id, "downloading")?;
+        set_byte_progress(&backend, task_id, version.file.size);
         let parent = destination
             .parent()
             .ok_or_else(|| download_error("IO_ERROR", "无法确定整合包父目录。"))?;
@@ -639,6 +640,7 @@ fn run(
             completed: version.file.size,
             total: Some(version.file.size),
             unit: "bytes".into(),
+            bytes_per_sec: None,
         });
         task.result = Some(TaskResultInfo {
             changed: instance
@@ -694,6 +696,8 @@ fn install_mod(
     let (game, loader) = target()?;
     let mut plan = dependencies::resolve(root, version, &game, &loader).map_err(io_error)?;
     plan.missing.push(version.clone());
+    let total_bytes: u64 = plan.missing.iter().map(|item| item.file.size).sum();
+    set_byte_progress(backend, task_id, total_bytes);
     let client = download_client().map_err(|e| error("NETWORK_ERROR", e.without_url()))?;
     let files = updates::stage_versions(
         &client,
@@ -733,6 +737,23 @@ fn save_install_record(
     })
 }
 
+fn set_byte_progress(backend: &Backend, task_id: &str, total: u64) {
+    if total == 0 {
+        return;
+    }
+    let mut data = backend.data.lock().unwrap();
+    if let Some(task) = data.tasks.iter_mut().find(|task| task.id == task_id) {
+        task.progress = Some(TaskProgressInfo {
+            completed: 0,
+            total: Some(total),
+            unit: "bytes".into(),
+            bytes_per_sec: None,
+        });
+        task.updated_at = timestamp();
+        data.touch(StateResource::Tasks);
+    }
+}
+
 fn stage_and_publish(
     backend: &Backend,
     task_id: &str,
@@ -743,6 +764,7 @@ fn stage_and_publish(
     recover_existing: bool,
 ) -> Result<(), ApiError> {
     phase(backend, task_id, "downloading")?;
+    set_byte_progress(backend, task_id, version.file.size);
     let file = &version.file;
     let integrity = FileIntegrity {
         size: Some(file.size),

@@ -201,10 +201,27 @@ fn modrinth_error(failure: reqwest::Error) -> ApiError {
     if failure.status() == Some(reqwest::StatusCode::NOT_FOUND) {
         return error("NOT_FOUND", "Modrinth 项目不存在。");
     }
-    error(
-        "NETWORK_ERROR",
-        format!("Modrinth 请求失败：{}", failure.without_url()),
-    )
+    if failure.is_timeout() {
+        return error(
+            "NETWORK_ERROR",
+            "连接 Modrinth 超时，请检查网络或代理设置后重试。",
+        );
+    }
+    let failure = failure.without_url();
+    let mut detail = failure.to_string();
+    let mut cur = std::error::Error::source(&failure);
+    let mut deepest = None;
+    while let Some(source) = cur {
+        deepest = Some(source.to_string());
+        cur = source.source();
+    }
+    if let Some(root) = deepest
+        && !root.is_empty()
+        && !detail.contains(&root)
+    {
+        detail = format!("{detail} ({root})");
+    }
+    error("NETWORK_ERROR", format!("Modrinth 请求失败：{detail}"))
 }
 
 /// 收藏或取消收藏资源项目。

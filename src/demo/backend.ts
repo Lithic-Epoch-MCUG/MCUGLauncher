@@ -592,6 +592,8 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
         author: "MCUG",
         icon: "",
         downloads: "1.2 万",
+        followers: "3200",
+        dateModified: new Date(Date.now() - 8 * 86400 * 1000).toISOString(),
         tags: ["演示"],
         gameVersions: ["1.21.1"],
         loaders: ["neoforge"],

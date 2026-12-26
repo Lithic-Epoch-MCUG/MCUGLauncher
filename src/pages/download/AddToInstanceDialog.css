@@ -55,7 +55,7 @@
   flex: none;
   width: 36px;
   height: 36px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--radius-scale));
   overflow: hidden;
   background: linear-gradient(135deg, #e2ebf4, #c8d8e7);
   color: #4a6b85;
@@ -154,7 +154,7 @@
   flex: none;
   padding: 9px 11px;
   border: 1px solid var(--app-line);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--radius-scale));
   background: var(--app-bg);
   transition:
     border-color 120ms ease,
@@ -172,7 +172,7 @@
   flex: none;
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--radius-scale));
   background: rgb(128 140 156 / 14%);
   color: var(--app-ink-2);
   font-size: 14px;
@@ -255,7 +255,7 @@
   height: 30px;
   padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--radius-scale));
   background: var(--app-input-bg);
   color: var(--app-ink);
   font-size: 12px;
@@ -316,7 +316,7 @@
   height: 30px;
   padding: 0 14px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--radius-scale));
   background: var(--app-input-bg);
   color: var(--app-ink-2);
   font-size: 12px;

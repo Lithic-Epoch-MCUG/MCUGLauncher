@@ -26,7 +26,7 @@
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--radius-scale));
   background: transparent;
   color: var(--app-ink-2);
   cursor: pointer;
@@ -51,7 +51,7 @@
   width: 100%;
   height: 360px;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--radius-scale));
   border: 1px solid var(--app-line);
   background: var(--app-bg);
 }
@@ -75,7 +75,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--radius-scale));
   background: var(--app-glass);
   color: var(--app-ink-2);
   font-size: 12px;
@@ -106,7 +106,7 @@
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--radius-scale));
   background: transparent;
   color: var(--app-ink-2);
   cursor: pointer;

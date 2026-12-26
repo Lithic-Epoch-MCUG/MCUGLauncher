@@ -55,7 +55,7 @@
   min-width: 0;
   padding: 6px 8px;
   border: 0;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--radius-scale));
   background: transparent;
   color: var(--app-ink-2);
   font-size: 13.5px;

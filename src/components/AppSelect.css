@@ -9,7 +9,7 @@
   height: var(--control-height);
   padding: 0 11px 0 13px;
   border: 1px solid transparent;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--radius-scale));
   background: var(--app-input-bg);
   color: var(--app-ink);
   font: inherit;
@@ -100,7 +100,7 @@
   max-height: 280px;
   padding: 5px;
   border: 1px solid var(--app-line);
-  border-radius: 14px;
+  border-radius: calc(14px * var(--radius-scale));
   background: var(--app-card);
   box-shadow: none;
   overflow-x: hidden;
@@ -131,7 +131,7 @@
   width: 100%;
   padding: 5px 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--radius-scale));
   background: transparent;
   color: var(--app-ink-2);
   font: inherit;

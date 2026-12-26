@@ -46,6 +46,12 @@ struct Project {
     author: Option<String>,
     icon_url: Option<String>,
     downloads: u64,
+    #[serde(default)]
+    follows: u64,
+    #[serde(default)]
+    date_modified: Option<String>,
+    #[serde(default)]
+    date_created: Option<String>,
     categories: Vec<String>,
     #[serde(default)]
     display_categories: Vec<String>,
@@ -82,6 +88,11 @@ impl Project {
                 .filter(|url| url.starts_with("https://"))
                 .unwrap_or_default(),
             downloads: project.downloads.to_string(),
+            followers: (project.follows > 0).then(|| project.follows.to_string()),
+            date_modified: project
+                .date_modified
+                .filter(|value| !value.trim().is_empty())
+                .or_else(|| project.date_created.filter(|value| !value.trim().is_empty())),
             tags: if project.display_categories.is_empty() {
                 project.categories
             } else {

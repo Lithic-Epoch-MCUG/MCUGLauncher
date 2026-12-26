@@ -251,6 +251,7 @@ pub(super) struct Ticket {
 pub(super) fn bind_task(app: &AppHandle, id: String) {
     use crate::core::file_download::task::{self, State};
     let app = app.clone();
+    task::bind_meter(id.clone());
 
     task::bind(move || {
         let backend = app.state::<Backend>();

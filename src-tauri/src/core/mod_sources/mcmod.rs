@@ -161,6 +161,8 @@ fn parse_catalog(html: &str) -> io::Result<Vec<ContentItem>> {
             author: String::new(),
             icon,
             downloads: String::new(),
+            followers: None,
+            date_modified: None,
             tags: Vec::new(),
             game_versions: Vec::new(),
             loaders: Vec::new(),

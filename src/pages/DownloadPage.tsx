@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
     getContentDetail,
     installLoader,
@@ -223,7 +223,22 @@ export default function DownloadPage({
     const resultsCountRef = useRef(0);
     const versionsCountRef = useRef(0);
     const dlRef = useRef<HTMLDivElement>(null);
+    const vdRef = useRef<HTMLDivElement>(null);
     const scrollAnimFrame = useRef<number | null>(null);
+    /** 进入详情/安装页前分别记住各自列表的滚动位置，退出返回时精确还原 */
+    const savedContentScrollTopRef = useRef(0);
+    const savedVanillaScrollTopRef = useRef(0);
+    const pendingScrollTopRef = useRef<number | null>(null);
+
+    const getScrollContainer = () =>
+        (dlRef.current ?? vdRef.current)?.closest('.split-content') ?? null;
+
+    const cancelScrollAnim = () => {
+        if (scrollAnimFrame.current !== null) {
+            window.cancelAnimationFrame(scrollAnimFrame.current);
+            scrollAnimFrame.current = null;
+        }
+    };
 
     resultsCountRef.current = results.length;
     versionsCountRef.current = versions?.items.length ?? 0;
@@ -627,6 +642,10 @@ export default function DownloadPage({
 
     /** SplitPage 换好内容后调用：恢复该分区自己的搜索词并优先命中缓存，条件未变不自动刷新。 */
     const handleShownChange = (shown: string) => {
+        cancelScrollAnim();
+        savedContentScrollTopRef.current = 0;
+        savedVanillaScrollTopRef.current = 0;
+        pendingScrollTopRef.current = null;
         if (!CONTENT_SECTIONS.includes(shown as SectionKey)) {
             searchReqSeq.current += 1;
             setSearching(false);
@@ -720,7 +739,7 @@ export default function DownloadPage({
         } catch (error) {
             if (seq === searchReqSeq.current) {
                 setSearching(false);
-                notify(String(error));
+                notify(error instanceof Error ? error.message : String(error));
             }
             return;
         }
@@ -797,11 +816,24 @@ export default function DownloadPage({
         void loadVersions(item);
     };
 
-    /** 列表 → 详情：旧列表向左滑出，详情从右侧滑入 */
-    const openContentDetail = (item: ContentItem) => runSlide(() => showDetail(item), 'forward');
+    /** 列表 → 详情：先记录列表滚动位置，滑出旧列表后将详情页滚动到最上方再滑入 */
+    const openContentDetail = (item: ContentItem) => {
+        cancelScrollAnim();
+        savedContentScrollTopRef.current = getScrollContainer()?.scrollTop ?? 0;
+        runSlide(() => {
+            pendingScrollTopRef.current = 0;
+            showDetail(item);
+        }, 'forward');
+    };
 
-    /** 详情 → 列表：反向滑回 */
-    const closeContentDetail = () => runSlide(() => setSelected(null), 'back');
+    /** 详情 → 列表：反向滑回并还原打开详情前的列表滚动位置 */
+    const closeContentDetail = () => {
+        cancelScrollAnim();
+        runSlide(() => {
+            pendingScrollTopRef.current = savedContentScrollTopRef.current;
+            setSelected(null);
+        }, 'back');
+    };
 
     const loadVersions = async (item: ContentItem, force = false) => {
         const seq = ++versionReqSeq.current;
@@ -901,6 +933,7 @@ export default function DownloadPage({
                 '',
                 contentInstance.id,
             );
+            void refreshTasks();
             notify(result.message || t('download.installSubmittedTo', { name: contentInstance.displayName }));
         } catch (error) {
             notify(error instanceof Error ? error.message : t('download.installSubmitFailed'));
@@ -925,6 +958,7 @@ export default function DownloadPage({
                         '',
                         { instanceName: options?.instanceName },
                     );
+                    void refreshTasks();
                     notify(result.message);
                 } catch (error) {
                     notify(error instanceof Error ? error.message : t('download.installSubmitFailed'));
@@ -944,6 +978,7 @@ export default function DownloadPage({
                     contentInstance.id,
                     options,
                 );
+                void refreshTasks();
                 notify(result.message || t('download.installSubmittedTo', { name: contentInstance.displayName }));
             } catch (error) {
                 notify(error instanceof Error ? error.message : t('download.installSubmitFailed'));
@@ -1001,11 +1036,89 @@ export default function DownloadPage({
                 '',
                 contentInstance.id,
             );
+            void refreshTasks();
             notify(
                 t('download.installedVersionToInstance', {
                     name: item.name,
                     version: picked.name,
                     instance: contentInstance.displayName,
+                }),
+            );
+            setCardAddStates((prev) => ({ ...prev, [item.id]: 'done' }));
+            const timer = window.setTimeout(() => {
+                setCardAddStates((prev) =>
+                    prev[item.id] === 'done' ? { ...prev, [item.id]: 'idle' } : prev,
+                );
+            }, 2500);
+            slideTimers.current.push(timer);
+        } catch (error) {
+            notify(error instanceof Error ? error.message : t('download.installItemFailed', { name: item.name }));
+            setCardAddStates((prev) => ({ ...prev, [item.id]: 'idle' }));
+        }
+    };
+
+    /** 整合包列表卡片点击「安装」：按当前筛选条件直接安装最新兼容版本为新实例。 */
+    const handleInstallModpack = async (item: ContentItem) => {
+        if (cardAddStates[item.id] === 'loading') return;
+
+        setCardAddStates((prev) => ({ ...prev, [item.id]: 'loading' }));
+        try {
+            const selectedLoaders = activeTags
+                .filter((tag) => isModLoaderTag(tag))
+                .map((tag) => tag.toLowerCase());
+            const queryGame = selectedGameVersions.length === 1 ? selectedGameVersions[0] : '';
+            const queryLoader = selectedLoaders.length === 1 ? selectedLoaders[0] : '';
+            const cacheKey = makeVersionsCacheKey(item.id, queryGame, queryLoader);
+            let versionResult = getCachedVersions(cacheKey);
+            if (!versionResult) {
+                versionResult = await listContentVersions(item.id, {
+                    requestId: `${item.id}-quick-pack`,
+                    game: queryGame,
+                    loader: queryLoader,
+                });
+                setCachedVersions(cacheKey, versionResult);
+            }
+
+            let candidates = versionResult.items;
+            if (selectedGameVersions.length > 0) {
+                const gvSet = new Set(selectedGameVersions);
+                const matched = candidates.filter((v) =>
+                    (v.gameVersions ?? []).some((gv) => gvSet.has(gv)),
+                );
+                if (matched.length > 0) candidates = matched;
+            }
+            if (selectedLoaders.length > 0) {
+                const loaderSet = new Set(selectedLoaders);
+                const matched = candidates.filter((v) =>
+                    (v.loaders ?? []).some((loader) => loaderSet.has(loader.toLowerCase())),
+                );
+                if (matched.length > 0) candidates = matched;
+            }
+
+            const picked = pickPreferredVersion(candidates, getPreferReleaseDownload());
+            if (!picked || !versionResult.token) {
+                notify(t('download.noModpackVersion', { name: item.name }));
+                setCardAddStates((prev) => ({ ...prev, [item.id]: 'idle' }));
+                return;
+            }
+
+            const sanitizedName = item.name
+                .replace(/[\\/:*?"<>|]/g, '-')
+                .replace(/\.+$/g, '')
+                .trim();
+            await queueContentVersion(
+                versionResult.token,
+                picked.id,
+                'instance',
+                '',
+                '',
+                { instanceName: sanitizedName || undefined },
+            );
+            void refreshTasks();
+            notify(
+                t('download.modpackInstallStarted', {
+                    name: item.name,
+                    version: picked.name,
                 }),
             );
             setCardAddStates((prev) => ({ ...prev, [item.id]: 'done' }));
@@ -1029,6 +1142,7 @@ export default function DownloadPage({
         world?: string,
     ) => {
         const result = await queueContentVersion(token, version.id, 'instance', '', instance.id, { world });
+        void refreshTasks();
         notify(
             result.message ||
                 t('download.installedBriefToInstance', { version: version.name, instance: instance.displayName }),
@@ -1117,15 +1231,33 @@ export default function DownloadPage({
     };
 
     const openVanillaDetail = (item: VanillaVersionInfo) => {
+        cancelScrollAnim();
+        savedVanillaScrollTopRef.current = getScrollContainer()?.scrollTop ?? 0;
         runSlide(() => {
+            pendingScrollTopRef.current = 0;
             setVanillaPick(item);
             void prepareVanillaDetail(item);
         }, 'forward');
     };
 
     const closeVanillaDetail = () => {
-        runSlide(() => setVanillaPick(null), 'back');
+        cancelScrollAnim();
+        runSlide(() => {
+            pendingScrollTopRef.current = savedVanillaScrollTopRef.current;
+            setVanillaPick(null);
+        }, 'back');
     };
+
+    /** 在列表与详情/安装页 DOM 切换提交后、绘制前同步应用目标滚动位置，保证两者滚动互不干扰 */
+    useLayoutEffect(() => {
+        const target = pendingScrollTopRef.current;
+        if (target === null) return;
+        pendingScrollTopRef.current = null;
+        const scroller = getScrollContainer();
+        if (scroller) {
+            scroller.scrollTop = target;
+        }
+    }, [selected, vanillaPick]);
 
     /** 默认实例名：原版版本号 + 已选加载器；输入框留空时直接显示并使用该默认值 */
     const defaultInstanceName = useMemo(
@@ -1157,6 +1289,8 @@ export default function DownloadPage({
             ? (initialDetail.category as SectionKey)
             : 'mod';
         setSection(targetSection);
+        savedContentScrollTopRef.current = 0;
+        pendingScrollTopRef.current = 0;
         setSelected(initialDetail.item);
         void loadDetail(initialDetail.item);
         void loadVersions(initialDetail.item, false);
@@ -1456,11 +1590,18 @@ export default function DownloadPage({
                                                                 ) ?? false
                                                             }
                                                             onAddToInstance={
-                                                                viewCategory === 'mod' ||
-                                                                viewCategory === 'resourcepack' ||
-                                                                viewCategory === 'shader'
-                                                                    ? () => void handleAddContentToInstance(item, viewCategory)
-                                                                    : undefined
+                                                                viewCategory === 'modpack'
+                                                                    ? () => void handleInstallModpack(item)
+                                                                    : viewCategory === 'mod' ||
+                                                                        viewCategory === 'resourcepack' ||
+                                                                        viewCategory === 'shader'
+                                                                      ? () => void handleAddContentToInstance(item, viewCategory)
+                                                                      : undefined
+                                                            }
+                                                            actionMode={
+                                                                viewCategory === 'modpack'
+                                                                    ? 'installModpack'
+                                                                    : 'addToInstance'
                                                             }
                                                             addState={cardAddStates[item.id] ?? 'idle'}
                                                             onOpen={() => openContentDetail(item)}
@@ -1484,6 +1625,7 @@ export default function DownloadPage({
 
                             {tab === 'vanilla' ? (
                                 <div
+                                    ref={vdRef}
                                     className={`vd-swap${slideOut === 'left' ? ' is-out-left' : slideOut === 'right' ? ' is-out-right' : ''}${
                                         enterAnim ? ` enter-${enterAnim}` : ''
                                     }`}

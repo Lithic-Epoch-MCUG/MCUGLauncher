@@ -4,11 +4,15 @@
 use std::io::Read;
 use std::{
     cell::OnceCell,
+    collections::{HashMap, HashSet},
     future::Future,
     io::{self, Write},
-    sync::{Arc, OnceLock},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -18,10 +22,98 @@ pub(crate) enum State {
     Cancelled,
 }
 
+struct TransferMeter {
+    bytes: AtomicU64,
+    sample: Mutex<(u64, Instant, u64)>,
+}
+
+impl TransferMeter {
+    fn new() -> Self {
+        Self {
+            bytes: AtomicU64::new(0),
+            sample: Mutex::new((0, Instant::now(), 0)),
+        }
+    }
+
+    fn record(&self, delta: u64) {
+        self.bytes.fetch_add(delta, Ordering::Relaxed);
+    }
+
+    fn sample(&self) -> (u64, u64) {
+        let total = self.bytes.load(Ordering::Relaxed);
+        let mut guard = self.sample.lock().unwrap();
+        let (last_bytes, last_at, prev_bps) = *guard;
+        let now = Instant::now();
+        let elapsed = now.saturating_duration_since(last_at);
+        if elapsed >= Duration::from_millis(250) {
+            let delta = total.saturating_sub(last_bytes);
+            let instant_bps = if delta > 0 {
+                ((delta as f64) / elapsed.as_secs_f64()).round() as u64
+            } else {
+                0
+            };
+            let next_bps = if instant_bps > 0 {
+                if prev_bps == 0 {
+                    instant_bps
+                } else {
+                    (prev_bps * 3 + instant_bps * 7) / 10
+                }
+            } else if elapsed >= Duration::from_millis(1400) {
+                0
+            } else {
+                prev_bps
+            };
+            if delta > 0 || elapsed >= Duration::from_millis(1400) {
+                *guard = (total, now, next_bps);
+            }
+            (total, next_bps)
+        } else {
+            (total, prev_bps)
+        }
+    }
+}
+
 type Probe = Arc<dyn Fn() -> State + Send + Sync>;
 static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+static METERS: OnceLock<Mutex<HashMap<String, Arc<TransferMeter>>>> = OnceLock::new();
 thread_local! {
     static PROBE: OnceCell<Probe> = const { OnceCell::new() };
+    static METER: OnceCell<Arc<TransferMeter>> = const { OnceCell::new() };
+}
+
+fn meters() -> &'static Mutex<HashMap<String, Arc<TransferMeter>>> {
+    METERS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub(crate) fn bind_meter(task_id: String) {
+    let meter = Arc::new(TransferMeter::new());
+    meters().lock().unwrap().insert(task_id, meter.clone());
+    METER.with(|slot| {
+        let _ = slot.set(meter);
+    });
+}
+
+pub(crate) fn sample_transfer(task_id: &str) -> Option<(u64, u64)> {
+    let meter = meters().lock().unwrap().get(task_id).cloned()?;
+    Some(meter.sample())
+}
+
+pub(crate) fn prune_meters(active_ids: &HashSet<&str>) {
+    meters()
+        .lock()
+        .unwrap()
+        .retain(|id, _| active_ids.contains(id.as_str()));
+}
+
+fn record_bytes(delta: u64) {
+    if delta == 0 {
+        return;
+    }
+    METER.with(|slot| {
+        if let Some(meter) = slot.get() {
+            meter.record(delta);
+        }
+    });
 }
 
 /// 仅在新建的任务专用线程入口调用，不向共享异步执行器设置状态。
@@ -33,10 +125,16 @@ pub(crate) fn bind(probe: impl Fn() -> State + Send + Sync + 'static) {
 
 pub(crate) fn inherit<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
     let probe = PROBE.with(|slot| slot.get().cloned());
+    let meter = METER.with(|slot| slot.get().cloned());
     move || {
         if let Some(probe) = probe {
             PROBE.with(|slot| {
                 let _ = slot.set(probe);
+            });
+        }
+        if let Some(meter) = meter {
+            METER.with(|slot| {
+                let _ = slot.set(meter);
             });
         }
         work()
@@ -145,6 +243,7 @@ impl<'a> ResponseReader<'a> {
             let length =
                 (pending.len() - self.offset).min((limit - total).min(usize::MAX as u64) as usize);
             output.write_all(&pending[self.offset..self.offset + length])?;
+            record_bytes(length as u64);
             total += length as u64;
             self.offset += length;
             if self.offset == pending.len() {

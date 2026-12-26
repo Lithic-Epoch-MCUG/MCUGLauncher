@@ -148,6 +148,14 @@
         "unit": {
           "type": "string",
           "description": "unit 字段。"
+        },
+        "bytesPerSec": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "当前下载速率（字节/秒）。"
         }
       },
       "additionalProperties": false,

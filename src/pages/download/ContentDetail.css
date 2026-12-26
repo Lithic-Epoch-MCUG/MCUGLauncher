@@ -5,7 +5,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--radius-scale));
   background-color: var(--app-glass);
   background-image: var(--app-glass-grain);
   background-size: 160px 160px;
@@ -60,7 +60,7 @@
   flex-wrap: wrap;
   gap: 14px;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--radius-scale));
   background-color: var(--app-glass);
   background-image: var(--app-glass-grain);
   background-size: 160px 160px;
@@ -71,7 +71,7 @@
 .dl-mr-icon {
   width: 72px;
   height: 72px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--radius-scale));
 }
 
 .dl-mr-head-main {
@@ -161,7 +161,7 @@
   gap: 6px;
   height: 36px;
   padding: 0 16px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--radius-scale));
   font-size: 13px;
   font-weight: 600;
 }
@@ -179,7 +179,7 @@
   height: 36px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--radius-scale));
   background: var(--app-input-bg);
   color: var(--app-ink-2);
   cursor: pointer;
@@ -296,7 +296,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 16px 18px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--radius-scale));
   background-color: var(--app-glass);
   background-image: var(--app-glass-grain);
   background-size: 160px 160px;
@@ -336,7 +336,7 @@
 
 .dl-mr-skel-line,
 .dl-mr-skel-block {
-  border-radius: 8px;
+  border-radius: calc(8px * var(--radius-scale));
   background: rgb(20 30 42 / 9%);
   animation: dl-mr-shimmer 1.4s ease-in-out infinite;
 }
@@ -370,7 +370,7 @@
   width: 100%;
   height: 140px;
   margin: 4px 0;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--radius-scale));
 }
 
 /* ---------- 图库网格 ---------- */
@@ -386,7 +386,7 @@
   flex-direction: column;
   padding: 0;
   border: 1px solid var(--app-line);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--radius-scale));
   background: var(--app-card);
   overflow: hidden;
   text-align: left;
@@ -456,7 +456,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 13px 14px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--radius-scale));
   background-color: var(--app-glass);
   background-image: var(--app-glass-grain);
   background-size: 160px 160px;
@@ -530,7 +530,7 @@
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--radius-scale));
   background: transparent;
   color: var(--app-ink-2);
   font-size: 12px;
@@ -593,7 +593,7 @@
 .dl-mr-id-btn {
   padding: 1px 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--radius-scale));
   background: rgb(20 30 42 / 5%);
   color: var(--app-ink-2);
   font-size: 11px;
@@ -634,7 +634,7 @@
 .dl-mr-lightbox-img {
   max-width: 100%;
   max-height: calc(90vh - 64px);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--radius-scale));
   box-shadow: 0 20px 60px rgb(0 0 0 / 45%);
   object-fit: contain;
 }

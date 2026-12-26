@@ -81,6 +81,46 @@ function isFailedTask(task: TaskInfo): boolean {
   return task.status === "failed" || task.phase === "recoveryFailed";
 }
 
+function formatTransferSpeed(bytesPerSec: number): string {
+  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return "";
+  if (bytesPerSec >= 1024 ** 3) {
+    return translate("topStatus.speedGbps", { value: (bytesPerSec / 1024 ** 3).toFixed(2) });
+  }
+  if (bytesPerSec >= 1024 ** 2) {
+    return translate("topStatus.speedMbps", { value: (bytesPerSec / 1024 ** 2).toFixed(2) });
+  }
+  if (bytesPerSec >= 1024) {
+    const kb = bytesPerSec / 1024;
+    return translate("topStatus.speedKbps", { value: kb >= 100 ? kb.toFixed(0) : kb.toFixed(1) });
+  }
+  return translate("topStatus.speedBps", { value: Math.round(bytesPerSec) });
+}
+
+function DownloadSpinnerIcon() {
+  return (
+    <svg className="top-status-dl-spinner" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <line x1="8" y1="1.75" x2="8" y2="4.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="1" />
+      <line x1="12.42" y1="3.58" x2="10.55" y2="5.45" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.86" />
+      <line x1="14.25" y1="8" x2="11.6" y2="8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.72" />
+      <line x1="12.42" y1="12.42" x2="10.55" y2="10.55" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.58" />
+      <line x1="8" y1="14.25" x2="8" y2="11.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.46" />
+      <line x1="3.58" y1="12.42" x2="5.45" y2="10.55" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.34" />
+      <line x1="1.75" y1="8" x2="4.4" y2="8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.24" />
+      <line x1="3.58" y1="3.58" x2="5.45" y2="5.45" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.16" />
+    </svg>
+  );
+}
+
+function DownloadErrorIcon() {
+  return (
+    <svg className="top-status-dl-error-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M8 4.8V8.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="8" cy="11.15" r="0.9" fill="currentColor" />
+    </svg>
+  );
+}
+
 function TargetArrowIcon() {
   return (
     <svg className="top-status-target-arrow" viewBox="0 0 14 14" fill="none" aria-hidden="true">
@@ -125,7 +165,7 @@ function taskPercent(task: TaskInfo): number | null {
  * 左：圆形下载任务按钮；右：胶囊形正在运行的实例状态按钮。
  */
 export default function TopStatus() {
-  const { games, tasks, instances, refreshGames, refreshTasks } = useLauncher();
+  const { ready, games, tasks, instances, refreshGames, refreshTasks } = useLauncher();
   const { t } = useI18n();
   const alwaysShowTasksButton = useAlwaysShowTasksButton();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -152,6 +192,26 @@ export default function TopStatus() {
       task.phase === "recoveryFailed" ||
       task.phase === "restoring",
   );
+  const failedTasks = nonLaunchTasks.filter(isFailedTask);
+  const downloadingTasks = activeTasks.filter((task) => !isFailedTask(task));
+  const isDownloading = downloadingTasks.length > 0;
+  const primaryDownloadTask =
+    downloadingTasks.find((task) => task.status === "running") ?? downloadingTasks[0] ?? null;
+  const primaryDownloadName = primaryDownloadTask
+    ? formatTaskDisplayName(primaryDownloadTask.name)
+    : "";
+  const primaryDownloadPercent = primaryDownloadTask ? taskPercent(primaryDownloadTask) : null;
+  const totalDownloadBps = downloadingTasks.reduce(
+    (sum, task) => sum + (task.status === "running" ? (task.progress?.bytesPerSec ?? 0) : 0),
+    0,
+  );
+  const liveDownloadDetail =
+    formatTransferSpeed(totalDownloadBps) ||
+    (primaryDownloadPercent !== null
+      ? `${primaryDownloadPercent}%`
+      : primaryDownloadTask
+        ? phaseText(primaryDownloadTask.phase)
+        : "");
   const completedTasks = nonLaunchTasks
     .filter(
       (task) =>
@@ -201,6 +261,148 @@ export default function TopStatus() {
     }, 400);
     return () => window.clearInterval(timer);
   }, [isLaunchingGame, refreshGames, refreshTasks]);
+
+  // 有下载任务进行中时保持较高频率轮询，驱动顶栏进度条与下载速率实时更新
+  useEffect(() => {
+    if (!isDownloading) return;
+    let inFlight = false;
+    const timer = window.setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      void refreshTasks().finally(() => {
+        inFlight = false;
+      });
+    }, 600);
+    return () => window.clearInterval(timer);
+  }, [isDownloading, refreshTasks]);
+
+  // 记录各任务最近进度，失败瞬间在胶囊内将当前进度段标为浅红并短暂驻留，再缩回为红色圆形按钮
+  const lastProgressRef = useRef<Map<string, number | null>>(new Map());
+  const prevFailedIdsRef = useRef<Set<string> | null>(null);
+  const errorFlashTimerRef = useRef<number | null>(null);
+  const [errorFlash, setErrorFlash] = useState<{
+    name: string;
+    percent: number;
+    count: number;
+  } | null>(null);
+  const [unseenFailedIds, setUnseenFailedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    for (const task of downloadingTasks) {
+      const pct = taskPercent(task);
+      const prev = lastProgressRef.current.get(task.id) ?? null;
+      if (pct !== null || prev === null) {
+        lastProgressRef.current.set(task.id, pct);
+      }
+    }
+  }, [downloadingTasks]);
+
+  useEffect(() => {
+    const currentFailedIds = new Set(failedTasks.map((task) => task.id));
+    if (!ready || prevFailedIdsRef.current === null) {
+      prevFailedIdsRef.current = currentFailedIds;
+      return;
+    }
+    const newlyFailed = failedTasks.filter((task) => !prevFailedIdsRef.current?.has(task.id));
+    prevFailedIdsRef.current = currentFailedIds;
+
+    setUnseenFailedIds((prev) => prev.filter((id) => currentFailedIds.has(id)));
+    if (newlyFailed.length === 0) return;
+
+    const latest = newlyFailed[0];
+    const rawPct = taskPercent(latest) ?? lastProgressRef.current.get(latest.id) ?? null;
+    const frozenPercent = rawPct !== null && rawPct > 0 ? Math.min(100, rawPct) : 100;
+    setUnseenFailedIds((prev) =>
+      Array.from(new Set([...prev, ...newlyFailed.map((task) => task.id)])),
+    );
+    setErrorFlash({
+      name: formatTaskDisplayName(latest.name),
+      percent: frozenPercent,
+      count: Math.max(1, downloadingTasks.length + newlyFailed.length),
+    });
+    if (errorFlashTimerRef.current !== null) {
+      window.clearTimeout(errorFlashTimerRef.current);
+    }
+    errorFlashTimerRef.current = window.setTimeout(() => {
+      errorFlashTimerRef.current = null;
+      setErrorFlash(null);
+    }, 1400);
+  }, [ready, failedTasks, downloadingTasks.length]);
+
+  useEffect(
+    () => () => {
+      if (errorFlashTimerRef.current !== null) {
+        window.clearTimeout(errorFlashTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  // 仿照 Modrinth App：下载进行时在「仅任务名」与「任务名 + 速率/进度」之间周期性平滑交替
+  const [showDownloadDetail, setShowDownloadDetail] = useState(false);
+  const lastDownloadDetailRef = useRef("");
+  if (liveDownloadDetail.length > 0) {
+    lastDownloadDetailRef.current = liveDownloadDetail;
+  }
+
+  useEffect(() => {
+    if (!isDownloading) {
+      setShowDownloadDetail(false);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setShowDownloadDetail((prev) => !prev);
+    }, 2400);
+    return () => window.clearInterval(timer);
+  }, [isDownloading]);
+
+  const isErrorFlashing = errorFlash !== null;
+  const showExpandedDownloadPill = isDownloading || isErrorFlashing;
+  const displayDownloadName = isErrorFlashing ? errorFlash.name : primaryDownloadName;
+  const displayDownloadPercent = isErrorFlashing ? errorFlash.percent : primaryDownloadPercent;
+  const displayDownloadCount = isErrorFlashing ? errorFlash.count : downloadingTasks.length;
+  const errorDetailLabel = statusText("failed");
+  const showDetailNow = isErrorFlashing
+    ? true
+    : isDownloading && showDownloadDetail && liveDownloadDetail.length > 0;
+  const displayDownloadDetail = isErrorFlashing ? errorDetailLabel : liveDownloadDetail;
+  const renderedDownloadDetail = isErrorFlashing
+    ? errorDetailLabel
+    : liveDownloadDetail || lastDownloadDetailRef.current;
+  const hasFailedState =
+    !showExpandedDownloadPill &&
+    (activeTasks.some(isFailedTask) || unseenFailedIds.length > 0);
+
+  const tasksMeasureRef = useRef<HTMLSpanElement>(null);
+  const [tasksPillWidth, setTasksPillWidth] = useState<number | null>(null);
+  const [tasksPillAnimate, setTasksPillAnimate] = useState(false);
+
+  useLayoutEffect(() => {
+    if (!showExpandedDownloadPill) {
+      setTasksPillWidth((prev) => {
+        if (prev !== null && prev !== 30) {
+          setTasksPillAnimate(true);
+        }
+        return 30;
+      });
+      return;
+    }
+    const el = tasksMeasureRef.current;
+    if (!el) return;
+    const nextWidth = Math.min(360, Math.max(120, Math.ceil(el.getBoundingClientRect().width) + 2));
+    setTasksPillWidth((prev) => {
+      if (prev !== null && prev !== nextWidth) {
+        setTasksPillAnimate(true);
+      }
+      return nextWidth;
+    });
+  }, [
+    showExpandedDownloadPill,
+    displayDownloadName,
+    showDetailNow,
+    displayDownloadDetail,
+    displayDownloadCount,
+  ]);
 
   const [open, setOpen] = useState<StatusKey | null>(null);
   const [closing, setClosing] = useState(false);
@@ -261,8 +463,14 @@ export default function TopStatus() {
 
   const toggle = (key: StatusKey) => {
     setStatus("");
-    if (key === "games") void refreshGames();
-    else void refreshTasks();
+    if (key === "games") {
+      void refreshGames();
+    } else {
+      if (open !== "tasks") {
+        setUnseenFailedIds([]);
+      }
+      void refreshTasks();
+    }
     closePanel(open === key ? null : key);
   };
 
@@ -373,6 +581,7 @@ export default function TopStatus() {
 
   const showTasksButton =
     alwaysShowTasksButton ||
+    showExpandedDownloadPill ||
     activeTasks.length > 0 ||
     completedTasks.length > 0 ||
     open === "tasks";
@@ -385,7 +594,12 @@ export default function TopStatus() {
             type="button"
             className={`top-status-tasks-btn${open === "tasks" ? " is-open" : ""}${
               activeTasks.length > 0 ? " has-active" : ""
+            }${hasFailedState ? " has-failed" : ""}${
+              showExpandedDownloadPill ? " is-downloading" : ""
+            }${isErrorFlashing ? " is-error-flash" : ""}${
+              tasksPillAnimate ? " is-width-animated" : ""
             }`}
+            style={tasksPillWidth !== null ? { width: `${tasksPillWidth}px` } : undefined}
             data-tip={
               activeTasks.length > 0
                 ? t("topStatus.downloadTasksCount", { count: activeTasks.length })
@@ -397,8 +611,66 @@ export default function TopStatus() {
             aria-expanded={open === "tasks"}
             onClick={() => toggle("tasks")}
           >
-            <SvgIcon src={downloadIcon} className="top-status-tasks-icon" />
-            {activeTasks.length > 0 ? <span className="top-status-badge-dot" aria-hidden="true" /> : null}
+            {showExpandedDownloadPill ? (
+              <>
+                <span ref={tasksMeasureRef} className="top-status-tasks-measure" aria-hidden="true">
+                  <span className="top-status-dl-main">
+                    <span className="top-status-dl-spinner-box" />
+                    <span className="top-status-dl-name">{displayDownloadName}</span>
+                    {showDetailNow ? (
+                      <span className="top-status-dl-speed is-measure">{displayDownloadDetail}</span>
+                    ) : null}
+                  </span>
+                  <span className="top-status-dl-divider" />
+                  <span className="top-status-dl-right">
+                    <span className="top-status-tasks-icon" />
+                    <span className="top-status-dl-count">{displayDownloadCount}</span>
+                  </span>
+                </span>
+                <span
+                  className={`top-status-tasks-progress${
+                    !isErrorFlashing && displayDownloadPercent === null ? " is-indeterminate" : ""
+                  }${isErrorFlashing ? " is-error" : ""}`}
+                  style={
+                    isErrorFlashing
+                      ? { width: `${displayDownloadPercent}%` }
+                      : displayDownloadPercent !== null
+                        ? { width: `${Math.max(4, displayDownloadPercent)}%` }
+                        : undefined
+                  }
+                  aria-hidden="true"
+                />
+                <span className="top-status-dl-main">
+                  {isErrorFlashing ? <DownloadErrorIcon /> : <DownloadSpinnerIcon />}
+                  <span className="top-status-dl-name">{displayDownloadName}</span>
+                  <span
+                    className={`top-status-dl-speed-wrap${showDetailNow ? " is-visible" : ""}`}
+                    aria-hidden={!showDetailNow}
+                  >
+                    <span className={`top-status-dl-speed${isErrorFlashing ? " is-error" : ""}`}>
+                      {renderedDownloadDetail}
+                    </span>
+                  </span>
+                </span>
+                <span className="top-status-dl-divider" aria-hidden="true" />
+                <span className="top-status-dl-right">
+                  <SvgIcon src={downloadIcon} className="top-status-tasks-icon" />
+                  <span className={`top-status-dl-count${isErrorFlashing ? " is-error" : ""}`}>
+                    {displayDownloadCount}
+                  </span>
+                </span>
+              </>
+            ) : (
+              <>
+                <SvgIcon src={downloadIcon} className="top-status-tasks-icon" />
+                {activeTasks.length > 0 || hasFailedState ? (
+                  <span
+                    className={`top-status-badge-dot${hasFailedState ? " is-failed" : ""}`}
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </>
+            )}
           </button>
         ) : null}
 

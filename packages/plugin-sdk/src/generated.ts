@@ -523,6 +523,14 @@ export interface ContentItem {
    */
   downloads: string;
   /**
+   * 关注数量。
+   */
+  followers?: string;
+  /**
+   * 最近更新时间（ISO 8601）。
+   */
+  dateModified?: string;
+  /**
    * tags 字段。
    */
   tags: string[];
@@ -1498,6 +1506,10 @@ export interface TaskProgressInfo {
    * unit 字段。
    */
   unit: string;
+  /**
+   * 当前下载速率（字节/秒）。
+   */
+  bytesPerSec?: number | null;
 }
 /**
  * TaskResultInfo：通过 Tauri 命令在前后端之间传输的数据对象。

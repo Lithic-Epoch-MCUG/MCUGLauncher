@@ -155,6 +155,7 @@ fn execute(backend: &Backend, batch: &Batch, ticket: &Ticket) -> Result<(), ApiE
                 completed: completed as u64,
                 total: Some(batch.changes.len() as u64),
                 unit: "items".into(),
+                bytes_per_sec: None,
             });
             task.updated_at = timestamp();
             data.touch(StateResource::Tasks);

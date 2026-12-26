@@ -32,7 +32,7 @@
   height: 44px;
   overflow: hidden;
   border: 1px solid var(--app-line);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--radius-scale));
   background: var(--app-bg);
   color: var(--app-ink-2);
   font-size: 16px;

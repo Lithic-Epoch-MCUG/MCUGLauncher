@@ -457,6 +457,14 @@
           "type": "string",
           "description": "downloads 字段。"
         },
+        "followers": {
+          "type": "string",
+          "description": "关注数量。"
+        },
+        "dateModified": {
+          "type": "string",
+          "description": "最近更新时间（ISO 8601）。"
+        },
         "tags": {
           "type": "array",
           "items": {

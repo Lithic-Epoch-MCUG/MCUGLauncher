@@ -6,7 +6,13 @@
 }
 
 .java-prompt-group {
+  padding: 4px;
+  border-radius: calc(12px * var(--radius-scale));
   background: rgb(20 30 42 / 4%);
+}
+
+:root[data-theme="dark"] .java-prompt-group {
+  background: rgb(255 255 255 / 4.5%);
 }
 
 .java-prompt-item {

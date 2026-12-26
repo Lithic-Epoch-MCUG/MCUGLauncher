@@ -115,9 +115,10 @@
   letter-spacing: 0.02em;
 }
 
-/* 列表本体复用左栏 .section-group 的圆角块，这里压深一点以便在浅色面板上看清 */
+/* 原版版本分组块：同左栏保持无默认底色，仅靠悬停/选中态胶囊高亮 */
 .vn-body .section-group {
-  background: rgb(20 30 42 / 4%);
+  padding: 0;
+  background: transparent;
 }
 
 .vn-item .section-label {
@@ -194,7 +195,7 @@
   gap: 2px;
   padding: 2px 8px 2px 3px;
   border: 0;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--radius-scale));
   background: transparent;
   color: var(--app-ink-3);
   font-size: 11.5px;
@@ -226,7 +227,7 @@
   justify-content: center;
   width: 44px;
   height: 44px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--radius-scale));
   background: var(--app-accent-wash);
   color: var(--app-accent-deep);
   box-shadow: inset 0 0 0 1px rgb(20 30 42 / 6%);
