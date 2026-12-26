@@ -193,6 +193,11 @@ impl Backend {
                 data.state.config.offline_skin.clone(),
             )
         };
+        if kind == "external" {
+            return self
+                .external_textures(account_id.as_deref().unwrap_or_default(), force_refresh)
+                .avatar(&player);
+        }
         self.avatar_cache.resolve_with_account(
             &player,
             &kind,
@@ -201,6 +206,21 @@ impl Backend {
             Some(&self.config_dir),
             force_refresh,
         )
+    }
+
+    fn external_textures(&self, id: &str, refresh: bool) -> crate::core::avatar::Textures {
+        self.account_records()
+            .ok()
+            .and_then(|records| {
+                records
+                    .into_iter()
+                    .find(|a| a.id == id && a.kind == "external")
+            })
+            .map(|record| {
+                self.avatar_cache
+                    .external_textures(&record, &self.config_dir, refresh)
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn resolve_cape(
@@ -217,10 +237,10 @@ impl Backend {
                 .iter()
                 .find(|account| Some(account.id.as_str()) == id)
                 .ok_or_else(cape_account_not_found)?;
-            if account.kind != "microsoft" {
+            if !matches!(account.kind.as_str(), "microsoft" | "external") {
                 return Ok(None);
             }
-            if !refresh {
+            if !refresh && account.kind == "microsoft" {
                 if data.state.active_account_id.as_deref() == id && !data.state.cape.is_empty() {
                     return Ok(Some(data.state.cape.clone()));
                 }
@@ -231,6 +251,9 @@ impl Backend {
             (account.clone(), data.revisions.accounts)
         };
 
+        if account.kind == "external" {
+            return Ok(self.external_textures(&account.id, refresh).cape);
+        }
         if !refresh && let Some(cape) = self.avatar_cache.cached_cape(&account.id) {
             return Ok(Some(cape));
         }

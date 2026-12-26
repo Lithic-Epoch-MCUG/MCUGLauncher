@@ -17,7 +17,9 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+mod external;
 use base64::Engine;
+pub(crate) use external::Textures;
 use reqwest::Url;
 use serde::Deserialize;
 
@@ -78,6 +80,7 @@ struct CachedMicrosoftSkin {
 /// 离线与微软正版皮肤的进程内 data URL 缓存，独立于 `Backend::data` 锁。
 #[derive(Debug, Default)]
 pub struct AvatarCache {
+    external: external::ExternalCache,
     skin: Mutex<Option<CachedSkin>>,
     microsoft: Mutex<HashMap<String, CachedMicrosoftSkin>>,
 }
