@@ -6,7 +6,7 @@ use std::{
     fs,
     path::Path,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use uuid::Uuid;
 
@@ -41,13 +41,82 @@ impl Textures {
         }
         info
     }
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+struct Snapshot {
+    #[serde(flatten)]
+    data: Textures,
+    #[serde(default)]
+    skin_due: u64,
+    #[serde(default)]
+    cape_due: u64,
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+#[derive(Clone, Copy)]
+struct Pending {
+    skin: bool,
+    cape: bool,
+}
+
+type ImageResult = Result<Option<String>, Error>;
+
+struct Updates {
+    skin: ImageResult,
+    cape: ImageResult,
+    slim: bool,
+}
+
+impl Snapshot {
+    fn pending(&self, refresh: bool) -> Pending {
+        let time = now();
+        let due =
+            |stamp: u64| refresh || stamp <= time || stamp - time > MICROSOFT_SKIN_TTL.as_secs();
+        Pending {
+            skin: due(self.skin_due),
+            cape: due(self.cape_due),
+        }
+    }
+
+    // 独立保存下次检查时间。成功返回空值表示已移除，只有请求失败才沿用旧图。
+    fn apply(&mut self, pending: Pending, updates: Updates) {
+        let time = now();
+        let deadline = |success: bool| {
+            time + if success {
+                MICROSOFT_SKIN_TTL
+            } else {
+                MICROSOFT_RETRY_COOLDOWN
+            }
+            .as_secs()
+        };
+        if pending.skin {
+            self.skin_due = deadline(updates.skin.is_ok());
+            if let Ok(image) = updates.skin {
+                self.data.skin = image;
+                self.data.slim = updates.slim;
+            }
+        }
+        if pending.cape {
+            self.cape_due = deadline(updates.cape.is_ok());
+            if let Ok(image) = updates.cape {
+                self.data.cape = image;
+            }
+        }
+    }
 
     fn read(path: &Path) -> Option<Self> {
         if fs::metadata(path).ok()?.len() > (3 * MAX_SKIN_BYTES) as u64 {
             return None;
         }
         let data: Self = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-        for url in [&data.skin, &data.cape].into_iter().flatten() {
+        for url in [&data.data.skin, &data.data.cape].into_iter().flatten() {
             validate(
                 &STANDARD
                     .decode(url.strip_prefix("data:image/png;base64,")?)
@@ -61,9 +130,8 @@ impl Textures {
 
 #[derive(Debug)]
 struct Entry {
-    data: Textures,
+    snapshot: Snapshot,
     checked: Instant,
-    ttl: Duration,
 }
 type Slot = Arc<Mutex<Option<Entry>>>;
 
@@ -87,13 +155,8 @@ impl AvatarCache {
             .join("skins/external")
             .join(external_auth::source_id(root))
             .join(format!("{}.json", id.simple()));
-        self.external.resolve(&path, refresh, |old| {
-            tauri::async_runtime::block_on(async {
-                tokio::time::timeout(Duration::from_secs(15), fetch(root, id, old))
-                    .await
-                    .ok()?
-                    .ok()
-            })
+        self.external.resolve(&path, refresh, |pending| {
+            tauri::async_runtime::block_on(fetch(root, id, pending)).ok()
         })
     }
 }
@@ -103,7 +166,7 @@ impl ExternalCache {
         &self,
         path: &Path,
         refresh: bool,
-        load: impl FnOnce(&Textures) -> Option<(Textures, bool)>,
+        load: impl FnOnce(Pending) -> Option<Updates>,
     ) -> Textures {
         let start = Instant::now();
         let slot = self
@@ -115,46 +178,28 @@ impl ExternalCache {
             .clone();
         let mut slot = slot.lock().unwrap();
         if let Some(entry) = slot.as_ref()
-            && (entry.checked >= start || (!refresh && entry.checked.elapsed() < entry.ttl))
+            && entry.checked >= start
         {
-            return entry.data.clone();
+            return entry.snapshot.data.clone();
         }
-        let old = slot
-            .as_ref()
-            .map(|e| e.data.clone())
-            .or_else(|| Textures::read(path));
-        if !refresh
-            && slot.is_none()
-            && let Some(data) = &old
-            && let Some(age) = fs::metadata(path)
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.elapsed().ok())
-            && age < MICROSOFT_SKIN_TTL
-        {
-            *slot = Some(Entry {
-                data: data.clone(),
-                checked: start,
-                ttl: MICROSOFT_SKIN_TTL - age,
-            });
-            return data.clone();
-        }
-        let old = old.unwrap_or_default();
-        let (data, complete) = load(&old).unwrap_or((old, false));
-        // 部分失败时只更新内存，避免把旧贴图的磁盘有效期延长六小时。
-        if complete && let Ok(bytes) = serde_json::to_vec(&data) {
-            let _ = write_skin_atomically(path, &bytes);
-        }
-        *slot = Some(Entry {
-            data: data.clone(),
-            checked: Instant::now(),
-            ttl: if complete {
-                MICROSOFT_SKIN_TTL
-            } else {
-                MICROSOFT_RETRY_COOLDOWN
-            },
+        let entry = slot.get_or_insert_with(|| Entry {
+            snapshot: Snapshot::read(path).unwrap_or_default(),
+            checked: start,
         });
-        data
+        let pending = entry.snapshot.pending(refresh);
+        if pending.skin || pending.cape {
+            let updates = load(pending).unwrap_or(Updates {
+                skin: Err(Error::Network),
+                cape: Err(Error::Network),
+                slim: false,
+            });
+            entry.snapshot.apply(pending, updates);
+            if let Ok(bytes) = serde_json::to_vec(&entry.snapshot) {
+                let _ = write_skin_atomically(path, &bytes);
+            }
+            entry.checked = Instant::now();
+        }
+        entry.snapshot.data.clone()
     }
 }
 
@@ -200,36 +245,42 @@ fn links(profile: Profile, id: Uuid) -> Result<Links, Error> {
     Ok(payload.textures)
 }
 
-async fn fetch(root: &str, id: Uuid, old: &Textures) -> Result<(Textures, bool), Error> {
+async fn profile_links(root: &str, id: Uuid) -> Result<Links, Error> {
     let client = external_auth::public_client(root).await?;
     let profile = Yggdrasil::with_client(root.into(), client)
         .signed_profile(&id.simple().to_string())
         .await?
         .ok_or(Error::InvalidResponse)?;
-    let links = links(profile, id)?;
-    let slim = links
-        .skin
+    links(profile, id)
+}
+
+async fn fetch(root: &str, id: Uuid, pending: Pending) -> Result<Updates, Error> {
+    let links = tokio::time::timeout(Duration::from_secs(7), profile_links(root, id))
+        .await
+        .map_err(|_| Error::Network)??;
+    let skin = pending.skin.then_some(links.skin).flatten();
+    let cape = pending.cape.then_some(links.cape).flatten();
+    let slim = skin
         .as_ref()
         .and_then(|s| s.metadata.as_ref()?.model.as_deref())
         == Some("slim");
-    let (skin, cape) = tokio::join!(download(links.skin), download(links.cape));
-    Ok(merge(old, slim, skin, cape))
+    let (skin, cape) = download_pair(Duration::from_secs(8), download(skin), download(cape)).await;
+    Ok(Updates { skin, cape, slim })
 }
 
-fn merge(
-    old: &Textures,
-    slim: bool,
-    skin: Result<Option<String>, Error>,
-    cape: Result<Option<String>, Error>,
-) -> (Textures, bool) {
-    let complete = skin.is_ok() && cape.is_ok();
+// 每项独立超时，慢请求不会丢弃另一项已经完成的结果。
+async fn download_pair(
+    limit: Duration,
+    skin: impl Future<Output = ImageResult>,
+    cape: impl Future<Output = ImageResult>,
+) -> (ImageResult, ImageResult) {
+    let (skin, cape) = tokio::join!(
+        tokio::time::timeout(limit, skin),
+        tokio::time::timeout(limit, cape)
+    );
     (
-        Textures {
-            slim: if skin.is_ok() { slim } else { old.slim },
-            skin: skin.unwrap_or_else(|_| old.skin.clone()),
-            cape: cape.unwrap_or_else(|_| old.cape.clone()),
-        },
-        complete,
+        skin.unwrap_or(Err(Error::Network)),
+        cape.unwrap_or(Err(Error::Network)),
     )
 }
 
