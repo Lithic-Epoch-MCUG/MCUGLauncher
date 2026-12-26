@@ -188,7 +188,7 @@ pub(crate) fn login_profiles(result: LoginResult) -> Result<LoginProfiles, Error
     for profile in selected_profile.iter().chain(&available_profiles) {
         validate_profile(profile)?;
     }
-    if available_profiles.len() > 1 {
+    if selected_profile.is_none() && available_profiles.len() > 1 {
         return Ok(LoginProfiles::Choices(available_profiles, tokens));
     }
     let profile = selected_profile

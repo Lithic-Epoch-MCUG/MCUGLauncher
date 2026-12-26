@@ -337,20 +337,6 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             &game_roots,
         )?;
         let natives_fallback = backend.config_dir().join("natives");
-        let player = match &request.player {
-            LaunchPlayer::Offline(player) => player,
-            LaunchPlayer::Microsoft(account) => {
-                launch_phase(&backend, &request.task_id, "authenticating")?;
-                online.insert(resolve_online_profile(&backend, account)?)
-            }
-            LaunchPlayer::External(account) => {
-                launch_phase(&backend, &request.task_id, "authenticating")?;
-                online.insert(
-                    external_launch::resolve_profile(&backend.credentials, account)
-                        .map_err(io::Error::other)?,
-                )
-            }
-        };
         launch_phase(&backend, &request.task_id, "preparingFiles")?;
         crate::core::vanilla_download::repair::prepare(
             root,
@@ -368,6 +354,25 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             Some(injector::java_agent_argument(&jar, url))
         } else {
             None
+        };
+        // 文件修复和认证组件下载可能耗时较长，完成后再校验在线凭据。
+        let player = match &request.player {
+            LaunchPlayer::Offline(player) => player,
+            LaunchPlayer::Microsoft(account) => {
+                launch_phase(&backend, &request.task_id, "authenticating")?;
+                online.insert(resolve_online_profile(&backend, account)?)
+            }
+            LaunchPlayer::External(account) => {
+                launch_phase(&backend, &request.task_id, "authenticating")?;
+                online.insert(
+                    external_launch::resolve_profile(
+                        backend.config_dir(),
+                        &backend.credentials,
+                        account,
+                    )
+                    .map_err(io::Error::other)?,
+                )
+            }
         };
         let (ram_mb, detected_mem) = resolve_memory_mb(
             request.settings.auto_memory,

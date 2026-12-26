@@ -24,6 +24,7 @@ fn oauth_preset_round_trips_and_can_be_replaced_or_cleared() {
             scope: Some("openid profile".into()),
             device_code_path: Some("/oauth/device".into()),
             token_path: Some("oauth/token".into()),
+            game_token_path: None,
         }),
     )
     .unwrap();
@@ -219,12 +220,13 @@ fn invalid_sources_preserve_existing_file() {
 fn concurrent_source_updates_are_serialized() {
     let directory = TempDir::new().unwrap();
     std::thread::scope(|scope| {
-        for _ in 0..8 {
-            scope.spawn(|| {
+        let config = directory.path();
+        for index in 0..8 {
+            scope.spawn(move || {
                 add_third_party_source(
-                    directory.path(),
+                    config,
                     "Example",
-                    "https://example.test",
+                    &format!("https://example.test/{index}"),
                     AuthType::Yggdrasil,
                     None,
                 )
@@ -352,4 +354,124 @@ fn oauth_poll_statuses_and_token_refresh() {
         panic!("expected token")
     };
     assert_eq!(refreshed.tokens.refresh_token.as_deref(), Some("rotated"));
+}
+
+#[test]
+fn exchange_path_is_local_to_matching_oauth_source() {
+    let directory = TempDir::new().unwrap();
+    let config = directory.path();
+    let mut source = add_third_party_source(
+        config,
+        "OAuth",
+        "https://example.test/base",
+        AuthType::OAuth,
+        Some(SourcePresetInput {
+            client_id: Some("client".into()),
+            game_token_path: Some("game/token".into()),
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    source.preset = SourcePresetInput::default();
+    super::oauth::apply_preset(config, &mut source).unwrap();
+    assert_eq!(source.preset.game_token_path.as_deref(), Some("game/token"));
+    for path in [
+        "https://other.test/token",
+        "//other.test",
+        "../token",
+        "a/%2e%2e",
+        "token?query",
+    ] {
+        source.preset.game_token_path = Some(path.into());
+        assert_eq!(
+            super::oauth::apply_preset(config, &mut source),
+            Err(Error::InvalidInput)
+        );
+    }
+    let changed =
+        update_third_party_source(config, &source.id, None, Some("https://other.test"), None)
+            .unwrap();
+    assert!(changed.preset.game_token_path.is_none());
+}
+
+#[test]
+fn concurrent_duplicate_sources_are_written_once() {
+    let directory = TempDir::new().unwrap();
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                let result = add_third_party_source(
+                    directory.path(),
+                    "Example",
+                    "https://example.test",
+                    AuthType::Yggdrasil,
+                    None,
+                );
+                assert!(matches!(result, Ok(_) | Err(Error::DuplicateSource)));
+            });
+        }
+    });
+    assert_eq!(list_third_party_sources(directory.path()).unwrap().len(), 1);
+}
+
+#[test]
+fn source_identity_uses_normalized_url_type_and_client() {
+    let directory = TempDir::new().unwrap();
+    let dir = directory.path();
+    let root = "https://example.test/auth";
+    let preset = |id: &str| {
+        Some(SourcePresetInput {
+            client_id: Some(id.into()),
+            ..Default::default()
+        })
+    };
+    add_third_party_source(dir, "password", root, AuthType::Yggdrasil, None).unwrap();
+    add_third_party_source(dir, "first", root, AuthType::OAuth, preset("one")).unwrap();
+    let other =
+        add_third_party_source(dir, "second", root, AuthType::OAuth, preset("two")).unwrap();
+    let before = list_third_party_sources(dir).unwrap();
+    assert_eq!(
+        add_third_party_source(
+            dir,
+            "duplicate",
+            "https://EXAMPLE.test:443/auth/",
+            AuthType::OAuth,
+            preset(" one ")
+        ),
+        Err(Error::DuplicateSource)
+    );
+    assert_eq!(
+        update_third_party_source(dir, &other.id, Some("collision"), None, preset("one")),
+        Err(Error::DuplicateSource)
+    );
+    assert_eq!(list_third_party_sources(dir).unwrap(), before);
+    update_third_party_source(dir, &other.id, Some("renamed"), None, None).unwrap();
+}
+
+#[test]
+fn legacy_duplicates_preserve_the_selected_exchange_path() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("login-sources.json");
+    let source = |id: &str, name: &str, game: &str| {
+        serde_json::json!({
+            "id":id,"name":name,"authType":"oauth","apiUrl":"https://example.test",
+            "clientId":"client","gameTokenPath":game
+        })
+    };
+    for (name, game, expected) in [
+        ("same", "first", Ok("first")),
+        ("other", "second", Ok("second")),
+        ("same", "second", Err(Error::AmbiguousSource)),
+    ] {
+        let bytes = serde_json::to_vec(&serde_json::json!({"schemaVersion":1,"sources":[source("1","same","first"),source("2",name,game)]})).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let mut selected = list_third_party_sources(dir.path()).unwrap().pop().unwrap();
+        selected.preset.game_token_path = None;
+        let result = super::oauth::apply_preset(dir.path(), &mut selected);
+        assert_eq!(
+            result.map(|_| selected.preset.game_token_path.as_deref().unwrap()),
+            expected
+        );
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
 }

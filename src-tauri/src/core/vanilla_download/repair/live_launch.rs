@@ -234,3 +234,124 @@ fn live_managed_profile() -> io::Result<()> {
     assert!(java.major >= version.required_java());
     launch(root, &version, &java, kind)
 }
+
+#[test]
+#[ignore = "需要专用测试账号和已启动的本机在线认证服，使用临时实例验证进服"]
+fn live_external_join() -> io::Result<()> {
+    use crate::core::{
+        external_auth::{injector, launch},
+        microsoft::store::{CredentialStore, load_accounts},
+    };
+    let config = PathBuf::from(env::var_os("MCUGL_TEST_EXTERNAL_DIR").unwrap());
+    let api = env::var("MCUGL_TEST_EXTERNAL_ROOT").unwrap();
+    let accounts = load_accounts(&config)?;
+    let mut matches = accounts
+        .iter()
+        .filter(|a| a.kind == "external" && a.api_url.as_deref() == Some(&api));
+    let account = matches.next().ok_or_else(|| invalid("找不到测试账号"))?;
+    assert!(matches.next().is_none());
+    let id = env::var("MCUGL_TEST_PROFILE").unwrap();
+    let port: u16 = env::var("MCUGL_TEST_LOCAL_PORT").unwrap().parse().unwrap();
+    let server_log = PathBuf::from(env::var_os("MCUGL_TEST_SERVER_LOG").unwrap());
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let (version, java, _) = copy_base(root, &id, Some(&env::var("MCUGL_TEST_JAVA").unwrap()))?;
+    prepare(root, &version, &java, root)?;
+    let client = reqwest::blocking::Client::builder()
+        .https_only(true)
+        .build()
+        .map_err(io::Error::other)?;
+    let download = Instant::now();
+    let jar = injector::fallback_test_jar(root, &client)?;
+    eprintln!("备用源下载与校验 {:?}", download.elapsed());
+    let auth = Instant::now();
+    let player = launch::resolve_profile(&config, &CredentialStore::new(&config), account)
+        .map_err(io::Error::other)?;
+    eprintln!("外置凭据校验 {:?}", auth.elapsed());
+    fs::write(root.join("options.txt"), "onboardAccessibility:false\n")?;
+    let prepared = prepare_launch(
+        &version,
+        LaunchOptions {
+            root,
+            version_dir: &root.join("versions").join(&id),
+            natives_fallback_dir: None,
+            java: &java,
+            player: &player,
+            java_agent: Some(injector::java_agent_argument(&jar, &api)),
+            ram_mb: 2048,
+            width: 854,
+            height: 480,
+            jvm_arguments: "",
+            window_title: "",
+            server: &format!("127.0.0.1:{port}"),
+            full_screen: false,
+            auto_chinese: false,
+        },
+    )?;
+    let uuid = uuid::Uuid::parse_str(&player.uuid).map_err(|_| invalid("测试角色 UUID 无效"))?;
+    let verified = format!("UUID of player {} is {uuid}", player.name);
+    let joined = format!("{} joined the game", player.name);
+    use std::io::{Read, Seek, SeekFrom};
+    let mut server = fs::File::open(server_log)?;
+    server.seek(SeekFrom::End(0))?;
+    let log = root.join("external.log");
+    let (mut child, _natives) = prepared.spawn(&log)?;
+    let start = Instant::now();
+    let result = (|| {
+        let mut connecting = None;
+        let mut bytes = Vec::new();
+        while start.elapsed() < Duration::from_secs(100) {
+            if child.try_wait()?.is_some() {
+                return Err(invalid("客户端提前退出"));
+            }
+            if connecting.is_none()
+                && String::from_utf8_lossy(&fs::read(&log)?).contains("Connecting to 127.0.0.1")
+            {
+                eprintln!("客户端开始直连 {:?}", start.elapsed());
+                connecting = Some(Instant::now());
+            }
+            server.read_to_end(&mut bytes)?;
+            let output = String::from_utf8_lossy(&bytes);
+            if output.contains(&verified) && output.contains(&joined) {
+                eprintln!("服务端确认 UUID 和进服，游戏启动后 {:?}", start.elapsed());
+                return Ok(());
+            }
+            if let Some(since) = connecting
+                && output.contains("lost connection:")
+            {
+                eprintln!("直连后 {:?} 断开", since.elapsed());
+                return Err(invalid(if output.contains(&verified) {
+                    "服务端确认 UUID 后断开"
+                } else {
+                    "服务端确认 UUID 前断开"
+                }));
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+        Err(invalid("未收到服务端进服确认"))
+    })();
+    let _ = child.kill();
+    child.wait()?;
+    if result.is_err() {
+        let text = String::from_utf8_lossy(&fs::read(log)?).to_lowercase();
+        for marker in [
+            "connecting to",
+            "invalid session",
+            "failed to log in",
+            "authlib-injector",
+            "sslhandshakeexception",
+            "connectexception",
+            "unknownhostexception",
+            "timed out",
+            "failed to verify",
+            "failed to download",
+            "authentication servers",
+            "invalid credentials",
+        ] {
+            if text.contains(marker) {
+                eprintln!("客户端诊断：{marker}");
+            }
+        }
+    }
+    result
+}

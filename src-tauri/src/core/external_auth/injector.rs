@@ -25,26 +25,40 @@ struct JarIntegrity<'a> {
 
 pub(crate) fn ensure_jar(config_dir: &Path, client: &Client) -> io::Result<PathBuf> {
     ensure_jar_with(config_dir, &JAR, |url, file| {
-        let response = client
-            .get(url)
-            .timeout(DOWNLOAD_TIMEOUT)
-            .send()
-            .and_then(reqwest::blocking::Response::error_for_status)
-            .map_err(io::Error::other)?;
-        io::copy(&mut response.take(JAR.size + 1), file)?;
-        Ok(())
+        download_jar(client, url, file)
     })
+}
+
+#[cfg(test)]
+pub(crate) fn fallback_test_jar(config_dir: &Path, client: &Client) -> io::Result<PathBuf> {
+    ensure_jar_with(config_dir, &JAR, |url, file| {
+        if url.starts_with(RELEASE_URL) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        download_jar(client, url, file)
+    })
+}
+
+fn download_jar(client: &Client, url: &str, file: &mut File) -> io::Result<()> {
+    let response = client
+        .get(url)
+        .timeout(DOWNLOAD_TIMEOUT)
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(io::Error::other)?;
+    io::copy(&mut response.take(JAR.size + 1), file)?;
+    Ok(())
 }
 
 fn ensure_jar_with(
     config_dir: &Path,
     integrity: &JarIntegrity<'_>,
-    download: impl FnOnce(&str, &mut File) -> io::Result<()>,
+    mut download: impl FnMut(&str, &mut File) -> io::Result<()>,
 ) -> io::Result<PathBuf> {
     let directory = path::absolute(config_dir)?.join("authlib-injector");
     let filename = format!("authlib-injector-{VERSION}.jar");
     let jar = directory.join(&filename);
-    let install = || {
+    let mut install = || {
         match verify_jar(&jar, integrity) {
             Ok(()) => return Ok(()),
             Err(error)
@@ -56,13 +70,19 @@ fn ensure_jar_with(
         }
 
         fs::create_dir_all(&directory)?;
-        let mut temp = NamedTempFile::new_in(&directory)?;
-        download(
-            &format!("{RELEASE_URL}/v{VERSION}/{filename}"),
-            temp.as_file_mut(),
-        )?;
-        temp.flush()?;
-        verify_jar(temp.path(), integrity)?;
+        // 每个来源使用独立临时文件，校验失败也切换来源。
+        let mut fetch = |url: &str| {
+            let mut temp = NamedTempFile::new_in(&directory)?;
+            download(url, temp.as_file_mut())?;
+            temp.flush()?;
+            verify_jar(temp.path(), integrity)?;
+            Ok::<_, io::Error>(temp)
+        };
+        let temp = fetch(&format!("{RELEASE_URL}/v{VERSION}/{filename}")).or_else(|_| {
+            fetch(&format!(
+                "https://authlib-injector.yushi.moe/artifact/55/{filename}"
+            ))
+        })?;
         temp.as_file().sync_all()?;
         // A parallel launch may already have installed and opened the JAR.
         if let Err(error) = temp.persist(&jar)
@@ -135,6 +155,32 @@ mod tests {
         assert_eq!(fs::read(&cached).unwrap(), b"abc");
         let reused = ensure_jar_with(directory.path(), &FIXTURE, |_, _| panic!("cache hit"));
         assert_eq!(reused.unwrap(), cached);
+    }
+
+    #[test]
+    fn fallback_starts_clean_after_timeout_or_corruption() {
+        for timeout in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut attempts = 0;
+            let jar = ensure_jar_with(directory.path(), &FIXTURE, |url, file| {
+                attempts += 1;
+                if attempts == 1 {
+                    file.write_all(b"bad")?;
+                    if timeout {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                    return Ok(());
+                }
+                assert_eq!(
+                    url,
+                    "https://authlib-injector.yushi.moe/artifact/55/authlib-injector-1.2.7.jar"
+                );
+                file.write_all(b"abc")
+            })
+            .unwrap();
+            assert_eq!(attempts, 2);
+            assert_eq!(fs::read(jar).unwrap(), b"abc");
+        }
     }
 
     #[test]

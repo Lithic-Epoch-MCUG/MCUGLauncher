@@ -10,9 +10,9 @@ use crate::{
         external_auth::{
             AuthType, Error, LoginResult, Profile, SourcePresetInput, ThirdPartySource, Tokens,
             normalized_public_root,
-            oauth::{DeviceSession, OAuth, OAuthOptions, Poll},
+            oauth::{self, DeviceSession, OAuth, OAuthOptions, Poll},
             public_client,
-            session::{self, ExternalSession, LoginProfiles},
+            session::{self, ExternalSession},
             source_id, validate_authorization_url,
             yggdrasil::Yggdrasil,
         },
@@ -45,7 +45,7 @@ pub async fn start_third_party_login(
         return Err(login_error(Error::InvalidInput));
     }
     let id = generated_id("external-auth");
-    let source = ThirdPartySource {
+    let mut source = ThirdPartySource {
         id: source_id(&api_url),
         name: name.into(),
         api_url,
@@ -92,7 +92,9 @@ pub async fn start_third_party_login(
             Ok(initial)
         }
         AuthType::OAuth => {
-            let mut device = OAuth::with_client(&source, OAuthOptions::default(), client)
+            oauth::apply_preset(app.state::<Backend>().config_dir(), &mut source)
+                .map_err(login_error)?;
+            let mut device = OAuth::with_client(&source, OAuthOptions::default(), client.clone())
                 .map_err(login_error)?
                 .begin()
                 .await
@@ -111,15 +113,11 @@ pub async fn start_third_party_login(
             let worker = external.clone();
             run_worker(external, lifetime, async move {
                 let result = poll_device(&mut device).await?;
-                let (profile, tokens) = match session::login_profiles(result)? {
-                    LoginProfiles::Selected(profile, tokens) => (profile, tokens),
-                    LoginProfiles::Choices(profiles, tokens) => {
-                        let receiver = worker
-                            .show_profiles(&profiles)
-                            .ok_or(Error::SessionFinished)?;
-                        (choose(profiles, receiver).await?, tokens)
-                    }
-                };
+                let (profile, tokens) = oauth::finish_login(&client, &source, result, |profiles| {
+                    let receiver = worker.show_profiles(&profiles);
+                    async move { choose(profiles, receiver.ok_or(Error::SessionFinished)?).await }
+                })
+                .await?;
                 persist(app, worker, source, profile, tokens).await
             });
             Ok(initial)
@@ -231,6 +229,11 @@ fn save(app: &AppHandle, source: &ThirdPartySource, profile: &Profile, tokens: &
 
 fn login_error(error: Error) -> ApiError {
     let (code, message, retryable) = match error {
+        Error::AmbiguousSource => (
+            "VALIDATION_ERROR",
+            "存在多份无法区分的登录来源，请在来源设置中重命名或移除重复项。",
+            false,
+        ),
         Error::InvalidInput => (
             "VALIDATION_ERROR",
             "外置登录参数无效，来源必须为公网 HTTPS 地址。",

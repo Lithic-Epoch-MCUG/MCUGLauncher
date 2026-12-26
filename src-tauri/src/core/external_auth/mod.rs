@@ -25,6 +25,8 @@ pub(crate) enum Error {
     InvalidInput,
     InvalidStore,
     SourceNotFound,
+    DuplicateSource,
+    AmbiguousSource,
     Storage,
     InvalidCredentials,
     RateLimited,
@@ -64,6 +66,10 @@ pub(crate) struct Tokens {
     pub token_type: Option<String>,
     pub expires_in: Option<u64>,
     pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_preset: Option<SourcePresetInput>,
 }
 
 pub(crate) struct LoginResult {
@@ -143,3 +149,6 @@ fn check_status(status: u16) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod live;

@@ -42,6 +42,8 @@ pub(crate) struct SourcePresetInput {
     pub device_code_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_token_path: Option<String>,
 }
 
 impl SourcePresetInput {
@@ -51,9 +53,13 @@ impl SourcePresetInput {
             .as_deref()
             .map(nonempty_trimmed)
             .transpose()?;
-        for path in [&self.device_code_path, &self.token_path]
-            .into_iter()
-            .flatten()
+        for path in [
+            &self.device_code_path,
+            &self.token_path,
+            &self.game_token_path,
+        ]
+        .into_iter()
+        .flatten()
         {
             endpoint_path(path)?;
         }
@@ -125,6 +131,13 @@ fn modify<T>(
     Ok(output)
 }
 
+// 地址及客户端 ID 已在读入或写入前规范化。Yggdrasil 不使用 OAuth 客户端 ID。
+fn same_source(a: &ThirdPartySource, b: &ThirdPartySource) -> bool {
+    a.api_url == b.api_url
+        && a.auth_type == b.auth_type
+        && (a.auth_type != AuthType::OAuth || a.preset.client_id == b.preset.client_id)
+}
+
 pub(super) fn add(
     directory: &Path,
     display_name: &str,
@@ -150,6 +163,9 @@ pub(super) fn add(
             auth_type,
             preset,
         };
+        if sources.iter().any(|item| same_source(item, &source)) {
+            return Err(Error::DuplicateSource);
+        }
         sources.push(source.clone());
         Ok(source)
     })
@@ -168,20 +184,35 @@ pub(super) fn update(
         preset.validate()?;
     }
     modify(directory, |sources| {
-        let source = sources
-            .iter_mut()
-            .find(|source| source.id == id)
+        let index = sources
+            .iter()
+            .position(|source| source.id == id)
             .ok_or(Error::SourceNotFound)?;
+        let mut source = sources[index].clone();
         if let Some(name) = display_name {
             source.name = name;
         }
         if let Some(api_url) = api_url {
+            if source.api_url != api_url {
+                source.preset.game_token_path = None;
+            }
             source.api_url = api_url;
         }
-        if let Some(preset) = preset {
+        if let Some(mut preset) = preset {
+            // 设置页尚未暴露换票路径，修改同一来源时保留本地预设。
+            if preset.game_token_path.is_none() && preset.client_id == source.preset.client_id {
+                preset.game_token_path = source.preset.game_token_path.take();
+            }
             source.preset = preset;
         }
-        Ok(source.clone())
+        // 允许原有重复项改名和修订，禁止把其他来源改成重复项。
+        if !same_source(&sources[index], &source)
+            && sources.iter().any(|item| same_source(item, &source))
+        {
+            return Err(Error::DuplicateSource);
+        }
+        sources[index] = source.clone();
+        Ok(source)
     })
 }
 
@@ -194,4 +225,51 @@ pub(super) fn remove(directory: &Path, id: &str) -> Result<(), Error> {
         sources.remove(index);
         Ok(())
     })
+}
+
+pub(super) fn oauth_preset(
+    directory: &Path,
+    root: &str,
+    selected: Option<&ThirdPartySource>,
+) -> Result<Option<SourcePresetInput>, Error> {
+    let client_id = selected
+        .and_then(|s| s.preset.client_id.as_deref())
+        .map(str::trim);
+    let mut candidates: Vec<_> = list(directory)?
+        .into_iter()
+        .filter(|s| {
+            s.auth_type == AuthType::OAuth
+                && s.api_url == root
+                && client_id.is_none_or(|id| s.preset.client_id.as_deref() == Some(id))
+        })
+        .collect();
+    // 旧版允许重复保存。登录时优先匹配选中的名称，再核对显式传入的预设。
+    if candidates.len() > 1
+        && let Some(selected) = selected
+    {
+        if candidates.iter().any(|s| s.name == selected.name) {
+            candidates.retain(|s| s.name == selected.name);
+        }
+        if candidates.len() > 1 {
+            let p = &selected.preset;
+            candidates.retain(|s| {
+                s.preset.scope == p.scope
+                    && s.preset.device_code_path == p.device_code_path
+                    && s.preset.token_path == p.token_path
+                    && p.game_token_path
+                        .as_ref()
+                        .is_none_or(|_| s.preset.game_token_path == p.game_token_path)
+            });
+            if candidates.is_empty() {
+                return Err(Error::AmbiguousSource);
+            }
+        }
+    }
+    let Some(first) = candidates.pop() else {
+        return Ok(None);
+    };
+    if candidates.iter().any(|s| s.preset != first.preset) {
+        return Err(Error::AmbiguousSource);
+    }
+    Ok(Some(first.preset))
 }
