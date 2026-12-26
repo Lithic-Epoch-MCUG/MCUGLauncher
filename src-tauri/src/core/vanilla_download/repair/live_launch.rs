@@ -261,10 +261,13 @@ fn live_external_join() -> io::Result<()> {
         .https_only(true)
         .build()
         .map_err(io::Error::other)?;
+    let download = Instant::now();
     let jar = injector::fallback_test_jar(root, &client)?;
-    eprintln!("已通过备用源下载并校验组件");
+    eprintln!("备用源下载与校验 {:?}", download.elapsed());
+    let auth = Instant::now();
     let player = launch::resolve_profile(&config, &CredentialStore::new(&config), account)
         .map_err(io::Error::other)?;
+    eprintln!("外置凭据校验 {:?}", auth.elapsed());
     fs::write(root.join("options.txt"), "onboardAccessibility:false\n")?;
     let prepared = prepare_launch(
         &version,
@@ -288,22 +291,42 @@ fn live_external_join() -> io::Result<()> {
     let uuid = uuid::Uuid::parse_str(&player.uuid).map_err(|_| invalid("测试角色 UUID 无效"))?;
     let verified = format!("UUID of player {} is {uuid}", player.name);
     let joined = format!("{} joined the game", player.name);
-    let offset = fs::metadata(&server_log)?.len() as usize;
+    use std::io::{Read, Seek, SeekFrom};
+    let mut server = fs::File::open(server_log)?;
+    server.seek(SeekFrom::End(0))?;
     let log = root.join("external.log");
     let (mut child, _natives) = prepared.spawn(&log)?;
     let start = Instant::now();
     let result = (|| {
+        let mut connecting = None;
+        let mut bytes = Vec::new();
         while start.elapsed() < Duration::from_secs(100) {
             if child.try_wait()?.is_some() {
                 return Err(invalid("客户端提前退出"));
             }
-            let bytes = fs::read(&server_log)?;
-            let output = String::from_utf8_lossy(bytes.get(offset..).unwrap_or_default());
+            if connecting.is_none()
+                && String::from_utf8_lossy(&fs::read(&log)?).contains("Connecting to 127.0.0.1")
+            {
+                eprintln!("客户端开始直连 {:?}", start.elapsed());
+                connecting = Some(Instant::now());
+            }
+            server.read_to_end(&mut bytes)?;
+            let output = String::from_utf8_lossy(&bytes);
             if output.contains(&verified) && output.contains(&joined) {
-                eprintln!("服务端确认角色进入世界");
+                eprintln!("服务端确认 UUID 和进服，游戏启动后 {:?}", start.elapsed());
                 return Ok(());
             }
-            thread::sleep(Duration::from_millis(500));
+            if let Some(since) = connecting
+                && output.contains("lost connection:")
+            {
+                eprintln!("直连后 {:?} 断开", since.elapsed());
+                return Err(invalid(if output.contains(&verified) {
+                    "服务端确认 UUID 后断开"
+                } else {
+                    "服务端确认 UUID 前断开"
+                }));
+            }
+            thread::sleep(Duration::from_millis(200));
         }
         Err(invalid("未收到服务端进服确认"))
     })();
