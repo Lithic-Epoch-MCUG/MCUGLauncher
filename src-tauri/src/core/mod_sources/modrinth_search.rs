@@ -92,7 +92,11 @@ impl Project {
             date_modified: project
                 .date_modified
                 .filter(|value| !value.trim().is_empty())
-                .or_else(|| project.date_created.filter(|value| !value.trim().is_empty())),
+                .or_else(|| {
+                    project
+                        .date_created
+                        .filter(|value| !value.trim().is_empty())
+                }),
             tags: if project.display_categories.is_empty() {
                 project.categories
             } else {
