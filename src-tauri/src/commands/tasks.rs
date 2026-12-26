@@ -33,10 +33,10 @@ pub fn list_tasks(backend: State<'_, Backend>) -> ResourceSnapshot {
         .cloned()
         .map(|mut task| {
             task.allowed_actions = task.actions();
-            if task.status == "running"
+            if matches!(task.status.as_str(), "running" | "paused")
                 && let Some((bytes, bps)) = transfer_task::sample_transfer(&task.id)
             {
-                let live_bps = (bps > 0).then_some(bps);
+                let live_bps = (task.status == "running" && bps > 0).then_some(bps);
                 match task.progress.as_mut() {
                     Some(progress) => {
                         progress.bytes_per_sec = live_bps;

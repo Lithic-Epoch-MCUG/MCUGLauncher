@@ -1,3 +1,4 @@
+use super::super::task;
 use super::*;
 use sha1::{Digest, Sha1};
 use std::{
@@ -207,7 +208,58 @@ fn increases_concurrency_gradually_and_returns_to_streaming() {
 }
 
 #[test]
+fn disconnect_then_resume_in_fresh_process() {
+    const CHILD: &str = "MCUGL_RESUME_TEST_DIR";
+    const ID: &str = "test-restart-progress";
+    task::bind_meter(ID.into());
+    if let Some(root) = std::env::var_os(CHILD) {
+        // 第一个响应只发出一个完整块和下一个块的一部分，随后关闭监听端口。
+        let (url, job) = server(1, TRUNCATED);
+        assert!(transfer_with_plan(Path::new(&root), &url, Plan::FAST).is_err());
+        assert_eq!(job.join().unwrap(), [0]);
+        assert_eq!(task::sample_transfer(ID).unwrap().0, 0);
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "core::file_download::segments::tests::disconnect_then_resume_in_fresh_process",
+        ])
+        .env(CHILD, dir.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(fs::read(dir.path().join("0.part")).unwrap(), b"abc");
+    assert!(!dir.path().join("1.part").exists());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/resume", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let headers: Vec<_> = BufReader::new(&stream)
+            .lines()
+            .map(Result::unwrap)
+            .take_while(|line| !line.is_empty())
+            .collect();
+        assert!(
+            headers
+                .iter()
+                .any(|line| line.eq_ignore_ascii_case("range: bytes=3-10"))
+        );
+        assert_eq!(task::sample_transfer(ID).unwrap().0, 3);
+        write!(stream,"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-10/11\r\nContent-Length: 8\r\nConnection: close\r\n\r\ndefghijk").unwrap();
+    });
+    let file = transfer_with_plan(dir.path(), &url, Plan::FAST)
+        .unwrap()
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(fs::read(file.path()).unwrap(), DATA);
+    assert_eq!(task::sample_transfer(ID).unwrap().0, 11);
+}
+
+#[test]
 fn interrupted_stream_retries_only_from_last_complete_block() {
+    task::bind_meter("test-truncated".into());
     let dir = tempfile::tempdir().unwrap();
     let (url, job) = server(2, TRUNCATED);
     let output = transfer_with_plan(dir.path(), &url, Plan::FAST)
@@ -215,12 +267,15 @@ fn interrupted_stream_retries_only_from_last_complete_block() {
         .unwrap();
     assert_eq!(fs::read(output.path()).unwrap(), DATA);
     assert_eq!(job.join().unwrap(), [0, 3]);
+    assert_eq!(task::sample_transfer("test-truncated").unwrap().0, 11);
 }
 
 // 手动联网回归，使用 Mojang 1.21.4 版本清单中的固定大小与摘要。
 #[test]
 #[ignore = "下载约 200 MiB，需访问 Mojang 与 BMCLAPI"]
 fn live_adaptive_downloads() {
+    task::bind_meter("test-live".into());
+    let mut completed = 0;
     use super::super::{download_once, mirrors};
     use std::time::Instant;
     let root = tempfile::tempdir().unwrap();
@@ -267,7 +322,8 @@ fn live_adaptive_downloads() {
                 };
                 let mut cursor = 0;
                 assert!(matches!(
-                    t.fetch(&mut cursor, 3, false).unwrap(),
+                    t.fetch(&mut cursor, 3, false, &FileProgress::new(Some(size)))
+                        .unwrap(),
                     Part::Ready
                 ));
                 skip = cursor * BLOCK;
@@ -304,6 +360,8 @@ fn live_adaptive_downloads() {
                 mode
             };
             verify_file(file.path(), &integrity).unwrap();
+            completed += size;
+            assert_eq!(task::sample_transfer("test-live").unwrap().0, completed);
             println!(
                 "{name} {mode} {seconds:.3}s {:.2} MiB/s",
                 (size - skip) as f64 / 1048576.0 / seconds
