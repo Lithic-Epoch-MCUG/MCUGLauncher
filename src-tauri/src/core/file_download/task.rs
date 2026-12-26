@@ -24,6 +24,7 @@ pub(crate) enum State {
 
 struct TransferMeter {
     bytes: AtomicU64,
+    completed: AtomicU64,
     sample: Mutex<(u64, Instant, u64)>,
 }
 
@@ -31,6 +32,7 @@ impl TransferMeter {
     fn new() -> Self {
         Self {
             bytes: AtomicU64::new(0),
+            completed: AtomicU64::new(0),
             sample: Mutex::new((0, Instant::now(), 0)),
         }
     }
@@ -40,8 +42,9 @@ impl TransferMeter {
     }
 
     fn sample(&self) -> (u64, u64) {
-        let total = self.bytes.load(Ordering::Relaxed);
         let mut guard = self.sample.lock().unwrap();
+        let total = self.bytes.load(Ordering::Relaxed);
+        let completed = self.completed.load(Ordering::Relaxed);
         let (last_bytes, last_at, prev_bps) = *guard;
         let now = Instant::now();
         let elapsed = now.saturating_duration_since(last_at);
@@ -66,14 +69,106 @@ impl TransferMeter {
             if delta > 0 || elapsed >= Duration::from_millis(1400) {
                 *guard = (total, now, next_bps);
             }
-            (total, next_bps)
+            (completed, next_bps)
         } else {
-            (total, prev_bps)
+            (completed, prev_bps)
         }
     }
 }
 
 type Probe = Arc<dyn Fn() -> State + Send + Sync>;
+
+/// 网速按实际传输量计算。有效进度按文件独立结算，避免重试或切换镜像重复累计。
+pub(super) struct FileProgress {
+    meter: Option<Arc<TransferMeter>>,
+    limit: u64,
+    parts: Mutex<u64>,
+}
+
+impl FileProgress {
+    pub(super) fn new(size: Option<u64>) -> Self {
+        Self {
+            meter: METER.with(|slot| slot.get().cloned()),
+            // 预留最后一个字节，校验通过后再计满。
+            limit: size.unwrap_or(u64::MAX).saturating_sub(1),
+            parts: Mutex::new(0),
+        }
+    }
+
+    fn update(&self, change: impl FnOnce(u64) -> u64) {
+        let Some(meter) = &self.meter else { return };
+        let mut parts = self.parts.lock().unwrap();
+        let previous = (*parts).min(self.limit);
+        *parts = change(*parts);
+        let next = (*parts).min(self.limit);
+        if next >= previous {
+            meter
+                .completed
+                .fetch_add(next - previous, Ordering::Relaxed);
+        } else {
+            meter
+                .completed
+                .fetch_sub(previous - next, Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn add(&self, bytes: u64) {
+        self.update(|n| n + bytes);
+    }
+
+    pub(super) fn writer<'a, W: Write>(&'a self, output: &'a mut W) -> Attempt<'a, W> {
+        Attempt {
+            progress: self,
+            output,
+            written: 0,
+        }
+    }
+
+    pub(super) fn finish(mut self, size: u64) {
+        if let Some(meter) = self.meter.take() {
+            let credited = (*self.parts.get_mut().unwrap()).min(self.limit);
+            meter
+                .completed
+                .fetch_add(size - credited, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Drop for FileProgress {
+    fn drop(&mut self) {
+        self.update(|_| 0);
+    }
+}
+
+pub(super) struct Attempt<'a, W> {
+    progress: &'a FileProgress,
+    output: &'a mut W,
+    written: u64,
+}
+
+impl<W: Write> Write for Attempt<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.output.write(buf)?;
+        self.progress.add(n as u64);
+        self.written += n as u64;
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.output.flush()
+    }
+}
+
+impl<W> Attempt<'_, W> {
+    pub(super) fn commit(mut self) {
+        self.written = 0;
+    }
+}
+
+impl<W> Drop for Attempt<'_, W> {
+    fn drop(&mut self) {
+        self.progress.update(|n| n - self.written);
+    }
+}
 static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 static METERS: OnceLock<Mutex<HashMap<String, Arc<TransferMeter>>>> = OnceLock::new();
 thread_local! {
@@ -294,6 +389,30 @@ pub(super) fn copy(mut input: impl Read, output: &mut impl Write) -> io::Result<
         output.write_all(&buffer[..length])?;
         total += length as u64;
     }
+}
+
+#[cfg(test)]
+#[test]
+fn retry_rolls_back_only_incomplete_bytes() {
+    bind_meter("test-retry-progress".into());
+    let sample = || sample_transfer("test-retry-progress").unwrap().0;
+    let progress = FileProgress::new(Some(10));
+    progress.add(4);
+    let mut output = io::sink();
+    {
+        let mut attempt = progress.writer(&mut output);
+        attempt.write_all(&[1; 5]).unwrap();
+        assert_eq!(sample(), 9);
+    }
+    assert_eq!(sample(), 4);
+    progress.add(6);
+    assert_eq!(sample(), 9);
+    progress.finish(10);
+    assert_eq!(sample(), 10);
+    let invalid = FileProgress::new(Some(5));
+    invalid.add(5);
+    drop(invalid);
+    assert_eq!(sample(), 10);
 }
 
 #[cfg(test)]

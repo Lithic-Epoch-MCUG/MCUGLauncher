@@ -1,5 +1,6 @@
 //! 大文件按校验值复用已完成的分段。只缓存完整分段，不持久化 URL。
 use super::DownloadClient;
+use super::task::FileProgress;
 use super::{FileIntegrity, retry, store_response, verify_file};
 use crate::core::paths::existing_child;
 use reqwest::{
@@ -218,7 +219,13 @@ impl Transfer<'_> {
     }
 
     // 网络区间可以合并，缓存块的编号和大小始终不变。重试从首个未落盘块继续。
-    fn fetch(&self, cursor: &mut u64, last: u64, adaptive: bool) -> io::Result<Part> {
+    fn fetch(
+        &self,
+        cursor: &mut u64,
+        last: u64,
+        adaptive: bool,
+        progress: &FileProgress,
+    ) -> io::Result<Part> {
         super::task::block_on(async {
             let start = *cursor * self.block;
             let end = self.end(last);
@@ -251,9 +258,11 @@ impl Transfer<'_> {
             let mut reader = super::task::ResponseReader::new(&mut response);
             while *cursor <= last {
                 let len = self.end(*cursor) + 1 - *cursor * self.block;
-                let mut tmp = NamedTempFile::new_in(self.parts)?;
+                // 分离文件句柄和临时路径，让进度回退保护持续到分片保存成功。
+                let (mut file, path) = NamedTempFile::new_in(self.parts)?.into_parts();
                 let limit = len + u64::from(*cursor == last);
-                let received = reader.copy_to(tmp.as_file_mut(), limit).await?;
+                let mut writer = progress.writer(&mut file);
+                let received = reader.copy_to(&mut writer, limit).await?;
                 if received < len {
                     return Err(io::Error::new(
                         io::ErrorKind::UnexpectedEof,
@@ -263,7 +272,8 @@ impl Transfer<'_> {
                 if received > len {
                     return Ok(Part::Unsupported);
                 }
-                tmp.persist(self.path(*cursor)).map_err(|e| e.error)?;
+                path.persist(self.path(*cursor)).map_err(|e| e.error)?;
+                writer.commit();
                 *cursor += 1;
                 // 只测正文，避免将 DNS、握手或服务端首字节等待误判为低带宽。
                 if adaptive
@@ -287,9 +297,8 @@ impl Transfer<'_> {
     fn fetch_batch(
         &self,
         batch: &[(u64, u64)],
-        directory: &Path,
-        integrity: &FileIntegrity<'_>,
-    ) -> io::Result<(Part<NamedTempFile>, u64, usize)> {
+        progress: &FileProgress,
+    ) -> io::Result<(Part, u64, usize)> {
         thread::scope(|scope| {
             let mut jobs = Vec::new();
             for &(first, last) in batch.iter().skip(1) {
@@ -302,7 +311,7 @@ impl Transfer<'_> {
                         let _permit = permit;
                         let mut cursor = first;
                         retry(self.url, || {
-                            self.fetch(&mut cursor, last, false)
+                            self.fetch(&mut cursor, last, false, progress)
                                 .map(|p| matches!(p, Part::Ready))
                         })
                     }),
@@ -315,13 +324,7 @@ impl Transfer<'_> {
             let (first, last) = batch[0];
             let mut cursor = first;
             let mut result = retry(self.url, || {
-                match self.fetch(&mut cursor, last, batch.len() == 1)? {
-                    Part::Whole(response) => {
-                        store_response(response, directory, integrity).map(Part::Whole)
-                    }
-                    Part::Ready => Ok(Part::Ready),
-                    Part::Unsupported => Ok(Part::Unsupported),
-                }
+                self.fetch(&mut cursor, last, batch.len() == 1, progress)
             });
             let lanes = jobs.len() + 1;
             for (end, job) in jobs {
@@ -345,16 +348,34 @@ impl Transfer<'_> {
     ) -> io::Result<Option<NamedTempFile>> {
         let count = self.size.div_ceil(self.block);
         let missing: Vec<_> = (0..count).filter(|&i| !self.ready(i)).collect();
+        let progress = FileProgress::new(Some(self.size));
+        progress.add(
+            self.size
+                - missing
+                    .iter()
+                    .map(|&i| self.end(i) + 1 - i * self.block)
+                    .sum::<u64>(),
+        );
         let started = Instant::now();
         let mut pending = missing.as_slice();
         while !pending.is_empty() {
             let batch = plan.batch(pending);
             let before = Instant::now();
-            let (outcome, cursor, lanes) = self.fetch_batch(&batch, directory, integrity)?;
+            let (outcome, cursor, lanes) = self.fetch_batch(&batch, &progress)?;
             let completed = pending.partition_point(|i| *i < cursor);
             pending = &pending[completed..];
             match outcome {
-                Part::Whole(result) => {
+                Part::Whole(response) => {
+                    // 所有分段线程退出后才切换到整包，避免两种进度重叠。
+                    drop(progress);
+                    let mut first = Some(response);
+                    let result = retry(self.url, || {
+                        let response = match first.take() {
+                            Some(response) => response,
+                            None => super::whole_response(self.client, self.url)?,
+                        };
+                        store_response(response, directory, integrity)
+                    })?;
                     super::mirrors::record(self.url, self.size, started.elapsed());
                     self.clear(count);
                     return Ok(Some(result));
@@ -382,6 +403,7 @@ impl Transfer<'_> {
         }
         match verify_file(output.path(), integrity) {
             Ok(()) => {
+                progress.finish(self.size);
                 if missing.len() as u64 == count {
                     super::mirrors::record(self.url, self.size, started.elapsed());
                 }
