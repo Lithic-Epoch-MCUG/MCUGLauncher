@@ -90,6 +90,7 @@ fn store_preset(preset: SourcePresetInput) -> external_auth::SourcePresetInput {
         scope: preset.scope,
         device_code_path: preset.device_code_path,
         token_path: preset.token_path,
+        game_token_path: None,
     }
 }
 

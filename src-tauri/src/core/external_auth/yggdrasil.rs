@@ -146,7 +146,7 @@ pub(super) fn parse_login(body: &[u8], client_token: &str) -> Result<LoginResult
     }
 
     let response: Response = decode(body)?;
-    if response.access_token.is_empty()
+    if response.access_token.trim().is_empty()
         || response.client_token.is_empty()
         || response.client_token != client_token
     {
@@ -160,6 +160,8 @@ pub(super) fn parse_login(body: &[u8], client_token: &str) -> Result<LoginResult
             token_type: None,
             expires_in: None,
             scope: None,
+            expires_at: None,
+            oauth_preset: None,
         },
         selected_profile: response.selected_profile,
         available_profiles: response.available_profiles.unwrap_or_default(),

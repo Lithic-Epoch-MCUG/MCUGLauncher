@@ -24,6 +24,7 @@ fn oauth_preset_round_trips_and_can_be_replaced_or_cleared() {
             scope: Some("openid profile".into()),
             device_code_path: Some("/oauth/device".into()),
             token_path: Some("oauth/token".into()),
+            game_token_path: None,
         }),
     )
     .unwrap();
@@ -352,4 +353,42 @@ fn oauth_poll_statuses_and_token_refresh() {
         panic!("expected token")
     };
     assert_eq!(refreshed.tokens.refresh_token.as_deref(), Some("rotated"));
+}
+
+#[test]
+fn exchange_path_is_local_to_matching_oauth_source() {
+    let directory = TempDir::new().unwrap();
+    let config = directory.path();
+    let mut source = add_third_party_source(
+        config,
+        "OAuth",
+        "https://example.test/base",
+        AuthType::OAuth,
+        Some(SourcePresetInput {
+            client_id: Some("client".into()),
+            game_token_path: Some("game/token".into()),
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    source.preset = SourcePresetInput::default();
+    super::oauth::apply_preset(config, &mut source).unwrap();
+    assert_eq!(source.preset.game_token_path.as_deref(), Some("game/token"));
+    for path in [
+        "https://other.test/token",
+        "//other.test",
+        "../token",
+        "a/%2e%2e",
+        "token?query",
+    ] {
+        source.preset.game_token_path = Some(path.into());
+        assert_eq!(
+            super::oauth::apply_preset(config, &mut source),
+            Err(Error::InvalidInput)
+        );
+    }
+    let changed =
+        update_third_party_source(config, &source.id, None, Some("https://other.test"), None)
+            .unwrap();
+    assert!(changed.preset.game_token_path.is_none());
 }

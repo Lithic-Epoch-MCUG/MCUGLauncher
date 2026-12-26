@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use reqwest::{Client, Url};
 
@@ -268,9 +268,9 @@ pub(super) fn parse_token(
         refresh_token: Option<String>,
         expires_in: Option<u64>,
         scope: Option<String>,
-        #[serde(default, alias = "selected_profile")]
+        #[serde(default, alias = "selectedProfile")]
         selected_profile: Option<super::Profile>,
-        #[serde(default, alias = "available_profiles")]
+        #[serde(default, alias = "availableProfiles")]
         available_profiles: Vec<super::Profile>,
     }
 
@@ -285,9 +285,12 @@ pub(super) fn parse_token(
         return Err(oauth_error(status, bytes));
     }
     let token: Response = decode(bytes)?;
-    if token.access_token.is_empty()
+    if token.access_token.trim().is_empty()
         || token.token_type.is_empty()
-        || token.refresh_token.as_deref() == Some("")
+        || token
+            .refresh_token
+            .as_ref()
+            .is_some_and(|v| v.trim().is_empty())
     {
         return Err(Error::InvalidResponse);
     }
@@ -299,12 +302,114 @@ pub(super) fn parse_token(
                 .or_else(|| previous_refresh.map(str::to_owned)),
             token_type: Some(token.token_type),
             expires_in: token.expires_in,
+            expires_at: expiry(token.expires_in)?,
+            oauth_preset: None,
             scope: token.scope,
             client_token: None,
         },
         selected_profile: token.selected_profile,
         available_profiles: token.available_profiles,
     })))
+}
+
+pub(super) fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn expiry(seconds: Option<u64>) -> Result<Option<u64>, Error> {
+    seconds
+        .map(|s| {
+            now()
+                .checked_add(s)
+                .filter(|_| s > 0)
+                .ok_or(Error::InvalidResponse)
+        })
+        .transpose()
+}
+
+pub(crate) fn apply_preset(
+    directory: &std::path::Path,
+    source: &mut ThirdPartySource,
+) -> Result<(), Error> {
+    let preset = &mut source.preset;
+    if let Some(saved) =
+        super::store::oauth_preset(directory, &source.api_url, preset.client_id.as_deref())?
+    {
+        preset.client_id = preset.client_id.take().or(saved.client_id);
+        preset.scope = preset.scope.take().or(saved.scope);
+        preset.device_code_path = preset.device_code_path.take().or(saved.device_code_path);
+        preset.token_path = preset.token_path.take().or(saved.token_path);
+        preset.game_token_path = preset.game_token_path.take().or(saved.game_token_path);
+    }
+    if let Some(path) = &preset.game_token_path {
+        super::endpoint_path(path)?;
+    }
+    Ok(())
+}
+
+// 可选同源 POST。只将游戏令牌交给游戏，OAuth 刷新凭据仍由原授权端点管理。
+pub(crate) async fn game_login(
+    client: &Client,
+    source: &ThirdPartySource,
+    mut result: LoginResult,
+    profile_id: Option<&str>,
+) -> Result<LoginResult, Error> {
+    result.tokens.oauth_preset = Some(source.preset.clone());
+    let Some(path) = &source.preset.game_token_path else {
+        return Ok(result);
+    };
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct GameLogin {
+        #[serde(alias = "access_token")]
+        access_token: String,
+        #[serde(alias = "selected_profile")]
+        selected_profile: super::Profile,
+        #[serde(alias = "expires_in")]
+        expires_in: Option<u64>,
+    }
+    if !result
+        .tokens
+        .token_type
+        .as_deref()
+        .is_some_and(|t| t.eq_ignore_ascii_case("Bearer"))
+    {
+        return Err(Error::InvalidResponse);
+    }
+    let profile_id = profile_id.or_else(|| result.selected_profile.as_ref().map(|p| p.id.as_str()));
+    let payload = match profile_id {
+        Some(id) => serde_json::json!({"profileId": id}),
+        None => serde_json::json!({}),
+    };
+    let response = send(
+        client
+            .post(endpoint(&source.api_url, path)?)
+            .bearer_auth(&result.tokens.access_token)
+            .json(&payload),
+    )
+    .await?;
+    super::check_status(response.status().as_u16())?;
+    let game: GameLogin = decode(&body(response).await?)?;
+    if let Some(id) = profile_id {
+        let expected = uuid::Uuid::parse_str(id).map_err(|_| Error::InvalidResponse)?;
+        if uuid::Uuid::parse_str(&game.selected_profile.id).ok() != Some(expected) {
+            return Err(Error::InvalidResponse);
+        }
+    }
+    if game.access_token.trim().is_empty() {
+        return Err(Error::InvalidResponse);
+    }
+    result.tokens.access_token = game.access_token;
+    if game.expires_in.is_some() {
+        result.tokens.expires_at = expiry(game.expires_in)?;
+        result.tokens.expires_in = game.expires_in;
+    }
+    result.selected_profile = Some(game.selected_profile);
+    result.available_profiles.clear();
+    Ok(result)
 }
 
 #[cfg(test)]

@@ -42,6 +42,8 @@ pub(crate) struct SourcePresetInput {
     pub device_code_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_token_path: Option<String>,
 }
 
 impl SourcePresetInput {
@@ -51,9 +53,13 @@ impl SourcePresetInput {
             .as_deref()
             .map(nonempty_trimmed)
             .transpose()?;
-        for path in [&self.device_code_path, &self.token_path]
-            .into_iter()
-            .flatten()
+        for path in [
+            &self.device_code_path,
+            &self.token_path,
+            &self.game_token_path,
+        ]
+        .into_iter()
+        .flatten()
         {
             endpoint_path(path)?;
         }
@@ -176,9 +182,16 @@ pub(super) fn update(
             source.name = name;
         }
         if let Some(api_url) = api_url {
+            if source.api_url != api_url {
+                source.preset.game_token_path = None;
+            }
             source.api_url = api_url;
         }
-        if let Some(preset) = preset {
+        if let Some(mut preset) = preset {
+            // 设置页尚未暴露换票路径，修改同一来源时保留本地预设。
+            if preset.game_token_path.is_none() {
+                preset.game_token_path = source.preset.game_token_path.take();
+            }
             source.preset = preset;
         }
         Ok(source.clone())
@@ -194,4 +207,21 @@ pub(super) fn remove(directory: &Path, id: &str) -> Result<(), Error> {
         sources.remove(index);
         Ok(())
     })
+}
+
+pub(super) fn oauth_preset(
+    directory: &Path,
+    root: &str,
+    client_id: Option<&str>,
+) -> Result<Option<SourcePresetInput>, Error> {
+    let mut matches = list(directory)?.into_iter().filter(|s| {
+        s.auth_type == AuthType::OAuth
+            && s.api_url == root
+            && client_id.is_none_or(|id| s.preset.client_id.as_deref() == Some(id.trim()))
+    });
+    let first = matches.next();
+    if matches.next().is_some() {
+        return Err(Error::InvalidInput);
+    }
+    Ok(first.map(|s| s.preset))
 }

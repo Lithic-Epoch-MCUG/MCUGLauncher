@@ -10,7 +10,7 @@ use crate::{
         external_auth::{
             AuthType, Error, LoginResult, Profile, SourcePresetInput, ThirdPartySource, Tokens,
             normalized_public_root,
-            oauth::{DeviceSession, OAuth, OAuthOptions, Poll},
+            oauth::{self, DeviceSession, OAuth, OAuthOptions, Poll},
             public_client,
             session::{self, ExternalSession, LoginProfiles},
             source_id, validate_authorization_url,
@@ -45,7 +45,7 @@ pub async fn start_third_party_login(
         return Err(login_error(Error::InvalidInput));
     }
     let id = generated_id("external-auth");
-    let source = ThirdPartySource {
+    let mut source = ThirdPartySource {
         id: source_id(&api_url),
         name: name.into(),
         api_url,
@@ -92,7 +92,9 @@ pub async fn start_third_party_login(
             Ok(initial)
         }
         AuthType::OAuth => {
-            let mut device = OAuth::with_client(&source, OAuthOptions::default(), client)
+            oauth::apply_preset(app.state::<Backend>().config_dir(), &mut source)
+                .map_err(login_error)?;
+            let mut device = OAuth::with_client(&source, OAuthOptions::default(), client.clone())
                 .map_err(login_error)?
                 .begin()
                 .await
@@ -111,6 +113,7 @@ pub async fn start_third_party_login(
             let worker = external.clone();
             run_worker(external, lifetime, async move {
                 let result = poll_device(&mut device).await?;
+                let result = oauth::game_login(&client, &source, result, None).await?;
                 let (profile, tokens) = match session::login_profiles(result)? {
                     LoginProfiles::Selected(profile, tokens) => (profile, tokens),
                     LoginProfiles::Choices(profiles, tokens) => {

@@ -346,8 +346,12 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             LaunchPlayer::External(account) => {
                 launch_phase(&backend, &request.task_id, "authenticating")?;
                 online.insert(
-                    external_launch::resolve_profile(&backend.credentials, account)
-                        .map_err(io::Error::other)?,
+                    external_launch::resolve_profile(
+                        backend.config_dir(),
+                        &backend.credentials,
+                        account,
+                    )
+                    .map_err(io::Error::other)?,
                 )
             }
         };
