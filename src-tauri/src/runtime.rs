@@ -118,6 +118,7 @@ impl Data {
         let now = OffsetDateTime::now_utc()
             .format(&Rfc3339)
             .unwrap_or_default();
+        let message = crate::runtime_log::sanitize(message);
         self.log.push_back(format!("{now} {message}"));
     }
 

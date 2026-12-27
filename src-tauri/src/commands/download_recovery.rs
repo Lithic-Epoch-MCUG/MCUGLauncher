@@ -18,6 +18,7 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
+const MAX_RECORD_BYTES: u64 = 1024 * 1024;
 const DIR: &str = "pending-downloads";
 pub(super) const RETRY_PHASE: &str = "recoveryFailed";
 #[derive(Serialize, Deserialize)]
@@ -237,6 +238,12 @@ fn directory(config: &Path, create: bool) -> io::Result<PathBuf> {
 fn save(path: &Path, job: &Job) -> io::Result<File> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     serde_json::to_writer(&mut tmp, job)?;
+    if tmp.as_file().metadata()?.len() > MAX_RECORD_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "下载恢复记录超过 1 MiB，请减少可选文件后重试。",
+        ));
+    }
     tmp.as_file().sync_all()?;
     tmp.as_file().try_lock()?;
     tmp.persist_noclobber(path).map_err(|e| e.error)
@@ -321,10 +328,16 @@ impl Ticket {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "下载记录无效");
         let file = File::options().read(true).write(true).open(&path)?;
         file.try_lock()?;
-        if file.metadata()?.len() > 1024 * 1024 {
+        if file.metadata()?.len() > MAX_RECORD_BYTES {
             return Err(invalid());
         }
-        let job: Job = serde_json::from_reader(&file)?;
+        let job: Job = serde_json::from_reader(&file).map_err(|e| {
+            if e.is_io() {
+                io::Error::from(e)
+            } else {
+                invalid()
+            }
+        })?;
         let id = path
             .file_stem()
             .and_then(|s| s.to_str())
@@ -496,6 +509,12 @@ async fn restore(app: &AppHandle, path: PathBuf) {
     let (ticket, job) = match Ticket::load(path.clone()) {
         Ok(record) => record,
         Err(e) => {
+            if e.kind() != io::ErrorKind::WouldBlock {
+                backend.data.lock().unwrap().log(&format!(
+                    "下载恢复失败，已保留记录 {}：{e}",
+                    path.file_name().unwrap_or_default().to_string_lossy()
+                ));
+            }
             // On explicit retry retain the visible row even if the record became unreadable.
             if let Some(id) = path.file_stem().and_then(|value| value.to_str()) {
                 let mut data = backend.data.lock().unwrap();
@@ -608,6 +627,22 @@ pub(crate) fn start(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oversized_job_is_rejected_before_publication() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("install-pack-123.json");
+        let job = Job::Pack {
+            path: temp.path().join("pack.mrpack"),
+            destination: temp.path().join("game"),
+            fingerprint: [0; 32],
+            optional_files: vec!["a".repeat(MAX_RECORD_BYTES as usize)],
+            source_instance_id: None,
+        };
+        assert!(save(&path, &job).is_err());
+        assert_eq!(fs::read_dir(temp.path())?.count(), 0);
+        Ok(())
+    }
 
     fn example(root: &Path) -> Job {
         Job::Version {

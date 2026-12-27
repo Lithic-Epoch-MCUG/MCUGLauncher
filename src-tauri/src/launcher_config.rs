@@ -104,6 +104,8 @@ impl Default for LauncherConfig {
     }
 }
 
+mod recovery;
+
 impl LauncherConfig {
     pub(crate) fn retain_instance_selection(&mut self, catalog: &InstanceCatalogInfo) {
         if self
@@ -134,7 +136,7 @@ impl LauncherConfig {
         default_game_root: impl FnOnce() -> io::Result<PathBuf>,
     ) -> io::Result<Self> {
         let path = directory.join(FILE_NAME);
-        match Self::read(&path) {
+        match recovery::read(directory) {
             Ok(mut config) => {
                 if let Some(root) = config.legacy_root.take() {
                     if !root.is_empty() {
@@ -153,16 +155,22 @@ impl LauncherConfig {
         config.select_root(root);
         fs::create_dir_all(directory)?;
         match config.stage(directory)?.persist_noclobber(&path) {
-            Ok(_) => Ok(config),
+            Ok(_) => {
+                recovery::refresh(directory);
+                Ok(config)
+            }
             Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Self::read(&path),
             Err(error) => Err(error.error),
         }
     }
 
     pub(crate) fn save(&self, directory: &Path) -> io::Result<()> {
-        self.stage(directory)?
+        let staged = self.stage(directory)?;
+        recovery::invalidate(directory)?;
+        staged
             .persist(directory.join(FILE_NAME))
             .map_err(|error| error.error)?;
+        recovery::refresh(directory);
         Ok(())
     }
 
@@ -177,10 +185,54 @@ impl LauncherConfig {
     }
 
     fn stage(&self, directory: &Path) -> io::Result<NamedTempFile> {
-        let mut file = NamedTempFile::new_in(directory)?;
+        let mut file = recovery::stage(directory)?;
         serde_json::to_writer_pretty(file.as_file_mut(), self)?;
         file.write_all(b"\n")?;
         file.as_file().sync_all()?;
         Ok(file)
     }
+}
+
+// 锁随进程退出释放，不能删除锁文件，否则其他进程可能锁住不同的文件。
+pub(crate) struct DirectoryLock {
+    _file: fs::File,
+}
+
+pub(crate) fn lock_directory(directory: &Path) -> io::Result<DirectoryLock> {
+    let file = fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join(".mcugl.lock"))?;
+    file.try_lock()?;
+    if LauncherConfig::read(&directory.join(FILE_NAME)).is_ok() {
+        recovery::clear_pending(directory);
+    }
+    Ok(DirectoryLock { _file: file })
+}
+
+#[test]
+fn independent_directories_can_run_concurrently() -> io::Result<()> {
+    const CHILD: &str = "MCUGL_TEST_LOCK_DIRECTORY";
+    if let Some(path) = std::env::var_os(CHILD) {
+        assert!(
+            matches!(lock_directory(Path::new(&path)), Err(e) if e.kind() == io::ErrorKind::WouldBlock)
+        );
+        return Ok(());
+    }
+    let a = tempfile::tempdir()?;
+    let b = tempfile::tempdir()?;
+    let first = lock_directory(a.path())?;
+    let status = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "launcher_config::independent_directories_can_run_concurrently",
+        ])
+        .env(CHILD, a.path())
+        .status()?;
+    assert!(status.success());
+    let _other = lock_directory(b.path())?;
+    drop(first);
+    let _reopened = lock_directory(a.path())?;
+    Ok(())
 }

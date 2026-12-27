@@ -10,6 +10,7 @@ mod local_instances;
 mod model;
 mod plugins;
 mod runtime;
+mod runtime_log;
 mod schema_dto;
 mod shortcut;
 mod state;
@@ -554,6 +555,19 @@ pub fn run() {
                     return Ok(());
                 }
             };
+            match launcher_config::lock_directory(&config_dir) {
+                Ok(guard) => {
+                    app.manage(guard);
+                }
+                Err(e) => {
+                    let detail = format!(
+                        "{}\n{e}\n请关闭使用此目录的其他启动器，或通过 MCUGL_DATA_DIR 指定独立目录。",
+                        config_dir.display()
+                    );
+                    report_fatal(handle, "无法独占启动器数据目录", &detail);
+                    return Ok(());
+                }
+            }
             let default_root = || {
                 match DEVICE_OS {
                     "windows" => paths.data_dir().map(|dir| dir.join(".minecraft")),
