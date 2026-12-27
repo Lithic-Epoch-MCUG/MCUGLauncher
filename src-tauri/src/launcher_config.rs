@@ -154,29 +154,20 @@ impl LauncherConfig {
         let mut config = Self::default();
         config.select_root(root);
         fs::create_dir_all(directory)?;
-        match config.stage(directory)?.persist_noclobber(&path) {
-            Ok(_) => {
-                recovery::refresh(directory);
-                Ok(config)
-            }
-            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Self::read(&path),
-            Err(error) => Err(error.error),
+        match recovery::commit(directory, config.stage(directory)?, false) {
+            Ok(()) => Ok(config),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Self::read(&path),
+            Err(e) => Err(e),
         }
     }
 
     pub(crate) fn save(&self, directory: &Path) -> io::Result<()> {
-        let staged = self.stage(directory)?;
-        recovery::invalidate(directory)?;
-        staged
-            .persist(directory.join(FILE_NAME))
-            .map_err(|error| error.error)?;
-        recovery::refresh(directory);
-        Ok(())
+        recovery::commit(directory, self.stage(directory)?, true)
     }
 
     fn read(path: &Path) -> io::Result<Self> {
         let contents = fs::read(path)?;
-        serde_json::from_slice(&contents).map_err(|error| {
+        recovery::decode(&contents).map_err(|error| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("{}: {error}", path.display()),
