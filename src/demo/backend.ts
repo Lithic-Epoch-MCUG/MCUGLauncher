@@ -521,6 +521,7 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
     case "export_instance":
     case "import_instance":
     case "migrate_instance":
+    case "clean_game_directory":
     case "save_launch_options":
     case "save_recommendations":
     case "save_custom_sources":

@@ -19,6 +19,8 @@ use super::{
     vanilla_download::safe_component,
 };
 
+pub(crate) mod upgrade;
+
 const INDEX: &str = "modrinth.index.json";
 const MAX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_OVERRIDES_BYTES: u64 = 16 * 1024 * 1024 * 1024;
@@ -431,7 +433,7 @@ mod tests {
         assert!(allowed_download("https://cdn.modrinth.com/a").is_some());
     }
 
-    fn verified_file(path: &str) -> PackFile {
+    pub(super) fn verified_file(path: &str) -> PackFile {
         PackFile {
             path: path.into(),
             downloads: Vec::new(),
@@ -442,6 +444,48 @@ mod tests {
             },
             env: None,
         }
+    }
+
+    #[test]
+    fn upgrade_reuses_local_files_before_applying_pack_and_user_overrides() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let base = tmp.path().canonicalize()?;
+        let src = base.join("old");
+        let dst = base.join("new");
+        fs::create_dir_all(src.join("mods"))?;
+        fs::create_dir_all(src.join("config"))?;
+        fs::create_dir(&dst)?;
+        fs::write(src.join("mods/demo.jar"), b"abc")?;
+        fs::write(src.join("mods/unmanaged.jar"), b"custom")?;
+        fs::write(src.join("config/user.ini"), b"user")?;
+        let path = base.join("v2.mrpack");
+        let mut zip = ZipWriter::new(File::create(&path)?);
+        zip.start_file(INDEX, SimpleFileOptions::default())?;
+        let f = verified_file("mods/demo.jar");
+        let index = serde_json::json!({"formatVersion":1,"game":"minecraft","name":"v2","dependencies":{"minecraft":"1.21.1"},
+            "files":[{"path":f.path,"fileSize":3,"hashes":{"sha1":f.hashes.sha1,"sha512":f.hashes.sha512},"downloads":["https://cdn.modrinth.com/nonexistent"]}]});
+        serde_json::to_writer(&mut zip, &index)?;
+        for config in ["user.ini", "new.ini"] {
+            zip.start_file(
+                format!("overrides/config/{config}"),
+                SimpleFileOptions::default(),
+            )?;
+            zip.write_all(b"default")?;
+        }
+        drop(zip.finish()?);
+        let mut pack = Archive::open(&path)?;
+        let selected = HashSet::new();
+        assert_eq!(pack.reuse(&src, &dst, &selected)?, 1);
+        pack.manifest.files[0].downloads.clear();
+        pack.download_files(&dst, false, &selected, &|_, _| Ok(()))?;
+        pack.extract_overrides(&dst, &|_, _| Ok(()))?;
+        upgrade::preserve_settings(&src, &dst)?;
+        assert_eq!(fs::read(dst.join("config/user.ini"))?, b"user");
+        assert_eq!(fs::read(dst.join("config/new.ini"))?, b"default");
+        assert_eq!(fs::read(dst.join("mods/demo.jar"))?, b"abc");
+        assert!(!dst.join("mods/unmanaged.jar").exists());
+        assert!(src.join("mods/unmanaged.jar").exists());
+        Ok(())
     }
 
     #[test]

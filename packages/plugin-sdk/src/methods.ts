@@ -111,6 +111,9 @@ export const importInstance = (kernel: Kernel, args: CommandArgs<"import_instanc
 export const migrateInstance = (kernel: Kernel, args: CommandArgs<"migrate_instance">) =>
   kernel.call("migrate_instance", args);
 
+export const cleanGameDirectory = (kernel: Kernel, args: CommandArgs<"clean_game_directory">) =>
+  kernel.call("clean_game_directory", args);
+
 // --- Launch -----------------------------------------------------------------
 
 export const launchGame = (kernel: Kernel, args: CommandArgs<"launch_game">) =>
@@ -354,6 +357,7 @@ export const METHOD_NAMES = {
   export_instance: "exportInstance",
   import_instance: "importInstance",
   migrate_instance: "migrateInstance",
+  clean_game_directory: "cleanGameDirectory",
   check_updates: "checkUpdates",
   preview_updates: "previewUpdates",
   apply_updates: "applyUpdates",
@@ -444,6 +448,7 @@ export const METHOD_FUNCTIONS = {
   export_instance: exportInstance,
   import_instance: importInstance,
   migrate_instance: migrateInstance,
+  clean_game_directory: cleanGameDirectory,
   check_updates: checkUpdates,
   preview_updates: previewUpdates,
   apply_updates: applyUpdates,

@@ -1,6 +1,9 @@
 //! 启动前按本地版本清单校验游戏文件。完整时不需要访问网络。
 mod cache;
-use super::{Artifact, Assets, add_assets, invalid, read_json, safe_component, transfer_files};
+#[cfg(test)]
+use super::read_json;
+use super::{Artifact, Assets, add_assets, invalid, safe_component, transfer_files};
+use crate::core::paths::file_identity;
 use crate::core::{
     file_download::{DownloadClient, FileIntegrity, stage_file, task},
     game_launch::visit_libraries,
@@ -9,6 +12,24 @@ use crate::core::{
     paths::{is_link, validate_filename},
 };
 use cache::VerifiedFiles;
+
+/// 仅在当前启动中复用，索引被替换或平台不支持稳定文件身份时回退到完整读取。
+#[derive(Debug)]
+pub(crate) struct VerifiedAssets {
+    index: std::path::PathBuf,
+    identity: [u64; 5],
+    size: u64,
+}
+
+impl VerifiedAssets {
+    pub(crate) fn matches(&self, index: &Path) -> bool {
+        self.index == index
+            && fs::File::open(index)
+                .ok()
+                .and_then(|f| file_identity(&f, self.size))
+                == Some(self.identity)
+    }
+}
 use std::{collections::BTreeMap, fs, io, path::Path};
 
 pub(crate) fn prepare(
@@ -16,7 +37,7 @@ pub(crate) fn prepare(
     version: &VersionProfile,
     java: &JavaRuntime,
     config: &Path,
-) -> io::Result<()> {
+) -> io::Result<Option<VerifiedAssets>> {
     let client = std::sync::OnceLock::new();
     repair(root, version, java, config, &|url, dir, integrity| {
         let client = client
@@ -36,10 +57,10 @@ fn repair(
     java: &JavaRuntime,
     config: &Path,
     stage: &Stage<'_>,
-) -> io::Result<()> {
+) -> io::Result<Option<VerifiedAssets>> {
     let verified = VerifiedFiles::load(config);
     let mut files = BTreeMap::new();
-    {
+    let checked = {
         let id = version.asset_id();
         if !safe_component(id) {
             return Err(invalid("无效的资源索引 ID。"));
@@ -48,14 +69,34 @@ fn repair(
         if let Some(index) = &version.asset_index {
             ensure(root, &path, &index.artifact, &verified, stage)?;
         }
-        let assets: Assets = read_json(&path).map_err(|e| {
+        let file = fs::File::open(&path)?;
+        let size = file.metadata()?.len();
+        let identity = file_identity(&file, size);
+        let assets: Assets = serde_json::from_reader(io::BufReader::new(&file)).map_err(|e| {
+            let e = io::Error::from(e);
             io::Error::new(
                 e.kind(),
                 format!("无法读取资源索引 {}：{e}", path.display()),
             )
         })?;
+        let direct = !assets.virtual_assets && !assets.map_to_resources;
+        if direct
+            && assets
+                .objects
+                .keys()
+                .any(|name| !name.split('/').all(safe_component))
+        {
+            return Err(invalid("资源索引包含无效的路径。"));
+        }
         add_assets(root, assets, &mut files)?;
-    }
+        identity
+            .filter(|before| direct && file_identity(&file, size) == Some(*before))
+            .map(|identity| VerifiedAssets {
+                index: crate::core::java_runtime::strip_verbatim_prefix(&path),
+                identity,
+                size,
+            })
+    };
     if let Some(client_jar) = &version.client {
         let jar = &version.jar;
         files.insert(
@@ -81,7 +122,7 @@ fn repair(
         |_| task::check(),
     )?;
     verified.save(config);
-    Ok(())
+    Ok(checked)
 }
 
 fn ensure(
@@ -358,3 +399,34 @@ mod tests {
 
 #[cfg(test)]
 mod live_launch;
+
+#[test]
+fn modern_index_receipt_expires_on_change_and_excludes_legacy() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let dir = root.join("versions/demo");
+    fs::create_dir_all(&dir)?;
+    fs::create_dir_all(root.join("assets/indexes"))?;
+    let path = root.join("assets/indexes/demo.json");
+    fs::write(&path, r#"{"objects":{}}"#)?;
+    fs::write(
+        dir.join("demo.json"),
+        r#"{"id":"demo","mainClass":"Main","assets":"demo"}"#,
+    )?;
+    let version = VersionProfile::resolve(&root.join("versions"), "demo")?;
+    let java = JavaRuntime {
+        executable: "java".into(),
+        major: 21,
+        arch: "amd64".into(),
+        vendor: String::new(),
+        os_version: String::new(),
+    };
+    let checked = prepare(root, &version, &java, root)?;
+    if let Some(check) = &checked {
+        assert!(check.matches(&path));
+    }
+    fs::write(&path, r#"{"objects":{},"virtual":true}"#)?;
+    assert!(checked.is_none_or(|v| !v.matches(&path)));
+    assert!(prepare(root, &version, &java, root)?.is_none());
+    Ok(())
+}

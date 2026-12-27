@@ -1,5 +1,6 @@
 //! 根据版本 ID 准备原版游戏文件。由后台任务调用。
 
+pub(crate) mod cleanup;
 pub(crate) mod repair;
 
 use std::{
@@ -58,6 +59,10 @@ struct AssetIndex {
 
 #[derive(Deserialize)]
 struct Assets {
+    #[serde(default, rename = "virtual")]
+    virtual_assets: bool,
+    #[serde(default)]
+    map_to_resources: bool,
     objects: BTreeMap<String, Asset>,
 }
 

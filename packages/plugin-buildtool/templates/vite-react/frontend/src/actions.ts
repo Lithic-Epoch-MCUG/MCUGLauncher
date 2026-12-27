@@ -274,6 +274,13 @@ export const ACTIONS: Action[] = [
     fields: [text("path", "path", "D:\\exports\\my-instance.zip"), text("displayName", "displayName", "Imported")],
   },
   {
+    id: "clean_game_directory",
+    command: "clean_game_directory",
+    group: "instances",
+    title: "检查游戏目录清理项",
+    fields: [instanceId(), flag("apply", "apply"), flag("includeLibraries", "includeLibraries")],
+  },
+  {
     id: "migrate_instance",
     command: "migrate_instance",
     group: "instances",
@@ -592,7 +599,7 @@ export const ACTIONS: Action[] = [
     group: "content",
     title: "预览整合包",
     note: "先用 pick_file 选中整合包文件，再把路径粘过来。",
-    fields: [text("path", "path", "D:\\packs\\modpack.zip")],
+    fields: [text("path", "path", "D:\\packs\\modpack.zip"), text("sourceInstanceId", "sourceInstanceId", "可选，升级来源实例")],
   },
   {
     id: "confirm_pack",

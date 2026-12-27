@@ -20,7 +20,7 @@ use crate::{
         external_auth::{injector, launch as external_launch},
         game_launch::{
             LaunchLog, LaunchOptions, PlayerProfile, apply_window_title, diagnose_crash_log,
-            offline_profile, prepare_launch, resolve_memory_mb, sanitize_window_title,
+            offline_profile, prepare_verified_launch, resolve_memory_mb, sanitize_window_title,
             system_memory,
         },
         launch_profile::VersionProfile,
@@ -336,9 +336,32 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             &backend.config_dir().join("java-runtimes"),
             &game_roots,
         )?;
+        let memory = system_memory();
+        let (ram_mb, detected_mem) = resolve_memory_mb(
+            request.settings.auto_memory,
+            request.settings.ram_mb,
+            &request.loader,
+            memory,
+        );
+        if let Some(mem) = detected_mem {
+            backend.data.lock().unwrap().log(&format!(
+                "自动分配内存：已为 {} 分配 {} MB（系统可用 {} MB / 总计 {} MB）",
+                request.name, ram_mb, mem.available_mb, mem.total_mb
+            ));
+        }
+        for warning in crate::core::launch_environment::check(
+            root,
+            &request.instance,
+            java.major,
+            version.required_java(),
+            ram_mb,
+            memory,
+        )? {
+            backend.data.lock().unwrap().log(&warning);
+        }
         let natives_fallback = backend.config_dir().join("natives");
         launch_phase(&backend, &request.task_id, "preparingFiles")?;
-        crate::core::vanilla_download::repair::prepare(
+        let checked = crate::core::vanilla_download::repair::prepare(
             root,
             &version,
             &java,
@@ -374,19 +397,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
                 )
             }
         };
-        let (ram_mb, detected_mem) = resolve_memory_mb(
-            request.settings.auto_memory,
-            request.settings.ram_mb,
-            &request.loader,
-            system_memory(),
-        );
-        if let Some(mem) = detected_mem {
-            backend.data.lock().unwrap().log(&format!(
-                "自动分配内存：已为 {} 分配 {} MB（系统可用 {} MB / 总计 {} MB）",
-                request.name, ram_mb, mem.available_mb, mem.total_mb
-            ));
-        }
-        prepare_launch(
+        prepare_verified_launch(
             &version,
             LaunchOptions {
                 root,
@@ -404,6 +415,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
                 full_screen: request.settings.full_screen,
                 auto_chinese: request.settings.auto_chinese,
             },
+            checked,
         )
     })();
 

@@ -354,9 +354,18 @@ impl PreparedLaunch {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn prepare_launch(
     version: &VersionProfile,
     options: LaunchOptions<'_>,
+) -> io::Result<PreparedLaunch> {
+    prepare_verified_launch(version, options, None)
+}
+
+pub(crate) fn prepare_verified_launch(
+    version: &VersionProfile,
+    options: LaunchOptions<'_>,
+    checked: Option<super::vanilla_download::repair::VerifiedAssets>,
 ) -> io::Result<PreparedLaunch> {
     let extra_jvm = parse_jvm_arguments(options.jvm_arguments)?;
     let platform = platform();
@@ -375,7 +384,13 @@ pub(crate) fn prepare_launch(
             "资源索引 ID 无效。",
         ));
     }
-    let game_assets = prepare_assets(&assets, index_id, &root)?;
+    let game_assets = if checked.is_some_and(|check| {
+        check.matches(&assets.join("indexes").join(format!("{index_id}.json")))
+    }) {
+        assets.clone()
+    } else {
+        prepare_assets(&assets, index_id, &root)?
+    };
     let mut jars = Vec::new();
     visit_libraries(version, &root, options.java, |path, _, native| {
         if native {

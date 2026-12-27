@@ -41,6 +41,7 @@ pub(crate) struct PackPlan {
     settings_revision: u64,
     profile: String,
     optional_paths: Vec<String>,
+    source_instance_id: Option<String>,
     submission: Option<PackSubmission>,
 }
 
@@ -65,6 +66,7 @@ impl PackPlan {
 pub async fn preview_pack(
     backend: State<'_, Backend>,
     path: String,
+    source_instance_id: Option<String>,
 ) -> Result<PackPreviewInfo, ApiError> {
     let (path, fingerprint, name, request, optional_files) =
         tauri::async_runtime::spawn_blocking(move || {
@@ -116,6 +118,9 @@ pub async fn preview_pack(
     let now = OffsetDateTime::now_utc();
     let (settings_revision, root) = {
         let data = backend.data.lock().unwrap();
+        if let Some(id) = &source_instance_id {
+            super::instance_mods::registered_instance_path(&data, id)?;
+        }
         plans.retain(|_, plan| plan.retained(now, &data.tasks));
         (
             data.revisions.settings,
@@ -136,6 +141,7 @@ pub async fn preview_pack(
             settings_revision,
             profile,
             optional_paths,
+            source_instance_id,
             submission: None,
         },
     );
@@ -321,6 +327,7 @@ pub(super) fn submit_pack(
             fingerprint: plan.fingerprint,
             destination: destination.clone(),
             optional_files: selected_optional.clone(),
+            source_instance_id: plan.source_instance_id.clone(),
         },
     )?;
     let id = ticket.id.clone();
@@ -543,7 +550,7 @@ pub(super) fn install_archive(
     backend: &Backend,
     archive_path: &Path,
     owner_fingerprint: [u8; 32],
-    expected_archive_fingerprint: Option<[u8; 32]>,
+    plan: Option<&PackPlan>,
     destination: &Path,
     task_id: &str,
     optional_files: &[String],
@@ -551,17 +558,38 @@ pub(super) fn install_archive(
     let report = |phase: &str, progress| report_install(backend, task_id, phase, progress);
     report("readingPack", None).map_err(install_error)?;
     let mut pack = Archive::open(archive_path).map_err(install_error)?;
-    if let Some(expected) = expected_archive_fingerprint
-        && pack.fingerprint != expected
+    if let Some(expected) = plan
+        && pack.fingerprint != expected.fingerprint
     {
         return Err(download_error("CONFLICT", "整合包自预览后已发生变化。"));
     }
     let request = VersionInstall::from_pack(&pack.manifest.dependencies)?;
     let profile = request.profile();
+    let source = if let Some(id) = plan.and_then(|p| p.source_instance_id.as_deref()) {
+        let path =
+            super::instance_mods::registered_instance_path(&backend.data.lock().unwrap(), id)?;
+        let old = crate::core::instance_files::Instance::open(&path).map_err(install_error)?;
+        if destination.starts_with(old.versions().parent().unwrap()) {
+            return Err(download_error("CONFLICT", "请将新版安装到原游戏目录之外。"));
+        }
+        Some(old.game)
+    } else {
+        None
+    };
     let staged = prepare_stage(destination, task_id, &owner_fingerprint).map_err(install_error)?;
     let root = game_root(&staged).map_err(install_error)?;
     let downloads_complete = downloads_ready(&staged).map_err(install_error)?;
     let selected: HashSet<String> = optional_files.iter().cloned().collect();
+    if let Some(old) = &source
+        && !downloads_complete
+    {
+        let count = pack.reuse(old, &root, &selected).map_err(install_error)?;
+        backend
+            .data
+            .lock()
+            .unwrap()
+            .log(&format!("整合包升级复用 {count} 个已校验文件。"));
+    }
     pack.download_files(&root, downloads_complete, &selected, &report)
         .map_err(install_error)?;
     if !downloads_complete {
@@ -579,6 +607,10 @@ pub(super) fn install_archive(
                 };
                 report(phase, progress)
             })
+            .map_err(install_error)?;
+    }
+    if let Some(old) = source {
+        crate::core::modrinth_pack::upgrade::preserve_settings(&old, &root)
             .map_err(install_error)?;
     }
     report("committing", None).map_err(install_error)?;
@@ -605,7 +637,7 @@ fn run_pack(
         backend,
         &plan.path,
         plan.fingerprint,
-        Some(plan.fingerprint),
+        Some(&plan),
         destination,
         task_id,
         optional_files,
