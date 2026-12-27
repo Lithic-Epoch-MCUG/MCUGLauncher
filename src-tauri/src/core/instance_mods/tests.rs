@@ -296,12 +296,9 @@ fn prelaunch_report_distinguishes_conflicts_missing_and_disabled() {
         .unwrap()
         .report("demo".into());
     assert!(changed.issues.iter().all(|i| i.kind != "disabled"));
-    assert!(
-        changed
-            .issues
-            .iter()
-            .any(|i| i.kind == "duplicate" && i.files == ["lib.jar", "lib2.jar"])
-    );
+    assert!(changed.issues.iter().any(|i| i.kind == "duplicate"
+        && i.severity == "warning"
+        && i.files == ["lib.jar", "lib2.jar"]));
     assert!(
         changed
             .issues

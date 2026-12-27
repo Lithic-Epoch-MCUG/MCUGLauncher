@@ -250,6 +250,19 @@ pub(crate) fn scan(root: &Path) -> io::Result<InstanceCatalogInfo> {
     })
 }
 
+/// 在改写实例标识前解析游戏版本，避免把新显示名当作 Minecraft 版本。
+pub(crate) fn rename_metadata(meta: &mut serde_json::Value, name: &str) -> io::Result<()> {
+    let parsed: VersionMetadata = serde_json::from_value(meta.clone())?;
+    if non_empty(parsed.client_version.as_deref()).is_none() && parsed.inherits_from.is_none() {
+        let version = resolve_minecraft_version(&parsed);
+        if looks_like_mc_version(&version) {
+            meta["clientVersion"] = version.into();
+        }
+    }
+    meta["id"] = name.into();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

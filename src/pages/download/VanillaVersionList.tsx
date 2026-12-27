@@ -2,6 +2,7 @@ import { AppInput } from '../../components/AppInput';
 import SvgIcon from '../../components/SvgIcon';
 import cubeIcon from '../../assets/icons/ui/cube.svg';
 import chevronRightIcon from '../../assets/icons/ui/chevron-right.svg';
+import refreshIcon from '../../assets/icons/ui/refresh.svg';
 import type { VanillaVersionInfo } from '../../types/launcher';
 import { useI18n } from '../../i18n';
 import { formatVanillaReleaseTime, useVanillaReleaseTimeShown } from '../../shell/releaseTimePreference';
@@ -26,7 +27,6 @@ interface VanillaVersionListProps {
     open: Record<string, boolean>;
     onToggle: (key: string) => void;
     onPick: (item: VanillaVersionInfo) => void;
-    hint: string;
 }
 
 /** 原版版本列表：三个抽屉（正式版 / 快照版 / 远古版），按 Wiki 主题分组。 */
@@ -38,7 +38,6 @@ export default function VanillaVersionList({
     open,
     onToggle,
     onPick,
-    hint,
 }: VanillaVersionListProps) {
     const { t } = useI18n();
     const showReleaseTime = useVanillaReleaseTimeShown();
@@ -51,8 +50,15 @@ export default function VanillaVersionList({
                     value={query}
                     onChange={(event) => onQueryChange(event.target.value)}
                 />
-                <button type="button" className="btn ghost" onClick={onRefresh}>
-                    {t('download.refresh')}
+                <button
+                    type="button"
+                    className="dl-icon-btn vn-refresh-btn"
+                    aria-label={t('download.refresh')}
+                    data-tip={t('download.refresh')}
+                    data-tip-side="left"
+                    onClick={onRefresh}
+                >
+                    <SvgIcon src={refreshIcon} />
                 </button>
             </div>
 
@@ -105,8 +111,6 @@ export default function VanillaVersionList({
                     );
                 })}
             </div>
-
-            <p className="muted">{hint}</p>
         </div>
     );
 }

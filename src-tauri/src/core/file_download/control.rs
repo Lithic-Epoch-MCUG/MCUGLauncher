@@ -17,6 +17,7 @@ struct Window {
     limit: usize,
     successes: usize,
     failures: usize,
+    backoff: u32,
     until: Instant,
     touched: Instant,
 }
@@ -27,6 +28,7 @@ impl Window {
             limit: 4,
             successes: 0,
             failures: 0,
+            backoff: 0,
             until: now,
             touched: now,
         }
@@ -39,11 +41,18 @@ impl Window {
             if failed {
                 self.failures += 1;
                 if self.failures >= 3 {
-                    self.until = self.until.max(now + Duration::from_secs(5));
+                    // 同一冷却窗口内并发失败只计一次，避免短时故障放大。
+                    if now >= self.until {
+                        self.until = now + Duration::from_secs(5 << self.backoff);
+                        self.backoff = (self.backoff + 1).min(3);
+                    }
                     self.failures = 0;
                 }
             }
         } else if success {
+            if now >= self.until {
+                self.backoff = 0;
+            }
             self.failures = 0;
             self.successes += 1;
             if self.successes >= self.limit {
@@ -373,5 +382,21 @@ mod tests {
             .hosts
             .remove(&origin(primary).unwrap());
         job.join().unwrap();
+    }
+}
+
+#[test]
+fn consecutive_outages_back_off_until_recovered() {
+    let mut now = Instant::now();
+    let mut window = Window::new(now);
+    for (round, delay) in [5, 10, 20, 40, 40, 5].into_iter().enumerate() {
+        for _ in 0..3 {
+            window.observe(now, true, false, false);
+        }
+        assert_eq!(window.until - now, Duration::from_secs(delay));
+        now = window.until;
+        if round == 4 {
+            window.observe(now, false, true, false);
+        }
     }
 }

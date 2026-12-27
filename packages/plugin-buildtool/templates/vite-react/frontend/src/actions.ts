@@ -267,6 +267,27 @@ export const ACTIONS: Action[] = [
     fields: [instanceId(), text("path", "path", "D:\\exports\\my-instance.zip"), flag("servers", "servers"), flag("saves", "saves")],
   },
   {
+    id: "import_instance",
+    command: "import_instance",
+    group: "instances",
+    title: "导入实例",
+    fields: [text("path", "path", "D:\\exports\\my-instance.zip"), text("displayName", "displayName", "Imported")],
+  },
+  {
+    id: "clean_game_directory",
+    command: "clean_game_directory",
+    group: "instances",
+    title: "检查游戏目录清理项",
+    fields: [instanceId(), flag("apply", "apply"), flag("includeLibraries", "includeLibraries")],
+  },
+  {
+    id: "migrate_instance",
+    command: "migrate_instance",
+    group: "instances",
+    title: "迁移实例",
+    fields: [instanceId(), text("targetRoot", "targetRoot", "D:\\Games"), text("displayName", "displayName", "Migrated"), flag("saves", "saves"), flag("servers", "servers")],
+  },
+  {
     id: "preview_uninstall",
     command: "preview_uninstall",
     group: "instances",
@@ -592,7 +613,7 @@ export const ACTIONS: Action[] = [
     group: "content",
     title: "预览整合包",
     note: "先用 pick_file 选中整合包文件，再把路径粘过来。",
-    fields: [text("path", "path", "D:\\packs\\modpack.zip")],
+    fields: [text("path", "path", "D:\\packs\\modpack.zip"), text("sourceInstanceId", "sourceInstanceId", "可选，升级来源实例")],
   },
   {
     id: "confirm_pack",

@@ -12,6 +12,7 @@ pub(crate) mod instance_files;
 pub(crate) mod instance_mods;
 pub mod java_install;
 pub mod java_runtime;
+pub(crate) mod launch_environment;
 pub(crate) mod launch_profile;
 mod loader_install;
 pub(crate) mod local_files;

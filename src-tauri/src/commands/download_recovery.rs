@@ -41,6 +41,8 @@ pub(super) enum Job {
         destination: PathBuf,
         #[serde(default)]
         optional_files: Vec<String>,
+        #[serde(default)]
+        source_instance_id: Option<String>,
     },
     OnlinePack {
         version: Box<ModVersion>,
@@ -147,6 +149,7 @@ impl Job {
                 destination,
                 fingerprint,
                 optional_files,
+                source_instance_id,
             } => {
                 if modrinth_pack::recover_published(
                     &backend,
@@ -175,6 +178,7 @@ impl Job {
                 let preview = modrinth_pack::preview_pack(
                     app.state(),
                     path.to_str().ok_or_else(invalid)?.to_owned(),
+                    source_instance_id,
                 )
                 .await?;
                 modrinth_pack::submit_pack(
@@ -776,6 +780,7 @@ mod tests {
                     destination: temp.path().join("game"),
                     fingerprint: [17; 32],
                     optional_files: vec!["mods/opt.jar".into()],
+                    source_instance_id: Some("local:old".into()),
                 },
             )
             .unwrap(),
@@ -784,6 +789,7 @@ mod tests {
         let Job::Pack {
             fingerprint,
             optional_files,
+            source_instance_id,
             ..
         } = job
         else {
@@ -791,5 +797,6 @@ mod tests {
         };
         assert_eq!(fingerprint, [17; 32]);
         assert_eq!(optional_files, vec!["mods/opt.jar"]);
+        assert_eq!(source_instance_id.as_deref(), Some("local:old"));
     }
 }

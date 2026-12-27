@@ -1,4 +1,4 @@
-//! 仅复用最近一次成功启动准备中验证过的大文件。缓存丢失或不可写不影响启动。
+//! 跨实例复用已验证的大文件，文件身份或摘要变化时重新校验。缓存丢失或不可写不影响启动。
 use crate::core::file_download::{FileIntegrity, verify_file, verify_open_file};
 use crate::core::paths::file_identity as identity;
 use serde::{Deserialize, Serialize};
@@ -70,10 +70,13 @@ impl VerifiedFiles {
     }
 
     pub(super) fn save(self, config: &Path) {
-        let entries = self.current.into_inner().unwrap();
-        if entries == self.previous {
+        let mut entries = self.current.into_inner().unwrap();
+        if entries.is_subset(&self.previous) {
             return;
         }
+        // 预留空间给其他实例。达到上限时优先保存本次使用的条目。
+        let spare = 16_000usize.saturating_sub(entries.len());
+        entries.extend(self.previous.into_iter().take(spare));
         let Ok(data) = serde_json::to_vec(&entries) else {
             return;
         };
@@ -94,6 +97,21 @@ mod tests {
     use super::*;
     use sha1::{Digest, Sha1};
     use std::io::Write;
+
+    #[test]
+    fn alternating_instances_keep_both_verified_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in [1, 2, 1] {
+            let cache = VerifiedFiles::load(dir.path());
+            cache.current.lock().unwrap().insert(Entry {
+                sha1: format!("{n:040x}"),
+                size: MIN_SIZE,
+                identity: [n; 5],
+            });
+            cache.save(dir.path());
+        }
+        assert_eq!(VerifiedFiles::load(dir.path()).previous.len(), 2);
+    }
 
     #[test]
     fn persisted_results_require_same_checksum_and_unchanged_file() -> io::Result<()> {

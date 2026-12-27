@@ -16,6 +16,8 @@ mod control;
 mod mirrors;
 mod segments;
 pub(crate) mod task;
+#[cfg(test)]
+mod weak_network;
 pub(crate) use segments::init_cache;
 
 pub struct DownloadClient {

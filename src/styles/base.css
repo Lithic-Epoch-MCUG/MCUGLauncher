@@ -12,6 +12,13 @@ body,
   margin: 0;
 }
 
+/* 系统未提供默认圆角、由后端启用透明窗口时，让文档底层透出以便 .shell 绘制抗锯齿圆角 */
+:root[data-window-corners="custom"],
+:root[data-window-corners="custom"] body,
+:root[data-window-corners="custom"] #root {
+  background: transparent;
+}
+
 body {
   font-family: var(--font-ui), sans-serif;
   font-size: 14px;

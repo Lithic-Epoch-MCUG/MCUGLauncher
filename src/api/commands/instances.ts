@@ -23,6 +23,18 @@ export const cloneInstance = (instanceId: string, displayName: string, saves = f
 export const exportInstance = (instanceId: string, path: string, servers = false, saves = false) =>
   call<SavedInfo>("export_instance", { instanceId, path, servers, saves });
 
+/** 将可信的单实例 ZIP 导入当前游戏目录。 */
+export const importInstance = (path: string, displayName: string) =>
+  call<SavedInfo>("import_instance", { path, displayName });
+
+/** 迁移至已登记的其他游戏目录，保留源实例。 */
+export const migrateInstance = (instanceId: string, targetRoot: string, displayName: string, saves = false, servers = false) =>
+  call<SavedInfo>("migrate_instance", { instanceId, targetRoot, displayName, saves, servers });
+
+/** 默认仅检查，实际清理需宿主再次确认。 */
+export const cleanGameDirectory = (instanceId: string, apply = false, includeLibraries = false) =>
+  call<SavedInfo>("clean_game_directory", { instanceId, apply, includeLibraries });
+
 /** 检查受管内容和通过文件哈希识别的手动模组更新。 */
 export const checkUpdates = (instanceId: string) => call<ContentUpdatesInfo>("check_updates", { instanceId });
 
