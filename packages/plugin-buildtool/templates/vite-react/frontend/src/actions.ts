@@ -346,6 +346,20 @@ export const ACTIONS: Action[] = [
     fields: [accountId()],
   },
   {
+    id: "upload_microsoft_skin",
+    command: "upload_microsoft_skin",
+    group: "accounts",
+    title: "上传微软账号皮肤",
+    fields: [accountId(), text("data_url", "PNG data URL", "data:image/png;base64,..."), text("variant", "classic / slim", "classic")],
+  },
+  {
+    id: "reset_microsoft_skin",
+    command: "reset_microsoft_skin",
+    group: "accounts",
+    title: "恢复微软账号默认皮肤",
+    fields: [accountId()],
+  },
+  {
     id: "set_offline_skin",
     command: "set_offline_skin",
     group: "accounts",

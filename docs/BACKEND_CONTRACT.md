@@ -106,6 +106,8 @@ const overview = await call<ResourceSnapshot<LauncherOverview>>("get_overview");
 | `add_offline_account` | `player` | `SavedInfo` | 创建离线账号。成功时 `changed` 包含 `accounts`，`entityIds` 包含新账号 ID |
 | `forget_account` | `accountId` | `SavedInfo` | 按稳定 ID 移除账号，并清空被删除账号的当前选择。微软账号同时移除系统凭据。未知账号返回 `NOT_FOUND` |
 | `set_offline_skin` | `path` | `AvatarInfo` | 设置/清除本地皮肤，推送 `avatar` |
+| `upload_microsoft_skin` | `accountId`, `dataUrl`, `variant` | `boolean` | 宿主确认后上传静态 PNG（≤ 1 MiB，64×64 支持 classic/slim，64×32 仅 classic）。成功值表示磁盘缓存是否同步，远端失败返回错误 |
+| `reset_microsoft_skin` | `accountId` | `boolean` | 宿主确认后恢复微软角色默认皮肤，返回语义同上传。两项操作仅在目标账号激活时推送 `avatar` |
 
 `read_cape` 优先使用当前账号的状态缓存，再检查按账号保存的进程内缓存和有效的 Mojang 头像披风缓存。`refresh: true` 绕过这些缓存，使用现有微软凭据读取 Minecraft Java 档案，选择 `capes` 中处于 `ACTIVE` 的有效图片地址。网络请求在全局状态锁外进行。缺少有效账号时返回 `NOT_FOUND`，网络异常返回可重试的 `NETWORK_ERROR`。
 

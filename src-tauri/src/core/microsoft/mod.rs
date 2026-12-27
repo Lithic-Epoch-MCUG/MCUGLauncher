@@ -1,5 +1,6 @@
 mod auth;
 mod session;
+pub(crate) mod skin;
 pub(crate) mod store;
 mod xbox;
 
@@ -123,11 +124,25 @@ pub(crate) fn resolve_profile(
     store: &CredentialStore,
     account: &crate::model::AccountInfo,
 ) -> Result<PlayerProfile, Error> {
+    resolve_token(store, account, false)
+}
+
+fn resolve_token(
+    store: &CredentialStore,
+    account: &crate::model::AccountInfo,
+    force: bool,
+) -> Result<PlayerProfile, Error> {
     let uuid = store::uuid(account)?.to_owned();
     let token = cached_or_refresh(
         store,
         &account.id,
-        || store.read_minecraft(&account.id),
+        || {
+            if force {
+                Ok(None)
+            } else {
+                store.read_minecraft(&account.id)
+            }
+        },
         || {
             let refresh = store.read_refresh(&account.id)?;
             let client = client()?;

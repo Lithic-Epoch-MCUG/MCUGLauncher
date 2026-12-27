@@ -36,6 +36,7 @@ export class DemoApiError extends Error {
 }
 
 const state: DemoState = createDemoState();
+const onlineSkins = new Map<string, DemoState["avatar"]>();
 const externalSessions = new Map<string, LoginSessionInfo>();
 const loginSources = new Map<string, LoginSourceInfo>();
 
@@ -174,6 +175,8 @@ const DEMO_METHODS = [
   "backup_saves", "list_instance_saves", "list_save_backups", "restore_save", "queue_content_version", "preview_pack", "confirm_pack",
   "save_recommendations", "save_custom_sources", "use_data_sources", "remove_game_root",
   "set_offline_skin",
+  "upload_microsoft_skin",
+  "reset_microsoft_skin",
 ];
 
 export async function demoInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -207,7 +210,15 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
     case "refresh_community":
       return snapshot(state.community) as T;
     case "read_avatar":
-      return { ...state.avatar } as T;
+      return { ...(onlineSkins.get(text(args, "accountId") || state.overview.activeAccountId || "") ?? state.avatar) } as T;
+    case "upload_microsoft_skin":
+    case "reset_microsoft_skin": {
+      const account = state.accounts.find((item) => item.id === text(args, "accountId") && item.kind === "microsoft");
+      if (!account) throw new DemoApiError("微软账号不存在。");
+      const image = command === "upload_microsoft_skin" ? text(args, "dataUrl") : "";
+      onlineSkins.set(account.id, { image, player: account.player, label: account.player, account: account.kind, fallback: !image });
+      return true as T;
+    }
     case "read_cape":
       return null as T;
     case "export_skin":

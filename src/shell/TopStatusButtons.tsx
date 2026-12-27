@@ -306,7 +306,10 @@ export default function TopStatus() {
     const newlyFailed = failedTasks.filter((task) => !prevFailedIdsRef.current?.has(task.id));
     prevFailedIdsRef.current = currentFailedIds;
 
-    setUnseenFailedIds((prev) => prev.filter((id) => currentFailedIds.has(id)));
+    setUnseenFailedIds((prev) => {
+      const remaining = prev.filter((id) => currentFailedIds.has(id));
+      return remaining.length === prev.length ? prev : remaining;
+    });
     if (newlyFailed.length === 0) return;
 
     const latest = newlyFailed[0];

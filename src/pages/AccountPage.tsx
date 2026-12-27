@@ -591,6 +591,11 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                   modeLabel={modeLabel}
                   onSelectAccount={selectAccount}
                   onRefreshSkin={refreshAccountSkin}
+                  onSkinChanged={async (account) => {
+                    const updated = await accounts.readAvatar({ accountId: account.id });
+                    storeAccountAvatar(account.id, updated);
+                    if (account.id === activeAccount?.id) await refreshAvatar();
+                  }}
                   onCopyUuid={copyUuid}
                   onDeleteAccount={setDeleteTarget}
                   onChooseOfflineSkin={chooseSkin}

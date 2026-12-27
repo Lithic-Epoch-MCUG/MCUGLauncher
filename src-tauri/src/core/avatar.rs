@@ -11,7 +11,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant, SystemTime},
@@ -82,6 +82,7 @@ struct CachedMicrosoftSkin {
 pub struct AvatarCache {
     external: external::ExternalCache,
     skin: Mutex<Option<CachedSkin>>,
+    profile_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     microsoft: Mutex<HashMap<String, CachedMicrosoftSkin>>,
 }
 
@@ -143,6 +144,42 @@ impl AvatarCache {
         }
     }
 
+    fn profile_lock(&self, uuid: &str) -> Arc<Mutex<()>> {
+        self.profile_locks
+            .lock()
+            .unwrap()
+            .entry(uuid.to_owned())
+            .or_default()
+            .clone()
+    }
+
+    // Serialize cache writes with any fetch started before the remote change.
+    pub(crate) fn apply_microsoft_skin(
+        &self,
+        dir: &Path,
+        uuid: &str,
+        bytes: Option<&[u8]>,
+    ) -> bool {
+        let lock = self.profile_lock(uuid);
+        let _guard = lock.lock().unwrap();
+        let path = microsoft_skin_path(dir, uuid);
+        let persisted = match bytes {
+            Some(png) => write_skin_atomically(&path, png).is_ok(),
+            None => match fs::remove_file(path) {
+                Ok(()) => true,
+                Err(e) => e.kind() == io::ErrorKind::NotFound,
+            },
+        };
+        let cape = self
+            .microsoft
+            .lock()
+            .unwrap()
+            .get(uuid)
+            .and_then(|entry| entry.cape_data_url.clone());
+        self.store_microsoft(uuid, bytes.map(encode_png_data_url), cape);
+        persisted
+    }
+
     fn resolve_microsoft(
         &self,
         player: &str,
@@ -150,6 +187,8 @@ impl AvatarCache {
         data_dir: Option<&Path>,
         force_refresh: bool,
     ) -> AvatarInfo {
+        let lock = self.profile_lock(uuid);
+        let _guard = lock.lock().unwrap();
         // 1. 进程内缓存命中（成功项在 TTL 内直接返回；失败项在冷却期内避免反复卡网络）
         if !force_refresh && let Some(cached) = self.microsoft.lock().unwrap().get(uuid).cloned() {
             let ttl = if cached.data_url.is_some() {
@@ -691,6 +730,29 @@ fn io_save_error(prefix: &str, error: io::Error) -> SkinSaveError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn online_skin_update_and_reset_preserve_cape() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = AvatarCache::default();
+        let uuid = "0123456789abcdef0123456789abcdef";
+        let id = format!("microsoft:{uuid}");
+        let skin = fake_skin_png(64, 64);
+        cache.store_microsoft(uuid, None, Some("cape".into()));
+        assert!(cache.apply_microsoft_skin(dir.path(), uuid, Some(&skin)));
+        assert_eq!(
+            fs::read(microsoft_skin_path(dir.path(), uuid)).unwrap(),
+            skin
+        );
+        assert_eq!(
+            cache.resolve_microsoft("Test", uuid, None, false).image,
+            encode_png_data_url(&skin)
+        );
+        assert!(cache.apply_microsoft_skin(dir.path(), uuid, None));
+        assert!(!microsoft_skin_path(dir.path(), uuid).exists());
+        assert!(cache.resolve_microsoft("Test", uuid, None, false).fallback);
+        assert_eq!(cache.cached_cape(&id).as_deref(), Some("cape"));
+    }
 
     fn fake_skin_png(width: u32, height: u32) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(40);

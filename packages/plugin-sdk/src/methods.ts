@@ -53,6 +53,12 @@ export const readCape = (kernel: Kernel, args?: CommandArgs<"read_cape">) =>
 export const exportSkin = (kernel: Kernel, args: CommandArgs<"export_skin">) =>
   kernel.call("export_skin", args);
 
+export const uploadMicrosoftSkin = (kernel: Kernel, args: CommandArgs<"upload_microsoft_skin">) =>
+  kernel.call("upload_microsoft_skin", args);
+
+export const resetMicrosoftSkin = (kernel: Kernel, args: CommandArgs<"reset_microsoft_skin">) =>
+  kernel.call("reset_microsoft_skin", args);
+
 export const setOfflineSkin = (kernel: Kernel, args: CommandArgs<"set_offline_skin">) =>
   kernel.call("set_offline_skin", args);
 
@@ -316,6 +322,8 @@ export const METHOD_NAMES = {
   add_offline_account: "addOfflineAccount",
   select_account: "selectAccount",
   forget_account: "forgetAccount",
+  upload_microsoft_skin: "uploadMicrosoftSkin",
+  reset_microsoft_skin: "resetMicrosoftSkin",
   set_offline_skin: "setOfflineSkin",
   save_settings: "saveSettings",
   remove_game_root: "removeGameRoot",
@@ -407,6 +415,8 @@ export const METHOD_FUNCTIONS = {
   add_offline_account: addOfflineAccount,
   select_account: selectAccount,
   forget_account: forgetAccount,
+  upload_microsoft_skin: uploadMicrosoftSkin,
+  reset_microsoft_skin: resetMicrosoftSkin,
   set_offline_skin: setOfflineSkin,
   save_settings: saveSettings,
   remove_game_root: removeGameRoot,

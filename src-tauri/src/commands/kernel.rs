@@ -48,6 +48,8 @@ pub const METHODS: &[&str] = &[
     "select_account",
     "forget_account",
     "set_offline_skin",
+    "upload_microsoft_skin",
+    "reset_microsoft_skin",
     "save_settings",
     "remove_game_root",
     "scan_java",
@@ -243,7 +245,7 @@ mod tests {
 
     #[test]
     fn manifest_only_lists_real_methods() {
-        assert_eq!(METHODS.len(), 82);
+        assert_eq!(METHODS.len(), 84);
         assert!(
             METHODS.windows(4).any(
                 |methods| methods == ["read_avatar", "read_cape", "export_skin", "start_login"]
