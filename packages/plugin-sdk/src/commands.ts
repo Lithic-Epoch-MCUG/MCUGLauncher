@@ -1,5 +1,5 @@
 /**
- * The 79 kernel methods plus the host management commands, with their
+ * The 81 kernel methods plus the host management commands, with their
  * argument and result types.
  *
  * Invoke names stay snake_case and arguments stay camelCase: that is exactly
@@ -245,6 +245,8 @@ export interface CommandArgsMap {
   apply_uninstall: { planId: string };
   clone_instance: { instanceId: string; displayName: string; saves?: boolean; servers?: boolean };
   export_instance: { instanceId: string; path: string; servers?: boolean; saves?: boolean };
+  import_instance: { path: string; displayName: string };
+  migrate_instance: { instanceId: string; targetRoot: string; displayName: string; saves?: boolean; servers?: boolean };
   check_updates: { instanceId: string };
   preview_updates: { checkId: string; projects?: string[] };
   apply_updates: { planId: string };
@@ -349,6 +351,8 @@ export interface CommandResultMap {
   apply_uninstall: SavedInfo;
   clone_instance: SavedInfo;
   export_instance: SavedInfo;
+  import_instance: SavedInfo;
+  migrate_instance: SavedInfo;
   check_updates: ContentUpdatesInfo;
   preview_updates: ContentUpdatePreviewInfo;
   apply_updates: SavedInfo;
@@ -379,7 +383,7 @@ export type CommandName = keyof CommandArgsMap;
 export type CommandArgs<C extends CommandName> = CommandArgsMap[C];
 export type CommandResult<C extends CommandName> = CommandResultMap[C];
 
-/** The 79 methods advertised by `mcugl.kernel/v1`, in registration order. */
+/** The 81 methods advertised by `mcugl.kernel/v1`, in registration order. */
 export const KERNEL_METHODS = [
   "get_overview",
   "get_settings",
@@ -450,6 +454,8 @@ export const KERNEL_METHODS = [
   "apply_uninstall",
   "clone_instance",
   "export_instance",
+  "import_instance",
+  "migrate_instance",
   "check_updates",
   "preview_updates",
   "apply_updates",

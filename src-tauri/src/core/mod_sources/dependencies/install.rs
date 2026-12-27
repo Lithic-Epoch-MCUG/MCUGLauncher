@@ -40,7 +40,8 @@ pub(crate) fn commit(
     loader: &str,
     plan: &Plan,
     files: Vec<NamedTempFile>,
-) -> io::Result<()> {
+) -> io::Result<Vec<String>> {
+    let mut warnings = Vec::new();
     if files.len() != plan.missing.len() || files.is_empty() {
         return Err(io::Error::other("模组暂存文件数量不符。"));
     }
@@ -65,7 +66,10 @@ pub(crate) fn commit(
         verify(&current, v)?;
     }
     let mut inventory = Inventory::scan(root, loader)?;
-    let before: HashSet<_> = inventory.problems().collect();
+    let before: HashSet<_> = inventory
+        .installation_problems()
+        .map(|(key, _)| key)
+        .collect();
     let mut batch = Vec::new();
     records::ensure_directory(config)?;
     for (version, jar) in plan.missing.iter().zip(files) {
@@ -77,7 +81,7 @@ pub(crate) fn commit(
         {
             return Err(io::Error::other(format!("{name} 已停用。")));
         }
-        inventory.add(Inventory::read(jar.path(), loader)?)?;
+        inventory.add(Inventory::read(jar.path(), loader)?, name, &mut warnings);
         let receipt = records::location(config, &path)?;
         if batch.iter().any(|item: &Pending| {
             crate::core::paths::same_filename(item.path.file_name().unwrap(), name.as_ref())
@@ -112,7 +116,10 @@ pub(crate) fn commit(
             jar,
         });
     }
-    if let Some(problem) = inventory.problems().find(|p| !before.contains(p)) {
+    if let Some((_, problem)) = inventory
+        .installation_problems()
+        .find(|(key, _)| !before.contains(key))
+    {
         return Err(io::Error::other(problem));
     }
     journal.save(config)?;
@@ -138,5 +145,5 @@ pub(crate) fn commit(
     if let Err(e) = journal.finish(config, root) {
         eprintln!("[mcugl] 模组已安装，下次启动重试清理：{e}");
     }
-    Ok(())
+    Ok(warnings)
 }

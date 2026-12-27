@@ -723,13 +723,13 @@ fn install_mod(
     if target()? != (game, loader.clone()) {
         return Err(error("CONFLICT", "实例版本已变更。"));
     }
-    dependencies::commit(backend.config_dir(), id, root, &loader, &plan, files)
+    let warnings = dependencies::commit(backend.config_dir(), id, root, &loader, &plan, files)
         .map_err(io_error)?;
-    backend
-        .data
-        .lock()
-        .unwrap()
-        .touch(StateResource::InstanceMods);
+    let mut data = backend.data.lock().unwrap();
+    for warning in warnings {
+        data.log(&warning);
+    }
+    data.touch(StateResource::InstanceMods);
     Ok(())
 }
 

@@ -161,33 +161,59 @@ pub async fn clone_instance(
         let target = source
             .duplicate(name, saves.unwrap_or(false), servers.unwrap_or(false))
             .map_err(failure)?;
-        let id = format!("local:{}", target.display());
-        let root = source.versions().parent().unwrap();
-        let catalog = local_instances::scan(root).map_err(failure)?;
-        let mut data = backend.data.lock().unwrap();
-        let (mut settings, inherited) =
-            launch_options::resolve(backend.config_dir(), &instance_id, &data.state.config);
-        if !servers.unwrap_or(false) {
-            settings.server.clear();
-        }
-        let copied = launch_options::save(
-            backend.config_dir(),
-            id.clone(),
-            (!inherited).then_some(settings),
-            None,
-        );
-        data.names.remove(&id);
-        data.replace_instance_catalog(catalog);
-        data.log("已克隆实例。");
-        if let Err(e) = copied {
-            return Ok(changed(
-                format!("已克隆为 {name}，但未能复制启动设置：{e}"),
-                id,
-            ));
-        }
-        Ok(changed(format!("已克隆为 {name}。"), id))
+        finish_copy(
+            backend,
+            &instance_id,
+            &target,
+            servers.unwrap_or(false),
+            true,
+        )
     })
     .await
+}
+
+fn finish_copy(
+    backend: &Backend,
+    instance_id: &str,
+    target: &Path,
+    servers: bool,
+    current: bool,
+) -> Result<SavedInfo, ApiError> {
+    let id = format!("local:{}", target.display());
+    let catalog = current
+        .then(|| local_instances::scan(target.parent().unwrap().parent().unwrap()))
+        .transpose()
+        .map_err(failure)?;
+    let mut data = backend.data.lock().unwrap();
+    let (mut settings, inherited) =
+        launch_options::resolve(backend.config_dir(), instance_id, &data.state.config);
+    if !servers {
+        settings.server.clear();
+    }
+    let copied = launch_options::save(
+        backend.config_dir(),
+        id.clone(),
+        (!inherited).then_some(settings),
+        None,
+    );
+    data.names.remove(&id);
+    let mut message = if let Some(catalog) = catalog {
+        data.replace_instance_catalog(catalog);
+        format!(
+            "已克隆为 {}。",
+            target.file_name().unwrap().to_string_lossy()
+        )
+    } else {
+        format!(
+            "已迁移到 {}，原实例已保留。切换游戏目录后可查看。",
+            crate::core::paths::display_path(target)
+        )
+    };
+    if let Err(e) = copied {
+        message.push_str(&format!("未能复制启动设置：{e}"));
+    }
+    data.log(&message);
+    Ok(changed(message, id))
 }
 
 /// 输出游戏目录结构的 ZIP，已有文件不会被覆盖。
@@ -214,6 +240,89 @@ pub async fn export_instance(
             vec![],
             vec![instance_id],
         ))
+    })
+    .await
+}
+
+/// 跨根目录迁移，保留源实例，用户验证后可另行卸载。
+#[tauri::command]
+pub async fn migrate_instance(
+    app: AppHandle,
+    instance_id: String,
+    target_root: String,
+    display_name: String,
+    saves: Option<bool>,
+    servers: Option<bool>,
+) -> Result<SavedInfo, ApiError> {
+    run(app, move |backend| {
+        let source = instance(backend, &instance_id)?;
+        let root = Path::new(&target_root);
+        if !root.is_absolute()
+            || !backend
+                .data
+                .lock()
+                .unwrap()
+                .state
+                .config
+                .game_roots
+                .iter()
+                .any(|entry| Path::new(entry) == root)
+        {
+            return Err(ApiError::validation(
+                "无法迁移实例。",
+                "targetRoot",
+                "请选择已添加的游戏目录。",
+            ));
+        }
+        let target = source
+            .migrate(
+                root,
+                display_name.trim(),
+                saves.unwrap_or(false),
+                servers.unwrap_or(false),
+            )
+            .map_err(failure)?;
+        finish_copy(
+            backend,
+            &instance_id,
+            &target,
+            servers.unwrap_or(false),
+            false,
+        )
+    })
+    .await
+}
+
+/// 仅接受用户信任的实例包，导入后不会自动启动。
+#[tauri::command]
+pub async fn import_instance(
+    app: AppHandle,
+    path: String,
+    display_name: String,
+) -> Result<SavedInfo, ApiError> {
+    run(app, move |backend| {
+        let root = backend.data.lock().unwrap().state.config.root().to_owned();
+        let root = Path::new(&root);
+        if !root.is_absolute() {
+            return Err(ApiError::validation(
+                "无法导入实例。",
+                "root",
+                "请先选择游戏目录。",
+            ));
+        }
+        let target =
+            Instance::import(root, Path::new(&path), display_name.trim()).map_err(failure)?;
+        let id = format!("local:{}", target.display());
+        let catalog = local_instances::scan(root).map_err(failure)?;
+        let mut data = backend.data.lock().unwrap();
+        data.replace_instance_catalog(catalog);
+        data.names.remove(&id);
+        let message = match launch_options::save(backend.config_dir(), id.clone(), None, None) {
+            Ok(()) => format!("已导入实例 {}。", display_name.trim()),
+            Err(e) => format!("已导入实例，但未能清除旧启动设置：{e}"),
+        };
+        data.log(&message);
+        Ok(changed(message, id))
     })
     .await
 }
