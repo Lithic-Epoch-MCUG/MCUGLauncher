@@ -246,7 +246,11 @@ mod tests {
         let root = tmp.path();
         let version = root.join("versions/base");
         fs::create_dir_all(&version).unwrap();
-        fs::write(version.join("base.json"), r#"{"id":"base","jar":"base"}"#).unwrap();
+        fs::write(
+            version.join("base.json"),
+            r#"{"id":"base","jar":"base","mainClass":"Main"}"#,
+        )
+        .unwrap();
         fs::write(version.join("base.jar"), "test").unwrap();
         fs::write(root.join("servers.dat"), "local").unwrap();
         fs::write(root.join("accounts.json"), "private").unwrap();
@@ -279,7 +283,12 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("versions/1.20.1");
         fs::create_dir_all(&src).unwrap();
-        fs::write(src.join("1.20.1.json"), r#"{"id":"1.20.1"}"#).unwrap();
+        fs::write(
+            src.join("1.20.1.json"),
+            r#"{"id":"1.20.1","mainClass":"Main"}"#,
+        )
+        .unwrap();
+        fs::write(src.join("1.20.1.jar"), "test").unwrap();
         Instance::open(&src)
             .unwrap()
             .duplicate("中文副本", false, false)
@@ -299,7 +308,7 @@ mod tests {
         fs::write(version.join("saves/世界/level.dat"), b"world").unwrap();
         fs::write(
             version.join("original.json"),
-            r#"{"id":"original","jar":"original"}"#,
+            r#"{"id":"original","jar":"original","mainClass":"Main"}"#,
         )
         .unwrap();
         fs::write(version.join("original.jar"), b"client").unwrap();
@@ -334,6 +343,53 @@ mod tests {
                 b"world"
             );
         }
+    }
+
+    #[test]
+    fn import_checks_resolved_profile_before_publish() {
+        use std::io::Write;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let archive = root.join("profile.zip");
+        let parent = root.join("versions/parent");
+        fs::create_dir_all(&parent).unwrap();
+        fs::write(parent.join("parent.jar"), "test").unwrap();
+        let package = |manifest: &str| {
+            let mut zip = ZipWriter::new(File::create(&archive).unwrap());
+            zip.start_file("versions/base/base.json", SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(manifest.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        };
+        package(r#"{"id":"base"}"#);
+        let err = Instance::import(root, &archive, "copy").unwrap_err();
+        assert!(err.to_string().contains("主类"));
+        package(r#"{"id":"base","mainClass":"Main"}"#);
+        assert!(Instance::import(root, &archive, "copy").is_err());
+        package(r#"{"id":"base","mainClass":"Main","downloads":{"client":{}}}"#);
+        assert!(Instance::import(root, &archive, "copy").is_err());
+        package(r#"{"id":"base","inheritsFrom":"parent"}"#);
+        for inherited in ["missing", "copy", "parent"] {
+            fs::write(
+                parent.join("parent.json"),
+                serde_json::json!({"id":"parent","inheritsFrom":inherited,"mainClass":"Main"})
+                    .to_string(),
+            )
+            .unwrap();
+            assert!(Instance::import(root, &archive, "copy").is_err());
+            assert_eq!(fs::read_dir(root.join("versions")).unwrap().count(), 1);
+        }
+        fs::write(
+            parent.join("parent.json"),
+            r#"{"id":"parent","mainClass":"Main"}"#,
+        )
+        .unwrap();
+        assert!(
+            Instance::import(root, &archive, "copy")
+                .unwrap()
+                .join("copy.json")
+                .is_file()
+        );
     }
 
     #[test]

@@ -120,24 +120,34 @@ impl Instance {
 
 pub(super) fn publish(dir: &Path, target: &Path) -> io::Result<()> {
     let name = target.file_name().unwrap().to_str().unwrap();
-    let metadata = fs::read(dir.join(format!("{name}.json")))?;
-    let meta: serde_json::Value = serde_json::from_slice(&metadata)?;
-    for key in ["inheritsFrom", "jar"] {
-        if let Some(parent) = meta[key].as_str() {
-            validate_filename(parent.as_ref())?;
-            if key == "jar" && parent == name {
-                continue;
-            }
-            if parent == name {
-                return Err(invalid("实例不能继承自身。"));
-            }
-            let base = existing_child(target.parent().unwrap(), parent.as_ref())
-                .map_err(|_| invalid(&format!("请先在目标目录安装父版本 {parent}。")))?;
-            let ext = if key == "jar" { "jar" } else { "json" };
-            if !existing_child(&base, format!("{parent}.{ext}").as_ref())?.is_file() {
-                return Err(invalid("父版本文件不完整。"));
-            }
+    let versions = target.parent().unwrap();
+    let directory_for = |id: &str| {
+        if id == name {
+            return Ok(dir.to_owned());
         }
+        existing_child(versions, id.as_ref()).map_err(|err| {
+            if err.kind() == io::ErrorKind::NotFound {
+                invalid(&format!("请先在目标目录安装父版本 {id}。"))
+            } else {
+                err
+            }
+        })
+    };
+    let profile = crate::core::launch_profile::VersionProfile::resolve_with(name, |id| {
+        existing_child(&directory_for(id)?, format!("{id}.json").as_ref())
+    })?;
+    let jar = &profile.jar;
+    match existing_child(&directory_for(jar)?, format!("{jar}.jar").as_ref()) {
+        Ok(path) if path.is_file() => {}
+        // 可由启动前修复流程补齐的客户端允许缺失。
+        Err(e)
+            if e.kind() == io::ErrorKind::NotFound
+                && profile
+                    .client
+                    .as_ref()
+                    .is_some_and(crate::core::vanilla_download::repair::can_restore) => {}
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => return Err(invalid("实例缺少客户端 JAR 且没有下载信息。")),
     }
     rename_noclobber(dir, target)
 }

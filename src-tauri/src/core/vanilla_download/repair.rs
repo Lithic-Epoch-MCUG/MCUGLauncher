@@ -129,6 +129,13 @@ fn ensure(
     })
 }
 
+/// 离线导入时仅判断清单是否支持启动前补全，不发起网络请求。
+pub(in crate::core) fn can_restore(artifact: &Artifact) -> bool {
+    artifact.sha1.len() == 40
+        && artifact.sha1.bytes().all(|b| b.is_ascii_hexdigit())
+        && trusted_source(&artifact.url)
+}
+
 fn trusted_source(url: &str) -> bool {
     reqwest::Url::parse(url).is_ok_and(|url| {
         url.scheme() == "https"

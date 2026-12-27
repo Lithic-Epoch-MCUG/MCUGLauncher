@@ -86,7 +86,7 @@ impl Inventory {
             mod_id: rule.owner.clone(),
             dependency_id: rule.id.clone(),
             required_versions: rule.ranges.clone(),
-            installed_version: self.ids.get(&rule.id).cloned().unwrap_or_default(),
+            installed_version: self.installed_versions(&rule.id),
             files: self.sources.get(&rule.owner).cloned().unwrap_or_default(),
         }
     }
@@ -94,20 +94,22 @@ impl Inventory {
     pub(crate) fn report(&self, instance_id: String) -> DependencyReportInfo {
         let mut issues: Vec<_> = self
             .unmet()
-            .map(|(rule, kind)| self.issue(rule, kind, false))
+            .map(|(_, rule, kind)| self.issue(rule, kind, false))
             .collect();
         for (rule, warning) in &self.conflicts {
             if builtin(&rule.id) || rule.unless.as_ref().is_some_and(|v| self.unless_matches(v)) {
                 continue;
             }
-            let Some(version) = self.ids.get(&rule.id) else {
+            let Some(versions) = self.ids.get(&rule.id) else {
                 continue;
             };
             if rule.ranges.is_empty()
-                || rule
-                    .ranges
-                    .iter()
-                    .any(|r| r == "*" || ranges::matches(version, r) == Some(true))
+                || rule.ranges.iter().any(|r| {
+                    r == "*"
+                        || versions
+                            .iter()
+                            .any(|version| ranges::matches(version, r) == Some(true))
+                })
             {
                 issues.push(self.issue(
                     rule,

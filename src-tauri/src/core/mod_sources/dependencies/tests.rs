@@ -482,3 +482,47 @@ fn quilt_unless_checks_the_complete_enabled_inventory() {
     .unwrap();
     assert!(scan().is_empty());
 }
+
+#[test]
+fn older_duplicate_preserves_satisfied_dependencies() {
+    check_older_duplicate(">=2", 0);
+    check_older_duplicate(">=3", 1);
+}
+
+fn check_older_duplicate(range: &str, existing_errors: usize) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let dir = root.join("mods");
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("lib2.jar"),
+        jar("fabric.mod.json", r#"{"id":"samplelib","version":"2.0.0"}"#),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("addon.jar"),
+        jar(
+            "fabric.mod.json",
+            &serde_json::json!({"id":"addon","version":"1.0.0","depends":{"samplelib":range}})
+                .to_string(),
+        ),
+    )
+    .unwrap();
+    let bytes = jar("fabric.mod.json", r#"{"id":"samplelib","version":"1.0.0"}"#);
+    let mut plan = Plan::default();
+    plan.missing.push(version("lib1", &[], &bytes));
+    let mut file = NamedTempFile::new_in(&dir).unwrap();
+    file.write_all(&bytes).unwrap();
+    let result = commit(&root, "test", &root, "fabric", &plan, vec![file]);
+    let warnings = result.unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("samplelib"));
+    assert!(dir.join("lib1.jar").exists());
+    let scan = Inventory::scan(&root, "fabric").unwrap();
+    assert_eq!(scan.problems().count(), existing_errors);
+    fs::remove_file(dir.join("lib2.jar")).unwrap();
+    assert_eq!(
+        Inventory::scan(&root, "fabric").unwrap().problems().count(),
+        1
+    );
+}

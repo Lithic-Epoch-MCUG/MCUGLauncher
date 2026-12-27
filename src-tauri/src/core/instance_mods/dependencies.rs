@@ -4,7 +4,7 @@ mod report;
 use super::metadata::{MAX_ARCHIVE_BYTES, MAX_METADATA_BYTES, entry};
 use serde_json::Value;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs,
     io::{self, Cursor, Read, Seek},
     path::Path,
@@ -41,7 +41,7 @@ fn builtin(id: &str) -> bool {
 
 #[derive(Default)]
 pub(crate) struct Inventory {
-    ids: HashMap<String, String>,
+    ids: HashMap<String, BTreeSet<String>>,
     primary: HashSet<String>,
     disabled: HashSet<String>,
     needs: Vec<Requirement>,
@@ -103,7 +103,10 @@ impl Inventory {
     fn merge(&mut self, item: Self) {
         // 嵌套库也可能独立安装，不能让目录枚举顺序改变独立模组的版本。
         for (id, version) in item.ids {
-            if !self.primary.contains(&id) || item.primary.contains(&id) {
+            // 同 ID 的独立模组都保留，避免安装顺序改变已有依赖的检查结果。
+            if self.primary.contains(&id) && item.primary.contains(&id) {
+                self.ids.entry(id).or_default().extend(version);
+            } else if !self.primary.contains(&id) {
                 self.ids.insert(id, version);
             }
         }
@@ -145,18 +148,33 @@ impl Inventory {
         {
             return true;
         }
-        let Some(version) = self.ids.get(id) else {
+        let Some(versions) = self.ids.get(id) else {
             return false;
         };
         let ranges = constraints(&dep["versions"]);
         ranges.is_empty()
-            || ranges
-                .iter()
-                .any(|r| ranges::matches(version, r) != Some(false))
+            || ranges.iter().any(|r| {
+                versions
+                    .iter()
+                    .any(|v| ranges::matches(v, r) != Some(false))
+            })
     }
 
-    fn unmet(&self) -> impl Iterator<Item = (&Requirement, &'static str)> {
-        self.needs.iter().filter_map(|need| {
+    fn installed_versions(&self, id: &str) -> String {
+        self.ids
+            .get(id)
+            .map(|versions| {
+                versions
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join("、")
+            })
+            .unwrap_or_default()
+    }
+
+    fn unmet(&self) -> impl Iterator<Item = (usize, &Requirement, &'static str)> {
+        self.needs.iter().enumerate().filter_map(|(index, need)| {
             if builtin(&need.id)
                 || need
                     .unless
@@ -170,34 +188,42 @@ impl Inventory {
                 None => "missing",
                 Some(v)
                     if !need.ranges.is_empty()
-                        && need
-                            .ranges
-                            .iter()
-                            .all(|r| ranges::matches(v, r) == Some(false)) =>
+                        && need.ranges.iter().all(|r| {
+                            v.iter()
+                                .all(|version| ranges::matches(version, r) == Some(false))
+                        }) =>
                 {
                     "version"
                 }
                 _ => return None,
             };
-            Some((need, kind))
+            Some((index, need, kind))
         })
     }
 
     // 安装事务只阻止已确认缺失的必需依赖。启动前提示单独处理互斥和警告。
     pub fn problems(&self) -> impl Iterator<Item = String> + '_ {
-        self.unmet().map(|(need, kind)| {
+        self.installation_problems().map(|(_, message)| message)
+    }
+
+    // 合并模组时依赖规则只追加，使用原规则下标和原因比较，避免版本列表变化造成误报。
+    pub fn installation_problems(
+        &self,
+    ) -> impl Iterator<Item = ((usize, &'static str), String)> + '_ {
+        self.unmet().map(|(index, need, kind)| {
             let Requirement {
                 owner, id, ranges, ..
             } = need;
-            match kind {
+            let message = match kind {
                 "disabled" => format!("{owner} 需要已停用的 {id}"),
                 "missing" => format!("{owner} 缺少依赖 {id}"),
                 _ => format!(
                     "{owner} 需要 {id} {}，当前为 {}",
                     ranges.join(" 或 "),
-                    self.ids[id]
+                    self.installed_versions(id)
                 ),
-            }
+            };
+            ((index, kind), message)
         })
     }
 
@@ -283,13 +309,14 @@ impl Inventory {
             self.primary.insert(owner.into());
         }
         if depth == 0 || !self.primary.contains(owner) {
-            self.ids.insert(owner.into(), version.into());
+            self.ids
+                .insert(owner.into(), BTreeSet::from([version.into()]));
         }
         for alias in array(&data["provides"]) {
             if let Some(id) = alias.as_str().or_else(|| alias["id"].as_str()) {
                 self.ids.insert(
                     id.into(),
-                    alias["version"].as_str().unwrap_or(version).into(),
+                    BTreeSet::from([alias["version"].as_str().unwrap_or(version).into()]),
                 );
             }
         }
@@ -373,7 +400,8 @@ impl Inventory {
                 self.primary.insert(owner.into());
             }
             if depth == 0 || !self.primary.contains(owner) {
-                self.ids.insert(owner.into(), version.into());
+                self.ids
+                    .insert(owner.into(), BTreeSet::from([version.into()]));
             }
             for dep in doc
                 .get("dependencies")

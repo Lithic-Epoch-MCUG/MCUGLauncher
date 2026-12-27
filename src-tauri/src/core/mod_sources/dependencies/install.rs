@@ -66,7 +66,10 @@ pub(crate) fn commit(
         verify(&current, v)?;
     }
     let mut inventory = Inventory::scan(root, loader)?;
-    let before: HashSet<_> = inventory.problems().collect();
+    let before: HashSet<_> = inventory
+        .installation_problems()
+        .map(|(key, _)| key)
+        .collect();
     let mut batch = Vec::new();
     records::ensure_directory(config)?;
     for (version, jar) in plan.missing.iter().zip(files) {
@@ -113,7 +116,10 @@ pub(crate) fn commit(
             jar,
         });
     }
-    if let Some(problem) = inventory.problems().find(|p| !before.contains(p)) {
+    if let Some((_, problem)) = inventory
+        .installation_problems()
+        .find(|(key, _)| !before.contains(key))
+    {
         return Err(io::Error::other(problem));
     }
     journal.save(config)?;

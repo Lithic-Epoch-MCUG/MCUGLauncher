@@ -88,6 +88,16 @@ pub(crate) struct VersionProfile {
 
 impl VersionProfile {
     pub(crate) fn resolve(versions_dir: &Path, selected: &str) -> io::Result<Self> {
+        Self::resolve_with(selected, |id| {
+            Ok(versions_dir.join(id).join(format!("{id}.json")))
+        })
+    }
+
+    // 暂存中的实例尚未发布，首层配置和已安装父版本位于不同目录。
+    pub(super) fn resolve_with(
+        selected: &str,
+        manifest: impl Fn(&str) -> io::Result<std::path::PathBuf>,
+    ) -> io::Result<Self> {
         let mut chain = Vec::new();
         let mut seen = HashSet::new();
         let mut current = selected.to_owned();
@@ -98,7 +108,7 @@ impl VersionProfile {
             if chain.len() >= 32 || !seen.insert(current.clone()) {
                 return Err(invalid("版本继承链包含循环或超过长度上限。"));
             }
-            let path = versions_dir.join(&current).join(format!("{current}.json"));
+            let path = manifest(&current)?;
             let shown_path = display_path(&path);
             let file = File::open(&path).map_err(|error| {
                 io::Error::new(error.kind(), format!("无法读取版本 {shown_path}：{error}"))
