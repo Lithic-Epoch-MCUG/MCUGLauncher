@@ -402,12 +402,12 @@
 }
 
 .dl-filter-row-main:hover {
-  background: rgb(128 140 156 / 12%);
+  background: color-mix(in srgb, var(--app-ink) 6.5%, transparent);
   color: var(--app-ink);
 }
 
 .dl-filter-row.is-included .dl-filter-row-main {
-  background: rgb(22 163 74 / 10%);
+  background: color-mix(in srgb, var(--app-ink) 6.5%, transparent);
   color: var(--app-ink);
   font-weight: 600;
 }
@@ -453,7 +453,7 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  color: #16a34a;
+  color: var(--app-ink);
 }
 
 .dl-filter-row-check .svg-icon {
@@ -672,32 +672,36 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  height: 28px;
-  padding: 0 8px;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 10px;
   border: 0;
-  border-radius: calc(7px * var(--radius-scale));
+  border-radius: calc(9px * var(--radius-scale));
   background: transparent;
   color: var(--app-ink-2);
-  font-size: 12.5px;
+  font: inherit;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
   text-align: left;
   cursor: pointer;
   transition:
-    background-color 120ms ease,
-    color 120ms ease;
+    background-color 100ms ease,
+    color 100ms ease;
 }
 
-.dl-gv-item:hover {
-  background: rgb(128 140 156 / 12%);
-  color: var(--app-ink);
-}
-
+/* 与 AppSelect 保持一致：已选项仅加粗配黑勾，柔和灰底由活跃项独占；筛选面板多选列表保留柔灰选中态 */
 .dl-gv-item.is-selected {
-  background: rgb(22 163 74 / 10%);
   color: var(--app-ink);
   font-weight: 600;
+}
+
+.dl-gv-item.is-active,
+.dl-filter-popover .dl-gv-item:hover,
+.dl-filter-popover .dl-gv-item.is-selected {
+  background: color-mix(in srgb, var(--app-ink) 6.5%, transparent);
+  color: var(--app-ink);
 }
 
 .dl-gv-item-label {

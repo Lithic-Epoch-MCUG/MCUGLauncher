@@ -5,7 +5,6 @@ import { AppSelect } from "../../components/AppInput";
 import SvgIcon from "../../components/SvgIcon";
 import { useI18n } from "../../i18n";
 import { setGuideMode, useGuideMode } from "../../shell/guideModePreference";
-import { setHomeAlignment, useHomeAlignment } from "../../shell/homeAlignment";
 import {
   ACCENT_PRESETS,
   setAccentId,
@@ -27,7 +26,6 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
   const { notify } = useToast();
   const themeMode = useThemeMode();
   const accentId = useAccentId();
-  const homeAlignment = useHomeAlignment();
   const guideMode = useGuideMode();
   const languageInput = useRef<HTMLInputElement>(null);
 
@@ -163,30 +161,6 @@ export default function AppearanceSettings({ active }: AppearanceSettingsProps) 
           }
         />
 
-        <SettingRow
-          title={t("settings.appearance.homeAlignment")}
-          control={
-            <div className="segmented" role="radiogroup" aria-label={t("settings.appearance.homeAlignment")}>
-              {(
-                [
-                  ["right", t("settings.appearance.alignRight")],
-                  ["center", t("settings.appearance.alignCenter")],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={homeAlignment === value}
-                  className={`segmented-option${homeAlignment === value ? " is-selected" : ""}`}
-                  onClick={() => setHomeAlignment(value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          }
-        />
         <SettingRow
           title={t("settings.appearance.guideMode")}
           control={

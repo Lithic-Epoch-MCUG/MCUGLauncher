@@ -13,6 +13,7 @@ import {
     type ContentDetailInfo,
     type SearchContentFilters,
 } from '../api/commands/content';
+import { pickFolder } from '../api/commands/pathPicker';
 import { isDemoMode } from '../api/invoke';
 import { AppSelect } from '../components/AppInput';
 import SplitPage from '../components/SplitPage';
@@ -26,7 +27,6 @@ import FilterPanel, { type ExtraFilterGroup } from './download/FilterPanel';
 import SearchRow from './download/SearchRow';
 import ActiveFilters from './download/ActiveFilters';
 import InstancePicker from './download/InstancePicker';
-import DownloadPrompts from './download/DownloadPrompts';
 import Pager from './download/Pager';
 import {
     getCachedDetail,
@@ -277,10 +277,6 @@ export default function DownloadPage({
     const [slideOut, setSlideOut] = useState<null | 'left' | 'right'>(null);
     const [enterAnim, setEnterAnim] = useState<null | 'forward' | 'back'>(null);
     const slideTimers = useRef<number[]>([]);
-
-    const [prompt, setPrompt] = useState<'download' | null>(null);
-    /** 快速下载弹窗触发手动目录选择时，暂存对应的 token 与 versionId（兼容已选实例时下任意版本） */
-    const pendingDownloadRef = useRef<{ token: string; versionId: string } | null>(null);
 
     useEffect(() => {
         let alive = true;
@@ -907,6 +903,19 @@ export default function DownloadPage({
     const [addInstanceItem, setAddInstanceItem] = useState<ContentItem | null>(null);
     const [cardAddStates, setCardAddStates] = useState<Record<string, 'idle' | 'loading' | 'done'>>({});
 
+    const pickLocalDownloadDir = async (token: string, nextVersionId: string) => {
+        if (!token || !nextVersionId) return;
+        try {
+            const dir = await pickFolder({ title: t('discover.bookmarks.chooseDirTitle') });
+            if (!dir) return;
+            const result = await queueContentVersion(token, nextVersionId, 'local', dir);
+            void refreshTasks();
+            notify(result.message || t('discover.bookmarks.downloadSubmitted'));
+        } catch (error) {
+            notify(error instanceof Error ? error.message : t('download.installSubmitFailed'));
+        }
+    };
+
     const queueDownload = async () => {
         if (!versions || versionId.length === 0) {
             notify(t('download.selectVersionFirst'));
@@ -914,8 +923,7 @@ export default function DownloadPage({
         }
         const localOnly = !contentInstance || category === 'modpack' || category === 'datapack';
         if (localOnly || targetMode === 'local') {
-            pendingDownloadRef.current = { token: versions.token, versionId };
-            setPrompt('download');
+            await pickLocalDownloadDir(versions.token, versionId);
             return;
         }
         try {
@@ -978,8 +986,7 @@ export default function DownloadPage({
             }
             return;
         }
-        pendingDownloadRef.current = { token, versionId: nextVersionId };
-        setPrompt('download');
+        await pickLocalDownloadDir(token, nextVersionId);
     };
 
     /** 模组 / 资源包 / 光影包列表卡片点击「添加到实例」：已选实例时直接下载安装，未选实例时弹出兼容实例选择窗。 */
@@ -1671,23 +1678,6 @@ export default function DownloadPage({
                     );
                 }}
             </SplitPage>
-
-            <DownloadPrompts
-                prompt={prompt}
-                onCancel={() => {
-                    pendingDownloadRef.current = null;
-                    setPrompt(null);
-                }}
-                onPickDownloadDir={(path) => {
-                    const target = pendingDownloadRef.current ??
-                        (versions && versionId.length > 0 ? { token: versions.token, versionId } : null);
-                    pendingDownloadRef.current = null;
-                    setPrompt(null);
-                    if (!target) return;
-                    void queueContentVersion(target.token, target.versionId, 'local', path);
-                    notify(t('discover.bookmarks.downloadSubmitted'));
-                }}
-            />
 
             <AddToInstanceDialog
                 open={addInstanceItem !== null}

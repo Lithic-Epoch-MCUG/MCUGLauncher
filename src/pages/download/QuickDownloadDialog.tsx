@@ -4,7 +4,6 @@ import { listContentVersions } from '../../api/commands/content';
 import { listInstanceSaves } from '../../api/commands/saves';
 import SvgIcon from '../../components/SvgIcon';
 import checkIcon from '../../assets/icons/ui/check.svg';
-import chevronDownIcon from '../../assets/icons/ui/chevron-down.svg';
 import closeIcon from '../../assets/icons/ui/close.svg';
 import downloadIcon from '../../assets/icons/ui/download.svg';
 import {
@@ -184,6 +183,8 @@ export default function QuickDownloadDialog({
     const [selectedLoader, setSelectedLoader] = useState('');
     const [gameMenuOpen, setGameMenuOpen] = useState(false);
     const [loaderMenuOpen, setLoaderMenuOpen] = useState(false);
+    const [activeGameId, setActiveGameId] = useState<string | null>(null);
+    const [activeLoader, setActiveLoader] = useState<string | null>(null);
     const [gameSearch, setGameSearch] = useState('');
     const [showAllGames, setShowAllGames] = useState(false);
 
@@ -380,11 +381,11 @@ export default function QuickDownloadDialog({
         return preferred ? { token: currentVersions.token, version: preferred } : null;
     }, [scopedInstance, localOnly, currentVersions, preferRelease]);
 
-    /** 未预选实例时，支持按当前资源类型筛出兼容实例，供弹窗内直接选择安装。 */
+    /** 仅数据包在未预选实例时，筛出兼容实例以供选择目标存档。 */
     const canInstallToAnyInstance =
         !scopedInstance &&
         Boolean(onInstallToInstance) &&
-        category !== 'modpack';
+        category === 'datapack';
 
     const compatibleInstances = useMemo(() => {
         if (!canInstallToAnyInstance || !allVersions || allVersions.items.length === 0) return [];
@@ -730,44 +731,6 @@ export default function QuickDownloadDialog({
                                 <span>{t('download.quickDownload.manualDownload')}</span>
                             </div>
                         </>
-                    ) : canInstallToAnyInstance && allVersions && pickedInstanceEntry ? (
-                        <>
-                            <div className="dl-qd-quick-install" style={{ gap: 8 }}>
-                                <AppSelect
-                                    aria-label={t('download.selectTargetInstanceAria')}
-                                    value={pickedInstanceEntry.instance.id}
-                                    onChange={(event) => setPickedInstanceId(event.target.value)}
-                                >
-                                    {compatibleInstances.map((entry) => (
-                                        <option key={entry.instance.id} value={entry.instance.id}>
-                                            {entry.instance.displayName} ({entry.instance.minecraft} ·{' '}
-                                            {entry.instance.loader || t('download.quickDownload.vanilla')})
-                                        </option>
-                                    ))}
-                                </AppSelect>
-                                <button
-                                    type="button"
-                                    className="btn primary dl-qd-install-btn"
-                                    onClick={() => {
-                                        void onInstallToInstance?.(
-                                            pickedInstanceEntry.instance,
-                                            allVersions.token,
-                                            pickedInstanceEntry.version,
-                                        );
-                                        onClose();
-                                    }}
-                                >
-                                    <SvgIcon src={downloadIcon} className="dl-mr-btn-ico" />
-                                    {t('download.quickDownload.installToPicked', { name: pickedInstanceEntry.instance.displayName })}
-                                </button>
-                                <span className="dl-qd-install-meta">
-                                    {t('download.quickDownload.willInstallVersion', { version: pickedInstanceEntry.version.name })}
-                                </span>
-                            </div>
-                            <div className="dl-qd-divider">
-                                <span>{t('download.quickDownload.manualDownload')}</span>
-                            </div>
-                        </>
                     ) : null}
 
                     {loadingAll ? (
@@ -781,25 +744,38 @@ export default function QuickDownloadDialog({
                             <div
                                 className={`dl-qd-pickers${availableLoaders.length === 0 ? ' is-single' : ''}`}
                             >
-                                {/* 游戏版本选择器（展开后与下载-模组页过滤器的版本选择一致） */}
+                                {/* 游戏版本选择器（与 AppSelect 样式及三态高亮完全同步） */}
                                 <div className="dl-qd-drop" ref={gameDropRef}>
                                     <button
                                         type="button"
-                                        className={`dl-qd-trigger${gameMenuOpen ? ' is-open' : ''}`}
+                                        className={`app-select-trigger dl-qd-trigger${gameMenuOpen ? ' is-open' : ''}`}
                                         aria-haspopup="listbox"
                                         aria-expanded={gameMenuOpen}
                                         onClick={() => {
                                             setLoaderMenuOpen(false);
-                                            setGameMenuOpen((cur) => !cur);
+                                            setGameMenuOpen((cur) => {
+                                                const next = !cur;
+                                                if (next) setActiveGameId(selectedGame || null);
+                                                return next;
+                                            });
                                         }}
                                     >
-                                        <span className="dl-qd-trigger-text">
+                                        <span className="app-select-label dl-qd-trigger-text">
                                             {selectedGame || t('download.quickDownload.selectGameVersion')}
                                         </span>
-                                        <SvgIcon
-                                            src={chevronDownIcon}
-                                            className={`dl-qd-caret${gameMenuOpen ? ' is-open' : ''}`}
-                                        />
+                                        <svg
+                                            className="app-select-caret"
+                                            viewBox="0 0 16 16"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth="1.75"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                            aria-hidden="true"
+                                        >
+                                            <path d="M5 6.2 8 3.2 11 6.2" />
+                                            <path d="M5 9.8 8 12.8 11 9.8" />
+                                        </svg>
                                     </button>
 
                                     {gamePopPresence.mounted ? (
@@ -833,19 +809,24 @@ export default function QuickDownloadDialog({
                                                 </div>
 
                                                 <div className="dl-gv-list-wrap">
-                                                    <div className="dl-gv-list">
+                                                    <div
+                                                        className="dl-gv-list"
+                                                        onMouseLeave={() => setActiveGameId(null)}
+                                                    >
                                                         {visibleGameOptions.length === 0 ? (
                                                             <span className="dl-gv-empty">{t('download.filters.noMatchVersion')}</span>
                                                         ) : (
                                                             visibleGameOptions.map((g) => {
-                                                                const active = g.id === selectedGame;
+                                                                const selected = g.id === selectedGame;
+                                                                const active = g.id === activeGameId;
                                                                 return (
                                                                     <button
                                                                         key={g.id}
                                                                         type="button"
                                                                         role="option"
-                                                                        aria-selected={active}
-                                                                        className={`dl-gv-item${active ? ' is-selected' : ''}`}
+                                                                        aria-selected={selected}
+                                                                        className={`dl-gv-item${selected ? ' is-selected' : ''}${active ? ' is-active' : ''}`}
+                                                                        onMouseEnter={() => setActiveGameId(g.id)}
                                                                         onClick={() => {
                                                                             setSelectedGame(g.id);
                                                                             setGameMenuOpen(false);
@@ -854,7 +835,7 @@ export default function QuickDownloadDialog({
                                                                         <span className="dl-gv-item-label">
                                                                             {g.id}
                                                                         </span>
-                                                                        {active ? (
+                                                                        {selected ? (
                                                                             <span
                                                                                 className="dl-filter-row-check"
                                                                                 aria-hidden="true"
@@ -892,12 +873,16 @@ export default function QuickDownloadDialog({
                                     <div className="dl-qd-drop" ref={loaderDropRef}>
                                         <button
                                             type="button"
-                                            className={`dl-qd-trigger${loaderMenuOpen ? ' is-open' : ''}`}
+                                            className={`app-select-trigger dl-qd-trigger${loaderMenuOpen ? ' is-open' : ''}`}
                                             aria-haspopup="listbox"
                                             aria-expanded={loaderMenuOpen}
                                             onClick={() => {
                                                 setGameMenuOpen(false);
-                                                setLoaderMenuOpen((cur) => !cur);
+                                                setLoaderMenuOpen((cur) => {
+                                                    const next = !cur;
+                                                    if (next) setActiveLoader(selectedLoader || null);
+                                                    return next;
+                                                });
                                             }}
                                         >
                                             <span className="dl-qd-trigger-loader">
@@ -913,14 +898,23 @@ export default function QuickDownloadDialog({
                                                         <SvgIcon src={selectedLoaderIcon.src} />
                                                     </span>
                                                 ) : null}
-                                                <span className="dl-qd-trigger-text">
+                                                <span className="app-select-label dl-qd-trigger-text">
                                                     {selectedLoader ? formatLoaderLabel(selectedLoader) : t('download.quickDownload.selectLoader')}
                                                 </span>
                                             </span>
-                                            <SvgIcon
-                                                src={chevronDownIcon}
-                                                className={`dl-qd-caret${loaderMenuOpen ? ' is-open' : ''}`}
-                                            />
+                                            <svg
+                                                className="app-select-caret"
+                                                viewBox="0 0 16 16"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                strokeWidth="1.75"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                                aria-hidden="true"
+                                            >
+                                                <path d="M5 6.2 8 3.2 11 6.2" />
+                                                <path d="M5 9.8 8 12.8 11 9.8" />
+                                            </svg>
                                         </button>
 
                                         {loaderPopPresence.mounted ? (
@@ -928,17 +922,20 @@ export default function QuickDownloadDialog({
                                                 className={`dl-qd-pop dl-qd-loader-pop${loaderPopPresence.closing ? ' is-closing' : ''}`}
                                                 role="listbox"
                                                 aria-label={t('download.quickDownload.selectLoader')}
+                                                onMouseLeave={() => setActiveLoader(null)}
                                             >
                                                 {availableLoaders.map((loader) => {
-                                                    const active = loader === selectedLoader;
+                                                    const selected = loader === selectedLoader;
+                                                    const active = loader === activeLoader;
                                                     const icon = getLoaderIcon(loader);
                                                     return (
                                                         <button
                                                             key={loader}
                                                             type="button"
                                                             role="option"
-                                                            aria-selected={active}
-                                                            className={`dl-gv-item${active ? ' is-selected' : ''}`}
+                                                            aria-selected={selected}
+                                                            className={`dl-gv-item${selected ? ' is-selected' : ''}${active ? ' is-active' : ''}`}
+                                                            onMouseEnter={() => setActiveLoader(loader)}
                                                             onClick={() => {
                                                                 setSelectedLoader(loader);
                                                                 setLoaderMenuOpen(false);
@@ -959,7 +956,7 @@ export default function QuickDownloadDialog({
                                                                 ) : null}
                                                                 <span>{formatLoaderLabel(loader)}</span>
                                                             </span>
-                                                            {active ? (
+                                                            {selected ? (
                                                                 <span
                                                                     className="dl-filter-row-check"
                                                                     aria-hidden="true"

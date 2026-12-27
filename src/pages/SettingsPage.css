@@ -668,8 +668,180 @@
   resize: vertical;
 }
 
-.about-version {
-  font-weight: 700;
+/* 关于与许可（PCL2 风格图标 + 名称 + 说明 + 右侧按钮列表） */
+.about-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.settings-card .about-row + .about-row,
+.settings-card .about-legal-block + .about-legal-block {
+  margin-inline: -16px;
+  padding-top: 11px;
+  padding-inline: 16px;
+  border-top: 1px solid var(--app-line);
+}
+
+.about-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  corner-shape: round;
+  overflow: hidden;
+  background: var(--app-input-bg);
+}
+
+.about-avatar.is-light-bg {
+  background: #ffffff;
+  border: 1px solid var(--app-line);
+}
+
+.about-avatar-img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.about-avatar-img.is-compact {
+  width: 20px;
+  height: 20px;
+}
+
+.about-avatar-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.about-emblem {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.about-emblem.is-font {
+  background: color-mix(in srgb, var(--app-ink) 8%, transparent);
+  color: var(--app-ink);
+  font-family: "Minecraft Seven", var(--font-ui), monospace;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.about-loader-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 13px);
+  grid-template-rows: repeat(2, 13px);
+  place-items: center;
+  gap: 2px;
+}
+
+.about-loader-grid .svg-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.about-row-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.about-row-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.about-row-name {
+  color: var(--app-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.about-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+:root[data-theme="dark"] .about-badge {
+  color: var(--app-accent);
+}
+
+.about-row-desc {
+  color: var(--app-ink-3);
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.about-row-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.about-action-btn {
+  min-width: 82px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.about-legal-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.about-legal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.about-legal-meta {
+  color: var(--app-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.about-legal-text {
+  color: var(--app-ink-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.about-legal-en {
+  color: var(--app-ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
 }
 
 /* 社区管理：公告与推荐列表 */

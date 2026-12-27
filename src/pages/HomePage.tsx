@@ -104,6 +104,8 @@ export default function HomePage() {
   /** 中间实例选择点击下拉（左键选实例，右键选游戏目录） */
   const [instanceOpen, setInstanceOpen] = useState(false);
   const [rootMenuOpen, setRootMenuOpen] = useState(false);
+  const [activeInstanceOption, setActiveInstanceOption] = useState<string | null>(null);
+  const [activeRootOption, setActiveRootOption] = useState<string | null>(null);
   const instanceWrapRef = useRef<HTMLDivElement>(null);
   const instancePop = usePresence(instanceOpen, 140);
   const rootMenuPop = usePresence(rootMenuOpen, 140);
@@ -515,13 +517,21 @@ export default function HomePage() {
               onClick={() => {
                 setAccountOpen(false);
                 setRootMenuOpen(false);
-                setInstanceOpen((open) => !open);
+                setInstanceOpen((open) => {
+                  const next = !open;
+                  if (next) setActiveInstanceOption(current?.id ?? null);
+                  return next;
+                });
               }}
               onContextMenu={(event) => {
                 event.preventDefault();
                 setAccountOpen(false);
                 setInstanceOpen(false);
-                setRootMenuOpen((open) => !open);
+                setRootMenuOpen((open) => {
+                  const next = !open;
+                  if (next) setActiveRootOption(activeRootKey || null);
+                  return next;
+                });
               }}
             >
               <SvgIcon src={cubeIcon} className="home-instance-icon" />
@@ -548,12 +558,17 @@ export default function HomePage() {
                 className={`home-dropdown home-instance-pop${rootMenuPop.closing ? " is-closing" : ""}`}
               >
                 <div className="home-dropdown-head">{t("home.selectGameRoot")}</div>
-                <div className="home-instance-list">
+                <div
+                  className="home-instance-list"
+                  onMouseLeave={() => setActiveRootOption(null)}
+                >
                   {gameRoots.length === 0 ? (
                     <div className="home-instance-empty">{t("home.noGameRoots")}</div>
                   ) : (
                     gameRoots.map((path) => {
-                      const selected = normalizeRootKey(path) === activeRootKey;
+                      const rootKey = normalizeRootKey(path);
+                      const selected = rootKey === activeRootKey;
+                      const active = rootKey === activeRootOption;
                       const label = resolveGameRootName(path, rootAliases);
                       return (
                         <button
@@ -562,7 +577,8 @@ export default function HomePage() {
                           role="option"
                           aria-selected={selected}
                           disabled={switchingRoot}
-                          className={`home-instance-option${selected ? " is-selected" : ""}`}
+                          className={`home-instance-option${selected ? " is-selected" : ""}${active ? " is-active" : ""}`}
+                          onMouseEnter={() => setActiveRootOption(rootKey)}
                           onClick={() => void chooseGameRoot(path)}
                         >
                           <span className="home-instance-opt-text">
@@ -593,12 +609,16 @@ export default function HomePage() {
                 role="listbox"
                 className={`home-dropdown home-instance-pop${instancePop.closing ? " is-closing" : ""}`}
               >
-                <div className="home-instance-list">
+                <div
+                  className="home-instance-list"
+                  onMouseLeave={() => setActiveInstanceOption(null)}
+                >
                   {instances.length === 0 ? (
                     <div className="home-instance-empty">{t("home.noInstancesInRoot")}</div>
                   ) : (
                     instances.map((item) => {
                       const selected = item.id === current?.id;
+                      const active = item.id === activeInstanceOption;
                       return (
                         <button
                           key={item.id}
@@ -606,7 +626,8 @@ export default function HomePage() {
                           role="option"
                           aria-selected={selected}
                           disabled={switchingInstanceId.length > 0}
-                          className={`home-instance-option${selected ? " is-selected" : ""}`}
+                          className={`home-instance-option${selected ? " is-selected" : ""}${active ? " is-active" : ""}`}
+                          onMouseEnter={() => setActiveInstanceOption(item.id)}
                           onClick={() => void chooseInstance(item)}
                         >
                           <span className="home-instance-opt-text">

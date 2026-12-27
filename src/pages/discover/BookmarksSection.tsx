@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getContentDetail, listContentVersions, queueContentVersion, toggleBookmark, type ContentDetailInfo } from "../../api/commands/content";
-import PathPrompt from "../../components/PathPrompt";
+import { pickFolder } from "../../api/commands/pathPicker";
 import { AppSelect } from "../../components/AppInput";
 import { useI18n } from "../../i18n";
 import { useNavigation } from "../../shell/navigation";
@@ -12,7 +12,7 @@ import "./BookmarksSection.css";
 
 /** 发现页的收藏分区：收藏列表来自后端状态，安装与取消均通过命令提交。 */
 export default function BookmarksSection() {
-  const { overview, instances: instanceCatalog, bookmarks, refreshState } = useLauncher();
+  const { overview, instances: instanceCatalog, bookmarks, refreshState, refreshTasks } = useLauncher();
   const { openDownloadDetail } = useNavigation();
   const { notify } = useToast();
   const { t } = useI18n();
@@ -27,7 +27,6 @@ export default function BookmarksSection() {
   const [versionId, setVersionId] = useState("");
   const [mode, setMode] = useState("instance");
   const [hint, setHint] = useState("");
-  const [folderPrompt, setFolderPrompt] = useState(false);
   const [details, setDetails] = useState<Record<string, ContentDetailInfo>>({});
 
   // 为收藏项异步补全项目图标与元信息（优先命中 searchCache，避免重复请求）
@@ -104,7 +103,15 @@ export default function BookmarksSection() {
     }
     const localOnly = selected.kind === "modpack" || selected.kind === "datapack";
     if (localOnly || mode === "local") {
-      setFolderPrompt(true);
+      try {
+        const dir = await pickFolder({ title: t("discover.bookmarks.chooseDirTitle") });
+        if (!dir) return;
+        const result = await queueContentVersion(versions.token, versionId, "local", dir);
+        void refreshTasks();
+        notify(result.message || t("discover.bookmarks.downloadSubmitted"));
+      } catch (error) {
+        notify(error instanceof Error ? error.message : t("download.installSubmitFailed"));
+      }
       return;
     }
     // 安装到实例必须显式带上 instanceId：后端不会读"用户当前选中的实例"，
@@ -241,22 +248,6 @@ export default function BookmarksSection() {
         </div>
         )}
       </section>
-
-      {folderPrompt ? (
-        <PathPrompt
-          title={t("discover.bookmarks.chooseDirTitle")}
-          label={t("discover.bookmarks.saveLocation")}
-          initial="D:/Downloads"
-          hint={t("discover.bookmarks.saveDirHint")}
-          onCancel={() => setFolderPrompt(false)}
-          onConfirm={(path) => {
-            setFolderPrompt(false);
-            if (!versions || versionId.length === 0) return;
-            void queueContentVersion(versions.token, versionId, "local", path);
-            notify(t("discover.bookmarks.downloadSubmitted"));
-          }}
-        />
-      ) : null}
     </>
   );
 }
