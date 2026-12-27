@@ -112,18 +112,21 @@ impl Inventory {
         self.conflicts.extend(item.conflicts);
     }
 
-    pub fn add(&mut self, item: Self) -> io::Result<()> {
-        if let Some(id) = item
-            .primary
-            .iter()
-            .find(|id| self.primary.contains(*id) || self.disabled.contains(*id))
-        {
-            return Err(io::Error::other(format!(
-                "模组 {id} 已存在或已停用，请手动确认版本。"
-            )));
+    pub fn add(&mut self, item: Self, name: &str, warnings: &mut Vec<String>) {
+        for id in &item.primary {
+            let files = self.sources.entry(id.clone()).or_default();
+            if let Some(previous) = files.iter().min() {
+                warnings.push(format!(
+                    "警告：重复模组 {id}（{previous}、{name}），请在启动前检查。"
+                ));
+            } else if self.disabled.contains(id) {
+                warnings.push(format!(
+                    "警告：模组 {id} 已有停用的副本，本次安装了 {name}。"
+                ));
+            }
+            files.push(name.into());
         }
         self.merge(item);
-        Ok(())
     }
 
     // 扫描完所有启用的模组后再判断，否则结果会依赖目录枚举顺序。

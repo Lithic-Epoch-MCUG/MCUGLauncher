@@ -766,6 +766,8 @@ pub fn run() {
             commands::instances::apply_uninstall,
             commands::instances::clone_instance,
             commands::instances::export_instance,
+            commands::instances::import_instance,
+            commands::instances::migrate_instance,
             commands::instances::check_updates,
             commands::instances::preview_updates,
             commands::instances::apply_updates,

@@ -120,7 +120,7 @@ impl Inventory {
             if files.len() > 1 {
                 issues.push(DependencyIssueInfo {
                     kind: "duplicate".into(),
-                    severity: "error".into(),
+                    severity: "warning".into(),
                     mod_id: id.clone(),
                     dependency_id: String::new(),
                     installed_version: String::new(),

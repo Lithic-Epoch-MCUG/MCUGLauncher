@@ -11,6 +11,20 @@ use std::{
 };
 use zip::{ZipWriter, write::SimpleFileOptions};
 
+mod transfer;
+
+const FOLDERS: &[&str] = &[
+    "mods",
+    "config",
+    "defaultconfigs",
+    "resourcepacks",
+    "shaderpacks",
+    "kubejs",
+    "scripts",
+    "schematics",
+];
+const FILES: &[&str] = &["options.txt", "optionsof.txt", "optionsshaders.txt"];
+
 pub(crate) struct Instance {
     pub version: PathBuf,
     pub game: PathBuf,
@@ -99,7 +113,7 @@ impl Instance {
         if metadata["id"].as_str().is_none_or(str::is_empty) {
             return Err(invalid("无效的版本配置。"));
         }
-        metadata["id"] = name.into();
+        crate::local_instances::rename_metadata(&mut metadata, name)?;
         let jar = format!("{}.jar", self.name);
         if self.version.join(&jar).try_exists()? {
             fs::copy(
@@ -111,17 +125,7 @@ impl Instance {
             }
         }
         serde_json::to_writer_pretty(File::create(dir.join(format!("{name}.json")))?, &metadata)?;
-        let mut entries = vec![
-            "mods",
-            "config",
-            "defaultconfigs",
-            "resourcepacks",
-            "shaderpacks",
-            "kubejs",
-            "scripts",
-            "options.txt",
-            "optionsof.txt",
-        ];
+        let mut entries: Vec<_> = FOLDERS.iter().chain(FILES).copied().collect();
         if saves {
             entries.push("saves");
         }
@@ -151,10 +155,20 @@ impl Instance {
     }
 
     pub fn duplicate(&self, name: &str, saves: bool, servers: bool) -> io::Result<PathBuf> {
-        let target = check_available(self.versions(), name.as_ref())?;
-        let stage = tempfile::tempdir_in(self.versions())?;
+        self.copy_to(self.versions(), name, saves, servers)
+    }
+
+    fn copy_to(
+        &self,
+        versions: &Path,
+        name: &str,
+        saves: bool,
+        servers: bool,
+    ) -> io::Result<PathBuf> {
+        let target = check_available(versions, name.as_ref())?;
+        let stage = tempfile::tempdir_in(versions)?;
         self.stage(stage.path(), name, saves, servers)?;
-        rename_noclobber(stage.path(), &target)?;
+        transfer::publish(stage.path(), &target)?;
         Ok(target)
     }
 
@@ -257,5 +271,100 @@ mod tests {
             !zip.file_names()
                 .any(|n| n.contains("servers.dat") || n.contains("accounts.json"))
         );
+    }
+    #[test]
+    fn clone_preserves_vanilla_version_after_rename() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("versions/1.20.1");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("1.20.1.json"), r#"{"id":"1.20.1"}"#).unwrap();
+        Instance::open(&src)
+            .unwrap()
+            .duplicate("中文副本", false, false)
+            .unwrap();
+        let catalog = crate::local_instances::scan(tmp.path()).unwrap();
+        assert_eq!(catalog.items.len(), 2);
+        assert!(catalog.items.iter().all(|i| i.minecraft == "1.20.1"));
+    }
+
+    #[test]
+    fn transfer_round_trip_preserves_source_and_isolates_data() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let version = a.path().join("versions/original");
+        fs::create_dir_all(version.join("mods")).unwrap();
+        fs::create_dir_all(version.join("saves/世界")).unwrap();
+        fs::write(version.join("saves/世界/level.dat"), b"world").unwrap();
+        fs::write(
+            version.join("original.json"),
+            r#"{"id":"original","jar":"original"}"#,
+        )
+        .unwrap();
+        fs::write(version.join("original.jar"), b"client").unwrap();
+        fs::write(version.join("mods/example.jar"), b"mod").unwrap();
+        fs::write(version.join("servers.dat"), b"server").unwrap();
+        let source = Instance::open(&version).unwrap();
+        assert!(source.migrate(a.path(), "same", true, true).is_err());
+        let copied = source.migrate(b.path(), "copy", true, false).unwrap();
+        assert!(source.migrate(b.path(), "copy", false, true).is_err());
+        assert!(!copied.join("servers.dat").exists());
+        assert!(version.join("servers.dat").exists());
+        let archive = a.path().join("example.zip");
+        source.export(&archive, true, true).unwrap();
+        let imported = Instance::import(b.path(), &archive, "导入").unwrap();
+        assert!(Instance::import(b.path(), &archive, "导入").is_err());
+        assert_eq!(fs::read(imported.join("servers.dat")).unwrap(), b"server");
+        for path in [copied, imported] {
+            let item = Instance::open(&path).unwrap();
+            let meta: serde_json::Value = serde_json::from_slice(
+                &fs::read(path.join(format!("{}.json", item.name))).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(meta["id"], item.name);
+            assert_eq!(meta["jar"], item.name);
+            assert_eq!(
+                fs::read(path.join(format!("{}.jar", item.name))).unwrap(),
+                b"client"
+            );
+            assert_eq!(fs::read(path.join("mods/example.jar")).unwrap(), b"mod");
+            assert_eq!(
+                fs::read(path.join("saves/世界/level.dat")).unwrap(),
+                b"world"
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_archives_leave_no_partial_instance() {
+        use std::io::Write;
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = tmp.path().join("bad.zip");
+        for key in [
+            "versions/a/mods/../../../escape",
+            "versions/a/mods/..\\escape",
+            "versions/b/mods/extra",
+            "versions/a/accounts.json",
+            "versions/a/config/CON",
+            "versions/a/a.jar",
+        ] {
+            let mut zip = ZipWriter::new(File::create(&archive).unwrap());
+            zip.start_file("versions/a/a.json", SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(if key == "versions/a/a.jar" {
+                br#"{"id":"a","inheritsFrom":"missing"}"#
+            } else {
+                br#"{"id":"a"}"#
+            })
+            .unwrap();
+            zip.start_file(key, SimpleFileOptions::default()).unwrap();
+            zip.write_all(b"bad").unwrap();
+            drop(zip.finish().unwrap());
+            assert!(Instance::import(tmp.path(), &archive, "new").is_err());
+            assert_eq!(
+                fs::read_dir(tmp.path().join("versions")).unwrap().count(),
+                0
+            );
+            assert!(!tmp.path().join("escape").exists());
+        }
     }
 }

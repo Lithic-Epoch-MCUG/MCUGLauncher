@@ -105,6 +105,8 @@ const WRITE_COMMANDS = new Set<string>([
   "apply_uninstall",
   "clone_instance",
   "export_instance",
+  "import_instance",
+  "migrate_instance",
   "apply_updates",
   "toggle_mod",
   "delete_mod",

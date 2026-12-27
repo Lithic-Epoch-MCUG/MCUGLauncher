@@ -296,6 +296,26 @@ fn bundled_alias_satisfies_requirement_and_missing_dependency_blocks_publish() {
 }
 
 #[test]
+fn duplicate_id_warns_but_keeps_both_jars() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let dir = root.join("mods");
+    fs::create_dir(&dir).unwrap();
+    let bytes = jar("fabric.mod.json", r#"{"id":"sample","version":"1"}"#);
+    fs::write(dir.join("old.jar"), &bytes).unwrap();
+    let mut plan = Plan::default();
+    plan.missing.push(version("new", &[], &bytes));
+    let mut file = NamedTempFile::new_in(&dir).unwrap();
+    file.write_all(&bytes).unwrap();
+    let warnings = commit(&root, "test", &root, "fabric", &plan, vec![file]).unwrap();
+    assert_eq!(warnings.len(), 1);
+    for name in ["old.jar", "new.jar"] {
+        assert!(warnings[0].contains(name));
+        assert_eq!(fs::read(dir.join(name)).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn reject_duplicate_destinations_before_publishing() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();

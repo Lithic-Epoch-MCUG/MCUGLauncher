@@ -71,6 +71,8 @@
     "apply_uninstall",
     "clone_instance",
     "export_instance",
+    "import_instance",
+    "migrate_instance",
     "check_updates",
     "preview_updates",
     "apply_updates",

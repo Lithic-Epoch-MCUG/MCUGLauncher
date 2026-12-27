@@ -267,6 +267,20 @@ export const ACTIONS: Action[] = [
     fields: [instanceId(), text("path", "path", "D:\\exports\\my-instance.zip"), flag("servers", "servers"), flag("saves", "saves")],
   },
   {
+    id: "import_instance",
+    command: "import_instance",
+    group: "instances",
+    title: "导入实例",
+    fields: [text("path", "path", "D:\\exports\\my-instance.zip"), text("displayName", "displayName", "Imported")],
+  },
+  {
+    id: "migrate_instance",
+    command: "migrate_instance",
+    group: "instances",
+    title: "迁移实例",
+    fields: [instanceId(), text("targetRoot", "targetRoot", "D:\\Games"), text("displayName", "displayName", "Migrated"), flag("saves", "saves"), flag("servers", "servers")],
+  },
+  {
     id: "preview_uninstall",
     command: "preview_uninstall",
     group: "instances",

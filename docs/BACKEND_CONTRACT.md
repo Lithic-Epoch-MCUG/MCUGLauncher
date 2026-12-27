@@ -204,6 +204,8 @@ Modrinth 模组搜索直接按关键词、游戏版本和加载器筛选，列�
 | `apply_uninstall` | `planId` | `SavedInfo` | 原生确认并复核计划后，移至游戏目录下的 `.mcugl-trash` |
 | `clone_instance` | `instanceId`, `displayName`, `saves?`, `servers?` | `SavedInfo` | 克隆实例 |
 | `export_instance` | `instanceId`, `path`, `servers?`, `saves?` | `SavedInfo` | 导出整合包 |
+| `import_instance` | `path`, `displayName` | `SavedInfo` | 导入可信的单实例 ZIP 到当前根目录，包含包内存档和服务器列表，不覆盖已有目录 |
+| `migrate_instance` | `instanceId`, `targetRoot`, `displayName`, `saves?`, `servers?` | `SavedInfo` | 复制到其他已登记根目录，保留源实例。存档与服务器列表默认不复制，目标需已安装依赖的父版本 |
 | `check_updates` | `instanceId` | `ContentUpdatesInfo` | 检查受管资源及通过 Modrinth 文件哈希识别的手动模组 |
 | `preview_updates` | `checkId`, `projects?` | `ContentUpdatePreviewInfo` | 校验原文件和目标路径，为选择的项目生成更新计划 |
 | `apply_updates` | `planId` | `SavedInfo` | 加入更新队列，批量提交失败时回滚 |
