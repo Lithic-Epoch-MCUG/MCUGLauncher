@@ -10,6 +10,7 @@ mod local_instances;
 mod model;
 mod plugins;
 mod runtime;
+mod runtime_log;
 mod schema_dto;
 mod shortcut;
 mod state;
@@ -166,14 +167,12 @@ fn ensure_writable_dir(dir: &Path) -> Result<(), String> {
     if let Err(error) = std::fs::create_dir_all(dir) {
         return Err(format!("建目录失败: {error}"));
     }
-    let probe = dir.join(".mcugl-write-probe");
-    match std::fs::write(&probe, b"ok") {
-        Ok(()) => {
-            let _ = std::fs::remove_file(&probe);
-            Ok(())
-        }
-        Err(error) => Err(format!("写探针失败: {error}")),
-    }
+    // 使用独占创建的随机文件，避免并发启动时截断已有文件或删除另一进程的探针。
+    let mut probe = tempfile::Builder::new()
+        .prefix(".mcugl-write-probe-")
+        .tempfile_in(dir)
+        .map_err(|error| format!("创建探针失败: {error}"))?;
+    std::io::Write::write_all(&mut probe, b"ok").map_err(|error| format!("写探针失败: {error}"))
 }
 
 /// 显式指定数据目录的环境变量。设置后只认它，不再静默换目录——
@@ -554,6 +553,19 @@ pub fn run() {
                     return Ok(());
                 }
             };
+            match launcher_config::lock_directory(&config_dir) {
+                Ok(guard) => {
+                    app.manage(guard);
+                }
+                Err(e) => {
+                    let detail = format!(
+                        "{}\n{e}\n请关闭使用此目录的其他启动器，或通过 MCUGL_DATA_DIR 指定独立目录。",
+                        config_dir.display()
+                    );
+                    report_fatal(handle, "无法独占启动器数据目录", &detail);
+                    return Ok(());
+                }
+            }
             let default_root = || {
                 match DEVICE_OS {
                     "windows" => paths.data_dir().map(|dir| dir.join(".minecraft")),
@@ -851,6 +863,21 @@ mod tests {
         let path = guard.path().join("blocked");
         std::fs::write(&path, b"x").unwrap();
         (guard, path)
+    }
+
+    #[test]
+    fn concurrent_probes_preserve_existing_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let existing = dir.join(".mcugl-write-probe");
+        std::fs::write(&existing, b"existing").unwrap();
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| super::ensure_writable_dir(dir).unwrap());
+            }
+        });
+        assert_eq!(std::fs::read(existing).unwrap(), b"existing");
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);
     }
 
     #[test]

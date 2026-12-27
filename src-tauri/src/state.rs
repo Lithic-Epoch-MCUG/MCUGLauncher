@@ -88,13 +88,22 @@ impl Backend {
         data.local_recommendations = data.community.recommendations.clone();
         let (accounts, created_default_id) = store::initialize_accounts(&config_dir)?;
         data.state.accounts = accounts.iter().map(AccountRecord::info).collect();
-        let catalog = local_instances::scan(Path::new(config.root())).unwrap_or_else(|error| {
-            eprintln!("[mcugl] 无法读取游戏目录 {}：{error}", config.root());
-            local_instances::empty_catalog()
-        });
         let previous_instance = config.selected_instance_id.clone();
         let previous_account = config.active_account_id.clone();
-        config.retain_instance_selection(&catalog);
+        // 离线磁盘、未挂载目录和读取失败都不能证明用户删除了实例。
+        let root = PathBuf::from(config.root());
+        let catalog = match local_instances::scan(&root) {
+            Ok(catalog) => {
+                if !root.as_os_str().is_empty() && root.join("versions").is_dir() {
+                    config.retain_instance_selection(&catalog);
+                }
+                catalog
+            }
+            Err(error) => {
+                data.log(&format!("游戏目录暂不可用，保留实例选择：{error}"));
+                local_instances::empty_catalog()
+            }
+        };
         // A freshly seeded default cannot satisfy a stale selection for a deleted account.
         if config.active_account_id == created_default_id {
             config.active_account_id = None;
@@ -724,6 +733,20 @@ mod tests {
             instance_id
         };
         drop(backend);
+        let game = temp.path().join("game");
+        let offline = temp.path().join("offline");
+        fs::rename(&game, &offline).unwrap();
+        {
+            let unavailable =
+                Backend::open(directory.clone(), || panic!("existing config")).unwrap();
+            let data = unavailable.data.lock().unwrap();
+            assert!(data.state.selected_instance_id.is_none());
+            assert_eq!(
+                data.state.config.selected_instance_id.as_ref(),
+                Some(&instance_id)
+            );
+        }
+        fs::rename(offline, game).unwrap();
 
         let backend = Backend::open(directory.clone(), || panic!("existing config")).unwrap();
         let mut data = backend.data.lock().unwrap();

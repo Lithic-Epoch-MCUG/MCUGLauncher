@@ -70,13 +70,22 @@ impl VerifiedFiles {
     }
 
     pub(super) fn save(self, config: &Path) {
-        let mut entries = self.current.into_inner().unwrap();
+        let Ok(entries) = self.current.into_inner() else {
+            return;
+        };
         if entries.is_subset(&self.previous) {
             return;
         }
-        // 预留空间给其他实例。达到上限时优先保存本次使用的条目。
-        let spare = 16_000usize.saturating_sub(entries.len());
-        entries.extend(self.previous.into_iter().take(spare));
+        // 两个实例可能从相同的旧快照启动，只在提交缓存时加锁并合并最新结果。
+        static COMMIT: Mutex<()> = Mutex::new(());
+        let Ok(_guard) = COMMIT.lock() else { return };
+        let mut entries: HashSet<_> = entries.into_iter().take(16_000).collect();
+        for entry in Self::load(config).previous {
+            if entries.len() >= 16_000 {
+                break;
+            }
+            entries.insert(entry);
+        }
         let Ok(data) = serde_json::to_vec(&entries) else {
             return;
         };
@@ -97,6 +106,24 @@ mod tests {
     use super::*;
     use sha1::{Digest, Sha1};
     use std::io::Write;
+
+    #[test]
+    fn concurrent_snapshots_keep_both_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let snapshots = [
+            VerifiedFiles::load(dir.path()),
+            VerifiedFiles::load(dir.path()),
+        ];
+        for (cache, n) in snapshots.into_iter().zip([1, 2]) {
+            cache.current.lock().unwrap().insert(Entry {
+                sha1: format!("{n:040x}"),
+                size: MIN_SIZE,
+                identity: [n; 5],
+            });
+            cache.save(dir.path());
+        }
+        assert_eq!(VerifiedFiles::load(dir.path()).previous.len(), 2);
+    }
 
     #[test]
     fn alternating_instances_keep_both_verified_entries() {
