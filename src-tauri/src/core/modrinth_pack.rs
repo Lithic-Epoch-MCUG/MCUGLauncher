@@ -19,6 +19,10 @@ use super::{
     vanilla_download::safe_component,
 };
 
+#[cfg(test)]
+mod live;
+pub(crate) mod upgrade;
+
 const INDEX: &str = "modrinth.index.json";
 const MAX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_OVERRIDES_BYTES: u64 = 16 * 1024 * 1024 * 1024;
@@ -180,7 +184,7 @@ impl Archive {
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
     ) -> io::Result<()> {
         let none = HashSet::new();
-        self.download_files(root, false, &none, report)?;
+        self.download_files(root, false, None, &none, report)?;
         self.extract_overrides(root, report)
     }
 
@@ -188,9 +192,15 @@ impl Archive {
         &self,
         root: &Path,
         restoring_after_overrides: bool,
+        previous: Option<&Path>,
         selected_optional: &HashSet<String>,
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> io::Result<usize> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        if restoring_after_overrides && let Some(old) = previous {
+            upgrade::reset_staged_settings(old, root)?;
+        }
+        let reused = AtomicUsize::new(0);
         let blocking = BlockingClient::builder()
             .timeout(Duration::from_secs(90))
             .user_agent(concat!("MCUGLauncher/", env!("CARGO_PKG_VERSION")))
@@ -229,15 +239,32 @@ impl Archive {
             .filter(|file| !file.is_optional() || selected_optional.contains(&file.path))
             .collect();
         let total = selected_files.len() as u64;
-        for (index, file) in selected_files.into_iter().enumerate() {
-            report("downloadingPack", Some((index as u64, total)))?;
-            // A local override may already have replaced the download. It will be
-            // rewritten from the original archive; all other files get reverified.
-            if !overrides.contains(&file.path) {
-                file.download(&client, root)?;
-            }
+        if total == 0 {
+            return Ok(0);
         }
-        Ok(())
+        // 使用原版下载的受限工作队列，复用暂停、取消和单主机限流。
+        super::vanilla_download::transfer_files(
+            selected_files.len(),
+            |i| {
+                super::file_download::task::wait()?;
+                let file = selected_files[i];
+                if overrides.contains(&file.path) {
+                    return Ok(());
+                }
+                // 复用已完成双摘要校验，新建文件无需再次读取。恢复任务仍会校验已有的暂存文件。
+                if let Some(old) = previous
+                    && file.reuse(old, root)?
+                {
+                    reused.fetch_add(1, Ordering::Relaxed);
+                    return Ok(());
+                }
+                file.download(&client, root).map_err(|error| {
+                    io::Error::new(error.kind(), format!("整合包文件 {}：{error}", file.path))
+                })
+            },
+            |done| report("downloadingPack", Some((done as u64, total))),
+        )?;
+        Ok(reused.into_inner())
     }
 
     pub(crate) fn extract_overrides(
@@ -431,7 +458,7 @@ mod tests {
         assert!(allowed_download("https://cdn.modrinth.com/a").is_some());
     }
 
-    fn verified_file(path: &str) -> PackFile {
+    pub(super) fn verified_file(path: &str) -> PackFile {
         PackFile {
             path: path.into(),
             downloads: Vec::new(),
@@ -442,6 +469,69 @@ mod tests {
             },
             env: None,
         }
+    }
+
+    #[test]
+    fn upgrade_reuses_local_files_before_applying_pack_and_user_overrides() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let base = tmp.path().canonicalize()?;
+        let src = base.join("old");
+        let dst = base.join("new");
+        fs::create_dir_all(src.join("mods"))?;
+        fs::create_dir_all(src.join("config"))?;
+        fs::create_dir(&dst)?;
+        fs::write(src.join("mods/demo.jar"), b"abc")?;
+        fs::write(src.join("mods/unmanaged.jar"), b"custom")?;
+        fs::write(src.join("config/user.ini"), b"user")?;
+        fs::write(src.join("config/deleted.ini"), b"deleted")?;
+        fs::write(src.join("options.txt"), b"custom")?;
+        let path = base.join("v2.mrpack");
+        let mut zip = ZipWriter::new(File::create(&path)?);
+        zip.start_file(INDEX, SimpleFileOptions::default())?;
+        let f = verified_file("mods/demo.jar");
+        let index = serde_json::json!({"formatVersion":1,"game":"minecraft","name":"v2","dependencies":{"minecraft":"1.21.1"},
+            "files":[{"path":f.path,"fileSize":3,"hashes":{"sha1":f.hashes.sha1,"sha512":f.hashes.sha512},"downloads":["https://cdn.modrinth.com/nonexistent"]}]});
+        serde_json::to_writer(&mut zip, &index)?;
+        for config in ["user.ini", "new.ini"] {
+            zip.start_file(
+                format!("overrides/config/{config}"),
+                SimpleFileOptions::default(),
+            )?;
+            zip.write_all(b"default")?;
+        }
+        drop(zip.finish()?);
+        let mut pack = Archive::open(&path)?;
+        let selected = HashSet::new();
+        pack.manifest.files[0].downloads.clear();
+        assert_eq!(
+            pack.download_files(&dst, false, Some(&src), &selected, &|_, _| Ok(()))?,
+            1
+        );
+        pack.extract_overrides(&dst, &|_, _| Ok(()))?;
+        upgrade::preserve_settings(&src, &dst)?;
+        assert_eq!(fs::read(dst.join("config/user.ini"))?, b"user");
+        assert_eq!(fs::read(dst.join("config/new.ini"))?, b"default");
+        assert_eq!(fs::read(dst.join("mods/demo.jar"))?, b"abc");
+        assert!(!dst.join("mods/unmanaged.jar").exists());
+        assert!(src.join("mods/unmanaged.jar").exists());
+
+        // 模拟配置已覆盖但尚未发布时退出，旧实例随后删除、重命名了配置。
+        fs::rename(src.join("config/user.ini"), src.join("config/renamed.ini"))?;
+        fs::remove_file(src.join("config/deleted.ini"))?;
+        fs::remove_file(src.join("options.txt"))?;
+        for _ in 0..2 {
+            pack.download_files(&dst, true, Some(&src), &selected, &|_, _| Ok(()))?;
+            pack.extract_overrides(&dst, &|_, _| Ok(()))?;
+            upgrade::preserve_settings(&src, &dst)?;
+            assert_eq!(fs::read(dst.join("config/user.ini"))?, b"default");
+            assert_eq!(fs::read(dst.join("config/renamed.ini"))?, b"user");
+            assert!(!dst.join("config/deleted.ini").exists());
+            assert!(!dst.join("options.txt").exists());
+            assert_eq!(fs::read(dst.join("mods/demo.jar"))?, b"abc");
+        }
+        assert!(upgrade::reset_staged_settings(&src, &src).is_err());
+        assert_eq!(fs::read(src.join("config/renamed.ini"))?, b"user");
+        Ok(())
     }
 
     #[test]
@@ -472,7 +562,7 @@ mod tests {
         fs::write(&retained, b"abc").unwrap();
         let none = HashSet::new();
         pack.extract_overrides(&root, &|_, _| Ok(())).unwrap();
-        pack.download_files(&root, true, &none, &|_, _| Ok(()))
+        pack.download_files(&root, true, None, &none, &|_, _| Ok(()))
             .unwrap();
         assert_eq!(
             fs::read(root.join("mods/replaced.jar")).unwrap(),
@@ -481,7 +571,7 @@ mod tests {
 
         fs::write(&retained, b"bad").unwrap();
         assert!(
-            pack.download_files(&root, true, &none, &|_, _| Ok(()))
+            pack.download_files(&root, true, None, &none, &|_, _| Ok(()))
                 .is_err()
         );
         assert_eq!(fs::read(&retained).unwrap(), b"bad");
@@ -519,7 +609,7 @@ mod tests {
 
         let root = temp.path().join("game");
         let reported = std::cell::RefCell::new(Vec::new());
-        pack.download_files(&root, false, &HashSet::new(), &|phase, progress| {
+        pack.download_files(&root, false, None, &HashSet::new(), &|phase, progress| {
             reported.borrow_mut().push((phase.to_string(), progress));
             Ok(())
         })
@@ -531,12 +621,13 @@ mod tests {
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::write(&target, b"abc").unwrap();
         let selected = HashSet::from(["mods/opt.jar".to_string()]);
-        pack.download_files(&root, false, &selected, &|phase, progress| {
+        pack.download_files(&root, false, None, &selected, &|phase, progress| {
             reported.borrow_mut().push((phase.to_string(), progress));
             Ok(())
         })
         .unwrap();
-        assert_eq!(reported.borrow().len(), 1);
+        assert_eq!(reported.borrow().len(), 2);
+        assert_eq!(reported.borrow()[1].1, Some((1, 1)));
         assert_eq!(reported.borrow()[0].1, Some((0, 1)));
     }
 

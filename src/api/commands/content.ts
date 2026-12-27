@@ -157,7 +157,8 @@ export const installLoader = (
   });
 
 /** 读取整合包预览信息（名称、游戏版本、加载器）。 */
-export const previewPack = (path: string) => call<PackPreviewInfo>("preview_pack", { path });
+export const previewPack = (path: string, sourceInstanceId?: string) =>
+  call<PackPreviewInfo>("preview_pack", { path, sourceInstanceId });
 
 /** 确认导入整合包到指定目录，可选传入勾选的可选文件路径列表。 */
 export const confirmPack = (

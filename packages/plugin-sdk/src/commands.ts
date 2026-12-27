@@ -1,5 +1,5 @@
 /**
- * The 81 kernel methods plus the host management commands, with their
+ * The 82 kernel methods plus the host management commands, with their
  * argument and result types.
  *
  * Invoke names stay snake_case and arguments stay camelCase: that is exactly
@@ -234,7 +234,7 @@ export interface CommandArgsMap {
     loaderVersion: string;
     instanceName?: string;
   };
-  preview_pack: { path: string };
+  preview_pack: { path: string; sourceInstanceId?: string };
   confirm_pack: {
     planId: string;
     name: string;
@@ -247,6 +247,7 @@ export interface CommandArgsMap {
   export_instance: { instanceId: string; path: string; servers?: boolean; saves?: boolean };
   import_instance: { path: string; displayName: string };
   migrate_instance: { instanceId: string; targetRoot: string; displayName: string; saves?: boolean; servers?: boolean };
+  clean_game_directory: { instanceId: string; apply?: boolean; includeLibraries?: boolean };
   check_updates: { instanceId: string };
   preview_updates: { checkId: string; projects?: string[] };
   apply_updates: { planId: string };
@@ -353,6 +354,7 @@ export interface CommandResultMap {
   export_instance: SavedInfo;
   import_instance: SavedInfo;
   migrate_instance: SavedInfo;
+  clean_game_directory: SavedInfo;
   check_updates: ContentUpdatesInfo;
   preview_updates: ContentUpdatePreviewInfo;
   apply_updates: SavedInfo;
@@ -383,7 +385,7 @@ export type CommandName = keyof CommandArgsMap;
 export type CommandArgs<C extends CommandName> = CommandArgsMap[C];
 export type CommandResult<C extends CommandName> = CommandResultMap[C];
 
-/** The 81 methods advertised by `mcugl.kernel/v1`, in registration order. */
+/** The 82 methods advertised by `mcugl.kernel/v1`, in registration order. */
 export const KERNEL_METHODS = [
   "get_overview",
   "get_settings",
@@ -456,6 +458,7 @@ export const KERNEL_METHODS = [
   "export_instance",
   "import_instance",
   "migrate_instance",
+  "clean_game_directory",
   "check_updates",
   "preview_updates",
   "apply_updates",

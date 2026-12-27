@@ -23,6 +23,56 @@ use crate::{
     state::Backend,
 };
 
+/// 默认只扫描。执行时使用宿主确认框，确认后重新计算清单。
+#[tauri::command]
+pub async fn clean_game_directory(
+    app: AppHandle,
+    instance_id: String,
+    apply: Option<bool>,
+    include_libraries: Option<bool>,
+) -> Result<SavedInfo, ApiError> {
+    use crate::core::vanilla_download::cleanup::Plan;
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    run(app.clone(), move |backend| {
+        let source = instance(backend, &instance_id)?;
+        let scan = || {
+            Plan::scan(
+                &source,
+                backend.config_dir(),
+                include_libraries.unwrap_or(false),
+            )
+            .map_err(failure)
+        };
+        let plan = scan()?;
+        let summary = plan.summary();
+        if plan.is_empty() || !apply.unwrap_or(false) {
+            return Ok(SavedInfo::changed(summary, vec![], vec![]));
+        }
+        let libraries = if include_libraries.unwrap_or(false) {
+            "包括已卸载版本留下、未被当前根目录引用的可下载依赖。"
+        } else {
+            ""
+        };
+        if !app
+            .dialog()
+            .message(format!(
+                "永久清理 7 天前的原生库临时文件和全局下载分段？{libraries}\n{summary}"
+            ))
+            .title("确认清理")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+        {
+            return Ok(SavedInfo::changed("已取消清理。", vec![], vec![]));
+        }
+        let count = plan.apply(scan()?).map_err(failure)?;
+        let message = format!("已清理 {count} 个文件。已跳过占用或无法删除的文件。");
+        backend.data.lock().unwrap().log(&message);
+        Ok(SavedInfo::changed(message, vec![], vec![instance_id]))
+    })
+    .await
+}
+
 /// 生成绑定实例修订号且十分钟有效的卸载计划。
 #[tauri::command]
 pub fn preview_uninstall(

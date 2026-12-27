@@ -73,6 +73,7 @@
     "export_instance",
     "import_instance",
     "migrate_instance",
+    "clean_game_directory",
     "check_updates",
     "preview_updates",
     "apply_updates",

@@ -1,7 +1,7 @@
 //! 本地实机回归。只在临时根目录启动离线客户端，不操作源实例。
 use super::*;
 use crate::core::{
-    game_launch::{LaunchOptions, offline_profile, prepare_launch},
+    game_launch::{LaunchOptions, offline_profile, prepare_verified_launch},
     java_runtime::detect_java,
     launch_profile::VersionProfile,
     vanilla_download::repair,
@@ -56,8 +56,22 @@ fn live_instance_transfer() -> io::Result<()> {
         let root = instance.versions().parent().unwrap();
         let profile = VersionProfile::resolve(instance.versions(), &instance.name)?;
         eprintln!("START {id} {} Java {}", instance.name, java.major);
-        repair::prepare(root, &profile, &java, &base)?;
-        let prepared = prepare_launch(
+        let notes = crate::core::launch_environment::check(
+            root,
+            &target,
+            java.major,
+            profile.required_java(),
+            2048,
+            crate::core::game_launch::system_memory(),
+        )?;
+        let timer = Instant::now();
+        let checked = repair::prepare(root, &profile, &java, &base)?;
+        eprintln!(
+            "校验耗时 {:?}，资源索引可复用 {}，环境提示 {notes:?}",
+            timer.elapsed(),
+            checked.is_some()
+        );
+        let prepared = prepare_verified_launch(
             &profile,
             LaunchOptions {
                 root,
@@ -75,6 +89,7 @@ fn live_instance_transfer() -> io::Result<()> {
                 full_screen: false,
                 auto_chinese: false,
             },
+            checked,
         )?;
         assert_eq!(prepared.game_dir().unwrap().canonicalize()?, target);
         let log = base.join(format!("{}.log", instance.name));

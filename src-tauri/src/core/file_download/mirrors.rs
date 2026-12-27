@@ -22,7 +22,7 @@ fn source(url: &str) -> Option<&'static str> {
         .find(|prefix| url.starts_with(prefix))
 }
 pub(super) fn record(url: &str, size: u64, elapsed: Duration) {
-    if size < 8 * 1024 * 1024 || elapsed.is_zero() || url.contains(['?', '#']) {
+    if size < 256 * 1024 || elapsed < Duration::from_millis(40) || url.contains(['?', '#']) {
         return;
     }
     let Some(key) = source(url) else { return };
@@ -30,7 +30,8 @@ pub(super) fn record(url: &str, size: u64, elapsed: Duration) {
     let mut speed = SPEED.lock().unwrap();
     let mut rate = size as f64 / elapsed.as_secs_f64();
     if let Some(old) = speed.get(key).filter(|s| now.duration_since(s.at) < TTL) {
-        rate = old.rate * 0.6 + rate * 0.4;
+        let weight = if size < 8 * 1024 * 1024 { 0.15 } else { 0.4 };
+        rate = old.rate * (1.0 - weight) + rate * weight;
     }
     speed.insert(key, Sample { rate, at: now });
 }
@@ -174,4 +175,18 @@ fn switches_only_with_fresh_and_meaningfully_faster_samples() {
     assert!(!prefer(sample(10.0), sample(12.0), now));
     assert!(prefer(sample(10.0), sample(15.0), now));
     assert!(!prefer(sample(10.0), sample(15.0), now + TTL));
+}
+
+#[test]
+fn measured_medium_files_route_to_faster_public_source() {
+    let primary = "https://piston-meta.mojang.com/v1/packages/speed/index.json";
+    let mirror = alternate(primary).unwrap();
+    record(primary, 512 * 1024, Duration::from_millis(500));
+    record(&mirror, 512 * 1024, Duration::from_millis(100));
+    let chosen = with_fallback(primary, |url| Ok(url.to_owned())).unwrap();
+    let mut speed = SPEED.lock().unwrap();
+    speed.remove(source(primary).unwrap());
+    speed.remove(source(&mirror).unwrap());
+    drop(speed);
+    assert_eq!(chosen, mirror);
 }

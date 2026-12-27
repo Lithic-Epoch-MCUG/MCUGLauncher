@@ -781,6 +781,7 @@ pub fn run() {
             commands::instances::export_instance,
             commands::instances::import_instance,
             commands::instances::migrate_instance,
+            commands::instances::clean_game_directory,
             commands::instances::check_updates,
             commands::instances::preview_updates,
             commands::instances::apply_updates,

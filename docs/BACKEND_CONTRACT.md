@@ -183,7 +183,7 @@ const overview = await call<ResourceSnapshot<LauncherOverview>>("get_overview");
 | `install_vanilla` | `minecraftVersion`, `instanceName?` | `SavedInfo` | 在当前游戏目录提交原版安装任务，默认以版本 ID 为实例名，`entityIds` 包含任务 ID |
 | `list_loaders` | `minecraftVersion`, `loader` | `LoaderListInfo` | NeoForge、Forge、Fabric 和 Quilt 从各自的官方索引查询兼容版本 |
 | `install_loader` | `minecraftVersion`, `loader`, `loaderVersion`, `instanceName?` | `SavedInfo` | 桌面端提交加载器安装，`entityIds` 包含任务 ID |
-| `preview_pack` | `path` | `PackPreviewInfo` | 读取本地 Modrinth 整合包文件，或包含单个 `.mrpack` 或 `.zip` 文件的目录。返回包名、游戏版本、加载器、可选文件列表 `optionalFiles`、建议安装父目录和十分钟有效的计划 |
+| `preview_pack` | `path`, `sourceInstanceId?` | `PackPreviewInfo` | 指定来源实例时在独立新目录升级，复用通过双摘要校验的清单文件，旧 config 和游戏选项覆盖同名默认配置，不迁移存档或额外模组。读取本地 Modrinth 整合包文件，或包含单个 `.mrpack` 或 `.zip` 文件的目录。返回包名、游戏版本、加载器、可选文件列表 `optionalFiles`、建议安装父目录和十分钟有效的计划 |
 | `confirm_pack` | `planId`, `name`, `directory`, `optionalFiles?` | `SavedInfo` | 在已存在的父目录下提交整合包安装（可选传入勾选的可选文件路径列表），`entityIds` 包含任务 ID |
 
 Modrinth 整合包计划绑定压缩包内容和设置修订，并在 `optionalFiles` 中列出所有客户端可选文件。确认后创建 `installPack` 任务，下载全部必需文件及用户勾选的可选文件（跳过服务端专用与未勾选文件）。对同一计划、目标与可选文件集合重复确认会返回原任务 ID，安装失败或取消后可重新预览并提交。后端在目标父目录暂存游戏与客户端文件，安装成功后将 `directory/name/.minecraft` 登记为独立游戏目录。通过 `list_tasks` 获取任务结果和实例 ID，通过 `list_all_instances` 查找新实例。选择新游戏目录后可使用现有实例启动接口。已有同名目录会返回 `CONFLICT`。
@@ -206,6 +206,7 @@ Modrinth 模组搜索直接按关键词、游戏版本和加载器筛选，列�
 | `export_instance` | `instanceId`, `path`, `servers?`, `saves?` | `SavedInfo` | 导出整合包 |
 | `import_instance` | `path`, `displayName` | `SavedInfo` | 导入可信的单实例 ZIP 到当前根目录，包含包内存档和服务器列表，不覆盖已有目录 |
 | `migrate_instance` | `instanceId`, `targetRoot`, `displayName`, `saves?`, `servers?` | `SavedInfo` | 复制到其他已登记根目录，保留源实例。存档与服务器列表默认不复制，目标需已安装依赖的父版本 |
+| `clean_game_directory` | `instanceId`, `apply?`, `includeLibraries?` | `SavedInfo` | 默认预览超过 7 天的原生库临时文件和全局下载分段。可选检查已卸载版本遗留的可恢复依赖。执行前需宿主确认并重新扫描 |
 | `check_updates` | `instanceId` | `ContentUpdatesInfo` | 检查受管资源及通过 Modrinth 文件哈希识别的手动模组 |
 | `preview_updates` | `checkId`, `projects?` | `ContentUpdatePreviewInfo` | 校验原文件和目标路径，为选择的项目生成更新计划 |
 | `apply_updates` | `planId` | `SavedInfo` | 加入更新队列，批量提交失败时回滚 |
