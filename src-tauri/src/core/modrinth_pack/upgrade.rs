@@ -54,13 +54,40 @@ impl PackFile {
     }
 }
 
+const SETTINGS: [&str; 4] = [
+    "config",
+    "options.txt",
+    "optionsof.txt",
+    "optionsshaders.txt",
+];
+
+// 仅重建已确认归属的升级暂存目录中的配置。先还原新版文件和覆盖项，再叠加当前用户配置。
+pub(super) fn reset_staged_settings(old: &Path, stage: &Path) -> io::Result<()> {
+    let root = stage.canonicalize()?;
+    let source = old.canonicalize()?;
+    if root.starts_with(&source) || source.starts_with(&root) {
+        return Err(invalid("升级暂存目录与旧实例重叠。"));
+    }
+    for name in SETTINGS {
+        task::wait()?;
+        let path = match existing_child(&root, name.as_ref()) {
+            Ok(path) => path,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        if name == "config" && path.is_dir() {
+            fs::remove_dir_all(path)?;
+        } else if path.is_file() {
+            fs::remove_file(path)?;
+        } else {
+            return Err(invalid("暂存配置路径类型异常。"));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn preserve_settings(old: &Path, stage: &Path) -> io::Result<()> {
-    for name in [
-        "config",
-        "options.txt",
-        "optionsof.txt",
-        "optionsshaders.txt",
-    ] {
+    for name in SETTINGS {
         let src = match existing_child(old, name.as_ref()) {
             Ok(path) => path,
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,

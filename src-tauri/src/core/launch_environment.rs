@@ -53,18 +53,37 @@ pub(crate) fn check(
             "当前 Java {java} 低于游戏要求的 Java {required}。"
         )));
     }
+    let mut notes = warnings(free_space(root), heap, memory);
     for dir in [root, instance] {
-        tempfile::Builder::new()
-            .prefix(".mcugl-write-")
-            .tempfile_in(dir)
-            .map_err(|err| {
-                io::Error::new(
-                    err.kind(),
-                    format!("无法写入游戏目录 {}：{err}", dir.display()),
-                )
-            })?;
+        check_directory(dir, &mut notes, |path| {
+            tempfile::Builder::new()
+                .prefix(".mcugl-write-")
+                .tempfile_in(path)
+                .map(drop)
+        })?;
     }
-    Ok(warnings(free_space(root), heap, memory))
+    Ok(notes)
+}
+
+// 探测失败不代表启动失败。原生库可回退到备用目录，真正需要补全文件时由修复流程报告错误。
+fn check_directory(
+    dir: &Path,
+    notes: &mut Vec<String>,
+    probe: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    if !std::fs::metadata(dir)?.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotADirectory,
+            format!("游戏路径不是目录：{}", dir.display()),
+        ));
+    }
+    if let Err(err) = probe(dir) {
+        notes.push(format!(
+            "无法写入游戏目录 {}，继续尝试启动，文件补全或保存可能失败：{err}",
+            dir.display()
+        ));
+    }
+    Ok(())
 }
 
 fn warnings(bytes: Option<u64>, heap: u32, memory: Option<SystemMemory>) -> Vec<String> {
@@ -107,4 +126,25 @@ fn constrained_resources_warn_and_missing_directory_fails() {
         .is_err()
     );
     assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn write_denied_warns_but_invalid_paths_still_fail() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut notes = Vec::new();
+    for reason in [
+        io::ErrorKind::PermissionDenied,
+        io::ErrorKind::ReadOnlyFilesystem,
+    ] {
+        check_directory(temp.path(), &mut notes, |_| Err(reason.into()))?;
+    }
+    assert_eq!(notes.len(), 2);
+    let file = tempfile::NamedTempFile::new_in(temp.path())?;
+    assert_eq!(
+        check(temp.path(), file.path(), 21, 21, 1024, None)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotADirectory
+    );
+    Ok(())
 }

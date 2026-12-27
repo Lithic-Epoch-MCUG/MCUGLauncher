@@ -197,6 +197,9 @@ impl Archive {
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
     ) -> io::Result<usize> {
         use std::sync::atomic::{AtomicUsize, Ordering};
+        if restoring_after_overrides && let Some(old) = previous {
+            upgrade::reset_staged_settings(old, root)?;
+        }
         let reused = AtomicUsize::new(0);
         let blocking = BlockingClient::builder()
             .timeout(Duration::from_secs(90))
@@ -480,6 +483,8 @@ mod tests {
         fs::write(src.join("mods/demo.jar"), b"abc")?;
         fs::write(src.join("mods/unmanaged.jar"), b"custom")?;
         fs::write(src.join("config/user.ini"), b"user")?;
+        fs::write(src.join("config/deleted.ini"), b"deleted")?;
+        fs::write(src.join("options.txt"), b"custom")?;
         let path = base.join("v2.mrpack");
         let mut zip = ZipWriter::new(File::create(&path)?);
         zip.start_file(INDEX, SimpleFileOptions::default())?;
@@ -509,6 +514,23 @@ mod tests {
         assert_eq!(fs::read(dst.join("mods/demo.jar"))?, b"abc");
         assert!(!dst.join("mods/unmanaged.jar").exists());
         assert!(src.join("mods/unmanaged.jar").exists());
+
+        // 模拟配置已覆盖但尚未发布时退出，旧实例随后删除、重命名了配置。
+        fs::rename(src.join("config/user.ini"), src.join("config/renamed.ini"))?;
+        fs::remove_file(src.join("config/deleted.ini"))?;
+        fs::remove_file(src.join("options.txt"))?;
+        for _ in 0..2 {
+            pack.download_files(&dst, true, Some(&src), &selected, &|_, _| Ok(()))?;
+            pack.extract_overrides(&dst, &|_, _| Ok(()))?;
+            upgrade::preserve_settings(&src, &dst)?;
+            assert_eq!(fs::read(dst.join("config/user.ini"))?, b"default");
+            assert_eq!(fs::read(dst.join("config/renamed.ini"))?, b"user");
+            assert!(!dst.join("config/deleted.ini").exists());
+            assert!(!dst.join("options.txt").exists());
+            assert_eq!(fs::read(dst.join("mods/demo.jar"))?, b"abc");
+        }
+        assert!(upgrade::reset_staged_settings(&src, &src).is_err());
+        assert_eq!(fs::read(src.join("config/renamed.ini"))?, b"user");
         Ok(())
     }
 
