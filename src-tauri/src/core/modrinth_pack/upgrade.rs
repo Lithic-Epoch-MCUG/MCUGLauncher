@@ -2,26 +2,9 @@
 use super::*;
 use crate::core::{file_download::task, local_files::directory, paths::validate_filename};
 
-impl Archive {
-    pub(crate) fn reuse(
-        &self,
-        old: &Path,
-        stage: &Path,
-        selected: &HashSet<String>,
-    ) -> io::Result<usize> {
-        let mut count = 0;
-        for file in &self.manifest.files {
-            task::check()?;
-            if (!file.is_optional() || selected.contains(&file.path)) && file.reuse(old, stage)? {
-                count += 1;
-            }
-        }
-        Ok(count)
-    }
-}
-
 impl PackFile {
-    fn reuse(&self, old: &Path, stage: &Path) -> io::Result<bool> {
+    pub(super) fn reuse(&self, old: &Path, stage: &Path) -> io::Result<bool> {
+        task::wait()?;
         let relative = pack_path(&self.path)?;
         let mut src = old.to_owned();
         for part in &relative {
@@ -60,6 +43,8 @@ impl PackFile {
             .and_then(|()| self.verify_sha512(File::open(tmp.path())?))
         {
             Ok(()) => {
+                task::wait()?;
+                tmp.as_file().sync_all()?;
                 tmp.persist_noclobber(dest).map_err(|e| e.error)?;
                 Ok(true)
             }
@@ -90,7 +75,7 @@ pub(crate) fn preserve_settings(old: &Path, stage: &Path) -> io::Result<()> {
 }
 
 fn overlay(src: &Path, parent: &Path, depth: usize) -> io::Result<()> {
-    task::check()?;
+    task::wait()?;
     if depth > 96 {
         return Err(invalid("配置目录过深。"));
     }
@@ -127,6 +112,39 @@ fn overlay(src: &Path, parent: &Path, depth: usize) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cancelled_reuse_leaves_no_staged_file() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let base = tmp.path().canonicalize()?;
+        let old = directory(&base, "old")?;
+        let new = directory(&base, "new")?;
+        fs::create_dir(old.join("mods"))?;
+        fs::write(old.join("mods/item.jar"), b"abc")?;
+        let file = super::super::tests::verified_file("mods/item.jar");
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let calls = std::sync::atomic::AtomicUsize::new(0);
+                    task::bind(move || {
+                        if calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                            task::State::Running
+                        } else {
+                            task::State::Cancelled
+                        }
+                    });
+                    assert_eq!(
+                        file.reuse(&old, &new).unwrap_err().kind(),
+                        io::ErrorKind::Interrupted
+                    );
+                })
+                .join()
+                .unwrap();
+        });
+        assert_eq!(fs::read_dir(new.join("mods"))?.count(), 0);
+        assert_eq!(fs::read(old.join("mods/item.jar"))?, b"abc");
+        Ok(())
+    }
+
     #[test]
     fn differential_upgrade_keeps_user_settings_and_new_defaults() -> io::Result<()> {
         let tmp = tempfile::tempdir()?;

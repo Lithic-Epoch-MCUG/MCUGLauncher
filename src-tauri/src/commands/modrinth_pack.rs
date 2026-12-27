@@ -580,18 +580,22 @@ pub(super) fn install_archive(
     let root = game_root(&staged).map_err(install_error)?;
     let downloads_complete = downloads_ready(&staged).map_err(install_error)?;
     let selected: HashSet<String> = optional_files.iter().cloned().collect();
-    if let Some(old) = &source
-        && !downloads_complete
-    {
-        let count = pack.reuse(old, &root, &selected).map_err(install_error)?;
+    let count = pack
+        .download_files(
+            &root,
+            downloads_complete,
+            source.as_deref(),
+            &selected,
+            &report,
+        )
+        .map_err(install_error)?;
+    if source.is_some() {
         backend
             .data
             .lock()
             .unwrap()
             .log(&format!("整合包升级复用 {count} 个已校验文件。"));
     }
-    pack.download_files(&root, downloads_complete, &selected, &report)
-        .map_err(install_error)?;
     if !downloads_complete {
         downloaded(&staged).map_err(install_error)?;
     }

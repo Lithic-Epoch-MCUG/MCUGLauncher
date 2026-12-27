@@ -19,6 +19,8 @@ use super::{
     vanilla_download::safe_component,
 };
 
+#[cfg(test)]
+mod live;
 pub(crate) mod upgrade;
 
 const INDEX: &str = "modrinth.index.json";
@@ -182,7 +184,7 @@ impl Archive {
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
     ) -> io::Result<()> {
         let none = HashSet::new();
-        self.download_files(root, false, &none, report)?;
+        self.download_files(root, false, None, &none, report)?;
         self.extract_overrides(root, report)
     }
 
@@ -190,9 +192,12 @@ impl Archive {
         &self,
         root: &Path,
         restoring_after_overrides: bool,
+        previous: Option<&Path>,
         selected_optional: &HashSet<String>,
         report: &impl Fn(&str, Option<(u64, u64)>) -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> io::Result<usize> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let reused = AtomicUsize::new(0);
         let blocking = BlockingClient::builder()
             .timeout(Duration::from_secs(90))
             .user_agent(concat!("MCUGLauncher/", env!("CARGO_PKG_VERSION")))
@@ -231,15 +236,32 @@ impl Archive {
             .filter(|file| !file.is_optional() || selected_optional.contains(&file.path))
             .collect();
         let total = selected_files.len() as u64;
-        for (index, file) in selected_files.into_iter().enumerate() {
-            report("downloadingPack", Some((index as u64, total)))?;
-            // A local override may already have replaced the download. It will be
-            // rewritten from the original archive; all other files get reverified.
-            if !overrides.contains(&file.path) {
-                file.download(&client, root)?;
-            }
+        if total == 0 {
+            return Ok(0);
         }
-        Ok(())
+        // 使用原版下载的受限工作队列，复用暂停、取消和单主机限流。
+        super::vanilla_download::transfer_files(
+            selected_files.len(),
+            |i| {
+                super::file_download::task::wait()?;
+                let file = selected_files[i];
+                if overrides.contains(&file.path) {
+                    return Ok(());
+                }
+                // 复用已完成双摘要校验，新建文件无需再次读取。恢复任务仍会校验已有的暂存文件。
+                if let Some(old) = previous
+                    && file.reuse(old, root)?
+                {
+                    reused.fetch_add(1, Ordering::Relaxed);
+                    return Ok(());
+                }
+                file.download(&client, root).map_err(|error| {
+                    io::Error::new(error.kind(), format!("整合包文件 {}：{error}", file.path))
+                })
+            },
+            |done| report("downloadingPack", Some((done as u64, total))),
+        )?;
+        Ok(reused.into_inner())
     }
 
     pub(crate) fn extract_overrides(
@@ -475,9 +497,11 @@ mod tests {
         drop(zip.finish()?);
         let mut pack = Archive::open(&path)?;
         let selected = HashSet::new();
-        assert_eq!(pack.reuse(&src, &dst, &selected)?, 1);
         pack.manifest.files[0].downloads.clear();
-        pack.download_files(&dst, false, &selected, &|_, _| Ok(()))?;
+        assert_eq!(
+            pack.download_files(&dst, false, Some(&src), &selected, &|_, _| Ok(()))?,
+            1
+        );
         pack.extract_overrides(&dst, &|_, _| Ok(()))?;
         upgrade::preserve_settings(&src, &dst)?;
         assert_eq!(fs::read(dst.join("config/user.ini"))?, b"user");
@@ -516,7 +540,7 @@ mod tests {
         fs::write(&retained, b"abc").unwrap();
         let none = HashSet::new();
         pack.extract_overrides(&root, &|_, _| Ok(())).unwrap();
-        pack.download_files(&root, true, &none, &|_, _| Ok(()))
+        pack.download_files(&root, true, None, &none, &|_, _| Ok(()))
             .unwrap();
         assert_eq!(
             fs::read(root.join("mods/replaced.jar")).unwrap(),
@@ -525,7 +549,7 @@ mod tests {
 
         fs::write(&retained, b"bad").unwrap();
         assert!(
-            pack.download_files(&root, true, &none, &|_, _| Ok(()))
+            pack.download_files(&root, true, None, &none, &|_, _| Ok(()))
                 .is_err()
         );
         assert_eq!(fs::read(&retained).unwrap(), b"bad");
@@ -563,7 +587,7 @@ mod tests {
 
         let root = temp.path().join("game");
         let reported = std::cell::RefCell::new(Vec::new());
-        pack.download_files(&root, false, &HashSet::new(), &|phase, progress| {
+        pack.download_files(&root, false, None, &HashSet::new(), &|phase, progress| {
             reported.borrow_mut().push((phase.to_string(), progress));
             Ok(())
         })
@@ -575,12 +599,13 @@ mod tests {
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::write(&target, b"abc").unwrap();
         let selected = HashSet::from(["mods/opt.jar".to_string()]);
-        pack.download_files(&root, false, &selected, &|phase, progress| {
+        pack.download_files(&root, false, None, &selected, &|phase, progress| {
             reported.borrow_mut().push((phase.to_string(), progress));
             Ok(())
         })
         .unwrap();
-        assert_eq!(reported.borrow().len(), 1);
+        assert_eq!(reported.borrow().len(), 2);
+        assert_eq!(reported.borrow()[1].1, Some((1, 1)));
         assert_eq!(reported.borrow()[0].1, Some((0, 1)));
     }
 
