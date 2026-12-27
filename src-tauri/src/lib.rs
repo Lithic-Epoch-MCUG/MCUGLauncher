@@ -89,15 +89,23 @@ fn build_main_window(
         })
         .unwrap_or_else(|| (false, launcher_config::DEFAULT_ESCAPE_SHORTCUT.into()));
     let init_script = build_host_init_script(escape_enabled, &escape_shortcut);
+    let custom_chrome = frontend.is_none();
+    let corner_mode = window_rounding::detect_corner_mode(custom_chrome);
+    let corner_script = window_rounding::build_corner_init_script(corner_mode);
 
     let mut builder = WebviewWindowBuilder::new(app, label, url)
         .title("MCUG Launcher")
         .inner_size(1086.0, 692.0)
         .min_inner_size(1086.0, 692.0)
         .center()
-        .decorations(frontend.is_some())
+        .decorations(!custom_chrome)
         .resizable(true)
-        .initialization_script(&init_script);
+        .initialization_script(&init_script)
+        .initialization_script(&corner_script);
+    #[cfg(not(target_os = "macos"))]
+    if corner_mode.needs_transparent_window() {
+        builder = builder.transparent(true);
+    }
     // WebKitGTK 使用 Tauri 的文件事件。WebView2 通过网页拖放接收文本和文件对象。
     #[cfg(not(target_os = "linux"))]
     {
@@ -111,6 +119,9 @@ fn build_main_window(
         builder = builder.initialization_script(frontend.initialization_script());
     }
     let window = builder.build()?;
+    if custom_chrome {
+        window_rounding::apply_native_corners(&window, corner_mode);
+    }
     #[cfg(windows)]
     if frontend.is_none()
         && let Err(error) = windows_file_drop::attach(&window)
@@ -119,6 +130,8 @@ fn build_main_window(
     }
     Ok(window)
 }
+
+mod window_rounding;
 
 #[cfg(windows)]
 mod windows_file_drop;

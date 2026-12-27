@@ -40,6 +40,17 @@ export default defineConfig(({ mode }) => {
         // 3. tell Vite to ignore watching `src-tauri`
         ignored: ["**/src-tauri/**"],
       },
+      // 开发模式下启动时预热各二级页面模块，避免首次切到下载页时现编译上百个文件造成白屏等待
+      warmup: {
+        clientFiles: [
+          "./src/pages/HomePage.tsx",
+          "./src/pages/DownloadPage.tsx",
+          "./src/pages/InstanceManagerPage.tsx",
+          "./src/pages/DiscoverPage.tsx",
+          "./src/pages/SettingsPage.tsx",
+          "./src/pages/AccountPage.tsx",
+        ],
+      },
     },
   };
 });

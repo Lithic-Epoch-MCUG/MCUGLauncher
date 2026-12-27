@@ -260,12 +260,6 @@ export default function DownloadPage({
 
     const [vanilla, setVanilla] = useState<VanillaVersionInfo[]>(() => getCachedVanilla() ?? []);
     const [wikiThemes, setWikiThemes] = useState<VanillaThemeMap>(() => loadCachedVanillaThemes());
-    const [vanillaHint, setVanillaHint] = useState(() => {
-        const cached = getCachedVanilla();
-        return cached
-            ? t('download.vanilla.loadedCount', { count: cached.length })
-            : t('download.vanilla.loadingList');
-    });
     /** 三个版本抽屉的开合状态，默认展开正式版 */
     const [openVanilla, setOpenVanilla] = useState<Record<string, boolean>>({ release: true });
     const [vanillaQuery, setVanillaQuery] = useState('');
@@ -295,9 +289,8 @@ export default function DownloadPage({
                 if (!alive) return;
                 setCachedVanilla(vanillaResult);
                 setVanilla(vanillaResult);
-                setVanillaHint(t('download.vanilla.loadedCount', { count: vanillaResult.length }));
             }).catch((error) => {
-                if (alive) setVanillaHint(t('download.vanilla.loadFailed', { error: String(error) }));
+                if (alive) notify(t('download.vanilla.loadFailed', { error: String(error) }));
             });
         }
         void listVanillaThemes(false).then((themes) => {
@@ -1217,9 +1210,8 @@ export default function DownloadPage({
         void listVanillaVersions().then((result) => {
             setCachedVanilla(result);
             setVanilla(result);
-            setVanillaHint(t('download.vanilla.loadedCount', { count: result.length }));
         }).catch((error) => {
-            setVanillaHint(t('download.vanilla.loadFailed', { error: String(error) }));
+            notify(t('download.vanilla.loadFailed', { error: String(error) }));
         });
         void listVanillaThemes(true).then((themes) => {
             if (Object.keys(themes).length === 0) return;
@@ -1671,7 +1663,6 @@ export default function DownloadPage({
                                                 }))
                                             }
                                             onPick={openVanillaDetail}
-                                            hint={vanillaHint}
                                         />
                                     )}
                                 </div>

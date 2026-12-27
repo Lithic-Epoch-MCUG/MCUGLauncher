@@ -1,5 +1,5 @@
 import { DependencyCheckProvider } from "./DependencyCheck";
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "../api/invoke";
 import { appWindow, mainWindowAcceptsPackDrops, openPackImportWindow, sendWindowsFileDrop } from "../api/window";
 import PackImport from "./PackImport";
@@ -19,19 +19,17 @@ import winCloseIcon from "../assets/icons/ui/win-close.svg";
 import winMaximizeIcon from "../assets/icons/ui/win-maximize.svg";
 import winMinimizeIcon from "../assets/icons/ui/win-minimize.svg";
 import winRestoreIcon from "../assets/icons/ui/win-restore.svg";
+import AccountPage from "../pages/AccountPage";
+import DiscoverPage, { type DiscoverSectionKey } from "../pages/DiscoverPage";
+import DownloadPage from "../pages/DownloadPage";
 import HomePage from "../pages/HomePage";
-import type { DiscoverSectionKey } from "../pages/DiscoverPage";
+import InstanceManagerPage from "../pages/InstanceManagerPage";
+import SettingsPage from "../pages/SettingsPage";
 import { PluginMountView, usePluginExtensions } from "../state/pluginExtensions";
 import TopStatus from "./TopStatusButtons";
 import { useLauncherCore } from "../state/launcher";
 import { useI18n } from "../i18n";
 import { NavigationContext, type DownloadDetailTarget } from "./navigation";
-
-const AccountPage = lazy(() => import("../pages/AccountPage"));
-const DiscoverPage = lazy(() => import("../pages/DiscoverPage"));
-const DownloadPage = lazy(() => import("../pages/DownloadPage"));
-const InstanceManagerPage = lazy(() => import("../pages/InstanceManagerPage"));
-const SettingsPage = lazy(() => import("../pages/SettingsPage"));
 
 type BuiltInPageKey = "home" | "discover" | "download" | "settings" | "account" | "instances";
 type PageKey = BuiltInPageKey | `plugin:${string}`;
@@ -72,7 +70,9 @@ export default function Shell() {
     let unlisten: (() => void) | undefined;
     const syncMaximized = () => {
       void appWindow.isMaximized().then((value) => {
-        if (alive) setMaximized(value);
+        if (!alive) return;
+        setMaximized(value);
+        document.documentElement.dataset.windowMaximized = value ? "true" : "false";
       });
     };
     syncMaximized();
@@ -440,9 +440,7 @@ export default function Shell() {
           <main className="page-host">
             {error.length > 0 ? <div className="backend-error">{error}</div> : null}
             <div className={stageClass}>
-              <div className={fadeClass}>
-                <Suspense fallback={null}>{content}</Suspense>
-              </div>
+              <div className={fadeClass}>{content}</div>
             </div>
             {dragKind === "pack" ? (
               <div className="yggdrasil-drop-overlay" aria-hidden="true">

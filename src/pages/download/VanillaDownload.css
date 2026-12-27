@@ -17,6 +17,18 @@
   min-width: 0;
 }
 
+.vn-refresh-btn {
+  flex: none;
+  width: var(--control-height);
+  height: var(--control-height);
+  border-radius: var(--radius-input);
+}
+
+.vn-refresh-btn .svg-icon {
+  width: 15px;
+  height: 15px;
+}
+
 .vn-drawers {
   display: flex;
   flex-direction: column;
@@ -26,7 +38,7 @@
 .vn-drawer {
   overflow: hidden;
   border: 1px solid var(--app-line);
-  border-radius: var(--radius-card);
+  border-radius: calc(13px * var(--radius-scale));
   background: var(--app-card);
   box-shadow: none;
 }
@@ -36,7 +48,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 38px;
+  height: 40px;
   padding: 0 12px;
   border: 0;
   background: transparent;

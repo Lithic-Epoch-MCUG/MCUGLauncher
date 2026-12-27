@@ -11,6 +11,17 @@
   background: var(--app-shell);
 }
 
+/* 当系统/窗口管理器无默认圆角且支持透明合成时，由壳层自绘抗锯齿圆角与 1px 细描边 */
+:root[data-window-corners="custom"] .shell {
+  border-radius: calc(12px * var(--radius-scale));
+  border: 1px solid var(--app-line);
+}
+
+:root[data-window-corners="custom"][data-window-maximized="true"] .shell {
+  border-radius: 0;
+  border-width: 0;
+}
+
 /* ---------- 全宽自绘顶栏 ---------- */
 
 .shell-topbar {
