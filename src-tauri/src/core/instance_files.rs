@@ -11,6 +11,8 @@ use std::{
 };
 use zip::{ZipWriter, write::SimpleFileOptions};
 
+#[cfg(test)]
+mod live;
 mod transfer;
 
 const FOLDERS: &[&str] = &[

@@ -297,18 +297,41 @@ fn bundled_alias_satisfies_requirement_and_missing_dependency_blocks_publish() {
 
 #[test]
 fn duplicate_id_warns_but_keeps_both_jars() {
+    check_duplicate_install(jar("fabric.mod.json", r#"{"id":"sample","version":"1"}"#));
+}
+
+#[test]
+#[ignore = "MCUGL_TEST_MOD 指向无额外依赖的 Fabric 模组 JAR"]
+fn live_duplicate_mod_install() {
+    check_duplicate_install(fs::read(std::env::var_os("MCUGL_TEST_MOD").unwrap()).unwrap());
+}
+
+fn check_duplicate_install(bytes: Vec<u8>) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     let dir = root.join("mods");
     fs::create_dir(&dir).unwrap();
-    let bytes = jar("fabric.mod.json", r#"{"id":"sample","version":"1"}"#);
     fs::write(dir.join("old.jar"), &bytes).unwrap();
-    let mut plan = Plan::default();
-    plan.missing.push(version("new", &[], &bytes));
+    let main = version("new", &[], &bytes);
+    let mut plan = resolve(&root, &main, "1.20.1", "fabric").unwrap();
+    plan.missing.push(main);
     let mut file = NamedTempFile::new_in(&dir).unwrap();
     file.write_all(&bytes).unwrap();
     let warnings = commit(&root, "test", &root, "fabric", &plan, vec![file]).unwrap();
     assert_eq!(warnings.len(), 1);
+    let report = Inventory::scan(&root, "fabric")
+        .unwrap()
+        .report("test".into());
+    let issue = report
+        .issues
+        .iter()
+        .find(|i| i.kind == "duplicate")
+        .unwrap();
+    assert_eq!(issue.severity, "warning");
+    assert_eq!(issue.files, ["new.jar", "old.jar"]);
+    assert!(warnings[0].contains(&issue.mod_id));
+    assert_eq!(records::list(&root, "test").unwrap().len(), 1);
+    eprintln!("{}", warnings[0]);
     for name in ["old.jar", "new.jar"] {
         assert!(warnings[0].contains(name));
         assert_eq!(fs::read(dir.join(name)).unwrap(), bytes);
