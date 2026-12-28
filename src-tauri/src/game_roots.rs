@@ -34,10 +34,14 @@ impl LauncherConfig {
         #[cfg(windows)]
         if !self.volume_roots.is_empty() {
             let clean = crate::core::paths::display_path(path).to_lowercase();
-            let path = Path::new(&clean);
             for registered in self.volume_roots.keys() {
                 let root = crate::core::paths::display_path(Path::new(registered)).to_lowercase();
-                if path.starts_with(&root) && !self.matches_root(registered) {
+                // 注册路径可能含 Windows 8.3 短文件名，实例 ID 则来自规范长路径。
+                // 保留原始前缀检查，兼容设备断开后无法再规范化的情况。
+                if (Path::new(&clean).starts_with(&root)
+                    || key(path).starts_with(key(Path::new(registered))))
+                    && !self.matches_root(registered)
+                {
                     return Err(io::Error::other(
                         "原游戏盘已断开或目录身份已改变，请接回原游戏盘后重试。",
                     ));

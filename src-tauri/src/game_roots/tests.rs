@@ -130,6 +130,8 @@ fn rejects_replaced_drive_in_live_session() -> io::Result<()> {
     fs::rename(&ext, t.path().join("unplugged"))?;
     seed()?;
     assert!(!data.state.config.matches_root(data.state.config.root()));
+    let resolved = Path::new(id.strip_prefix("local:").unwrap());
+    assert!(data.state.config.verify_game_path(resolved).is_err());
     let result = crate::commands::instance_mods::game_dir(&data, &id);
     assert!(
         result.is_err(),
