@@ -50,9 +50,7 @@ pub(crate) fn translate(config: &Path, value: &str, encode: bool) -> String {
     let Ok(rel) = path.strip_prefix(from) else {
         return value.into();
     };
-    if !(rel.starts_with(".minecraft")
-        || rel.starts_with("MCUGL/runtime")
-        || rel.starts_with("MCUGL/data"))
+    if !(game_relative(rel) || rel.starts_with("MCUGL/runtime") || rel.starts_with("MCUGL/data"))
         || !rel.components().all(|c| matches!(c, Component::Normal(_)))
     {
         return value.into();
@@ -66,6 +64,20 @@ pub(crate) fn translate(config: &Path, value: &str, encode: bool) -> String {
     };
     let to = if encode { Path::new(".") } else { home };
     format!("{prefix}{}", to.join(rel).display())
+}
+
+/// 允许程序旁的游戏根及其版本子树，不接受上级目录和启动器内部目录。
+pub(crate) fn game_relative(rel: &Path) -> bool {
+    let mut parts = rel.components();
+    let Some(Component::Normal(name)) = parts.next() else {
+        return false;
+    };
+    if name.eq_ignore_ascii_case("MCUGL")
+        || !rel.components().all(|p| matches!(p, Component::Normal(_)))
+    {
+        return false;
+    }
+    name == ".minecraft" || parts.next().is_none_or(|v| v.as_os_str() == "versions")
 }
 
 fn checked_dir(dir: &Path) -> io::Result<()> {

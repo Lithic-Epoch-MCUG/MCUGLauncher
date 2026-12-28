@@ -2,6 +2,7 @@ mod commands;
 pub mod core;
 mod frontend;
 mod frontends;
+mod game_roots;
 mod host_protocol;
 mod integrity;
 mod launch_options;
@@ -492,7 +493,18 @@ pub fn run() {
                 std::fs::create_dir_all(root.join("versions"))?;
                 Ok(root)
             };
-            let backend = match Backend::open(config_dir.clone(), default_root) {
+            let opened = if portable::base(&config_dir)==config_dir {
+                Backend::open(config_dir.clone(),default_root)
+            }else{
+                let official=match DEVICE_OS {
+                    "windows"=>handle.path().data_dir().map(|dir|dir.join(".minecraft")),
+                    "macos"=>handle.path().data_dir().map(|dir|dir.join("minecraft")),
+                    _=>handle.path().home_dir().map(|dir|dir.join(".minecraft")),
+                };
+                game_roots::load(&config_dir,official.ok().as_deref())
+                    .and_then(|config|Backend::from_config(config_dir.clone(),config))
+            };
+            let backend = match opened {
                 Ok(backend) => backend,
                 Err(error) => {
                     report_fatal(

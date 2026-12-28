@@ -78,7 +78,11 @@ impl Backend {
         config_dir: PathBuf,
         default_game_root: impl FnOnce() -> io::Result<PathBuf>,
     ) -> io::Result<Self> {
-        let mut config = LauncherConfig::load_or_create(&config_dir, default_game_root)?;
+        let config = LauncherConfig::load_or_create(&config_dir, default_game_root)?;
+        Self::from_config(config_dir, config)
+    }
+
+    pub(crate) fn from_config(config_dir: PathBuf, mut config: LauncherConfig) -> io::Result<Self> {
         let mut data = Data::new();
         data.names = crate::launch_options::names(&config_dir);
         data.log("启动器初始化，正在读取本地配置。");
@@ -312,6 +316,7 @@ impl Backend {
             });
         }
         let mut config = data.state.config.clone();
+        config.disconnected_root = None;
         config.selected_instance_id = Some(instance_id.into());
         self.write_config(data, config)?;
         data.state.selected_instance_id = Some(instance_id.into());

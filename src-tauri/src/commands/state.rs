@@ -95,7 +95,14 @@ pub fn list_all_instances(backend: State<'_, Backend>) -> Result<InstanceCatalog
 
     for root in roots {
         let path = Path::new(&root);
-        let catalog = local_instances::scan(path).map_err(|error| game_root_error(path, error))?;
+        let catalog = match local_instances::scan(path) {
+            Ok(catalog) => catalog,
+            Err(error) if !path.is_dir() => {
+                eprintln!("[mcugl] 跳过暂不可用的游戏目录 {}：{error}", path.display());
+                continue;
+            }
+            Err(error) => return Err(game_root_error(path, error)),
+        };
         combined.items.extend(catalog.items);
         for group in catalog.version_groups {
             groups

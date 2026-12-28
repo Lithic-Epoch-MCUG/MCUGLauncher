@@ -62,6 +62,8 @@ fn select_game_root(
     };
     let root = Path::new(&path);
     let catalog = local_instances::scan(root).map_err(|error| game_root_error(root, error))?;
+    #[cfg(windows)]
+    crate::game_roots::remember(config, &path);
     config.select_root(path);
     config.retain_instance_selection(&catalog);
     Ok(catalog)

@@ -31,6 +31,13 @@ pub(crate) struct LauncherConfig {
     legacy_root: Option<String>,
     #[serde(default)]
     pub game_roots: Vec<String>,
+    #[cfg(windows)]
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub volume_roots: std::collections::BTreeMap<String, [u64; 3]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_roots: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disconnected_root: Option<(String, Option<String>)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_instance_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,6 +87,10 @@ impl Default for LauncherConfig {
         Self {
             legacy_root: None,
             game_roots: Vec::new(),
+            #[cfg(windows)]
+            volume_roots: Default::default(),
+            hidden_roots: Vec::new(),
+            disconnected_root: None,
             selected_instance_id: None,
             active_account_id: None,
             java: String::new(),
@@ -122,6 +133,11 @@ impl LauncherConfig {
     }
 
     pub(crate) fn select_root(&mut self, root: String) {
+        self.hidden_roots
+            .retain(|entry| Path::new(entry) != Path::new(&root));
+        if self.root() != root {
+            self.disconnected_root = None;
+        }
         self.game_roots
             .retain(|entry| Path::new(entry) != Path::new(&root));
         self.game_roots.insert(0, root);
@@ -129,11 +145,26 @@ impl LauncherConfig {
 
     pub(crate) fn remove_root(&mut self, root: &str) {
         self.game_roots.retain(|entry| entry != root);
+        if self
+            .disconnected_root
+            .as_ref()
+            .is_some_and(|(path, _)| path == root)
+        {
+            self.disconnected_root = None;
+        }
+        #[cfg(windows)]
+        self.volume_roots.remove(root);
+        self.hidden_roots.push(root.to_owned());
     }
 
     fn translate_paths(&mut self, directory: &Path, encode: bool) {
         let convert = |s: &mut String| *s = crate::portable::translate(directory, s, encode);
         self.game_roots.iter_mut().for_each(convert);
+        self.hidden_roots.iter_mut().for_each(convert);
+        if let Some((root, id)) = &mut self.disconnected_root {
+            convert(root);
+            id.iter_mut().for_each(convert);
+        }
         self.selected_instance_id.iter_mut().for_each(convert);
         self.offline_skin.iter_mut().for_each(convert);
         convert(&mut self.java);

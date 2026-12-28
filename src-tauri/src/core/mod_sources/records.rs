@@ -133,11 +133,7 @@ pub(super) fn read(path: &Path) -> io::Result<Installed> {
         if record.path.is_relative() {
             // 保留规范化根路径的 Windows 长路径前缀，与 existing_child 的结果一致。
             let relative = record.path.strip_prefix(".").map_err(|_| invalid())?;
-            if !relative.starts_with(".minecraft")
-                || !relative
-                    .components()
-                    .all(|c| matches!(c, std::path::Component::Normal(_)))
-            {
+            if !crate::portable::game_relative(relative) {
                 return Err(invalid());
             }
             record.path = root.parent().ok_or_else(invalid)?.join(relative);
