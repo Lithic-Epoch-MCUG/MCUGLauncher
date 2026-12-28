@@ -175,3 +175,71 @@ fn migrated_backups_follow_portable_game() -> io::Result<()> {
     );
     Ok(())
 }
+
+fn legacy_fixture() -> io::Result<(tempfile::TempDir, PathBuf)> {
+    let t = tempfile::tempdir()?;
+    let home = t.path().join("source");
+    let old = t.path().join("legacy");
+    let dest = t.path().join("copy");
+    fs::create_dir_all(home.join(".minecraft/versions/test/mods"))?;
+    let home = home.canonicalize()?;
+    let root = home.join(".minecraft");
+    let game = root.join("versions").join("test");
+    fs::write(game.join("test.json"), br#"{"id":"test"}"#)?;
+    let id = format!("local:{}", game.display());
+    let cfg = LauncherConfig::load_or_create(&old, || Ok(root.clone()))?;
+    let (mut settings, _) = crate::launch_options::resolve(&old, &id, &cfg);
+    settings.ram_mb = 6144;
+    settings.java = old.join("java-runtimes/bin/java.exe").display().to_string();
+    settings.jvm_arguments = "-Ddemo=true".into();
+    crate::launch_options::save(&old, id, Some(settings), Some("custom"))?;
+    fs::create_dir_all(old.join("java-runtimes/bin"))?;
+    fs::write(old.join("java-runtimes/bin/java.exe"), b"fixture")?;
+    let dir = portable::prepare(&home, &[old])?;
+    let config = load(&dir, None)?;
+    let backend = crate::state::Backend::from_config(dir, config)?;
+    drop(backend);
+    crate::core::local_files::copy_tree(&home, &dest)?;
+    Ok((t, dest.canonicalize()?))
+}
+
+#[test]
+fn legacy_copy_uses_its_own_root() -> io::Result<()> {
+    let (_t, dest) = legacy_fixture()?;
+    let dir = portable::prepare(&dest, &[])?;
+    let cfg = load(&dir, None)?;
+    assert_eq!(
+        Path::new(cfg.root()).canonicalize()?,
+        dest.join(".minecraft")
+    );
+    Ok(())
+}
+
+#[test]
+fn legacy_copy_keeps_instance_overrides() -> io::Result<()> {
+    let (_t, dest) = legacy_fixture()?;
+    let dir = portable::prepare(&dest, &[])?;
+    let id = format!(
+        "local:{}",
+        dest.join(".minecraft")
+            .join("versions")
+            .join("test")
+            .display()
+    );
+    let (s, inherited) = crate::launch_options::resolve(&dir, &id, &LauncherConfig::default());
+    assert!(!inherited);
+    assert_eq!(s.ram_mb, 6144);
+    assert_eq!(
+        crate::launch_options::names(&dir)
+            .get(&id)
+            .map(String::as_str),
+        Some("custom")
+    );
+    assert_eq!(s.jvm_arguments, "-Ddemo=true");
+    assert_eq!(
+        Path::new(&s.java).canonicalize()?,
+        dest.join("MCUGL/runtime/java-runtimes/bin/java.exe")
+            .canonicalize()?
+    );
+    Ok(())
+}

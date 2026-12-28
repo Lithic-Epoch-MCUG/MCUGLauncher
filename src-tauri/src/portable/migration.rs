@@ -123,26 +123,27 @@ fn relocate(old: &Path, root: &Path, config: &Path) -> io::Result<()> {
     let mut cfg = launcher_config::LauncherConfig::load_or_create(config, || {
         Err(io::Error::other("未找到旧配置"))
     })?;
-    let mut changed = false;
-    let mut relocate = |value: &mut String, from: &str, to: &str| {
-        if let Ok(relative) = Path::new(value).strip_prefix(old.join(from))
+    let relocate = |value: &mut String, from: &str, to: &str| {
+        let clean = crate::core::java_runtime::strip_verbatim_prefix(Path::new(value));
+        let source = crate::core::java_runtime::strip_verbatim_prefix(old);
+        if let Some(relative) = relative_to_home(&clean, &source.join(from))
             && relative
                 .components()
                 .all(|c| matches!(c, Component::Normal(_)))
         {
             *value = root.join(to).join(relative).display().to_string();
-            changed = true;
         }
     };
-    relocate(&mut cfg.java, "java-runtimes", "runtime/java-runtimes");
+    let relocate_java =
+        |value: &mut String| relocate(value, "java-runtimes", "runtime/java-runtimes");
+    relocate_java(&mut cfg.java);
     if let Some(skin) = &mut cfg.offline_skin {
         relocate(skin, "skins", "data/skins");
     }
-    if changed {
-        cfg.save(config)?;
-    }
-
-    Ok(())
+    // 即使 Java 和皮肤均未配置，旧版根目录和所选实例也要在首次搬动前转换。
+    crate::launch_options::migrate(config, relocate_java)?;
+    crate::core::mod_sources::records::migrate(config)?;
+    cfg.save(config)
 }
 
 pub(super) fn run(home: &Path, root: &Path, legacy: &[PathBuf], pending: &Path) -> io::Result<()> {

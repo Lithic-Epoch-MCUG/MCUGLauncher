@@ -95,7 +95,7 @@ pub(crate) fn translate(config: &Path, value: &str, encode: bool) -> String {
     format!("{prefix}{}", to.join(rel).display())
 }
 
-/// 允许程序旁的游戏根及其版本子树，不接受上级目录和启动器内部目录。
+/// 允许程序旁的游戏根、独立版本及共享资源目录，不接受上级目录和启动器内部目录。
 pub(crate) fn game_relative(rel: &Path) -> bool {
     let mut parts = rel.components();
     let Some(Component::Normal(name)) = parts.next() else {
@@ -106,7 +106,13 @@ pub(crate) fn game_relative(rel: &Path) -> bool {
     {
         return false;
     }
-    name == ".minecraft" || parts.next().is_none_or(|v| v.as_os_str() == "versions")
+    name == ".minecraft"
+        || parts.next().is_none_or(|v| {
+            matches!(
+                v.as_os_str().to_str(),
+                Some("versions" | "mods" | "resourcepacks" | "shaderpacks" | "saves")
+            )
+        })
 }
 
 fn checked_dir(dir: &Path) -> io::Result<()> {
