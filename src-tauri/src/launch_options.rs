@@ -22,10 +22,27 @@ struct Store {
 }
 
 impl Store {
+    fn translated(mut self, dir: &Path, encode: bool) -> Self {
+        let convert = |s: &str| crate::portable::translate(dir, s, encode);
+        self.names = self
+            .names
+            .into_iter()
+            .map(|(id, name)| (convert(&id), name))
+            .collect();
+        self.instances = self
+            .instances
+            .into_iter()
+            .map(|(id, mut settings)| {
+                settings.java = convert(&settings.java);
+                (convert(&id), settings)
+            })
+            .collect();
+        self
+    }
     fn load(config_dir: &Path) -> io::Result<Self> {
         match File::open(config_dir.join(FILE_NAME)) {
-            Ok(file) => match serde_json::from_reader(file) {
-                Ok(store) => Ok(store),
+            Ok(file) => match serde_json::from_reader::<_, Self>(file) {
+                Ok(store) => Ok(store.translated(config_dir, false)),
                 Err(error) if !error.is_io() => Ok(Self::default()),
                 Err(error) => Err(error.into()),
             },
@@ -87,6 +104,7 @@ pub(crate) fn save(
     }
 
     fs::create_dir_all(config_dir)?;
+    let store = store.translated(config_dir, true);
     replace_file(&config_dir.join(FILE_NAME), |file| {
         serde_json::to_writer_pretty(&mut *file, &store)?;
         file.write_all(b"\n")

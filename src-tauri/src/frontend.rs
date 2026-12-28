@@ -147,16 +147,11 @@ pub fn env_frontend() -> Option<PathBuf> {
     })
 }
 
-/// `MCUGL_FRONTEND` 指向的是 `.mcuglf`（或 `.zip`）包时返回包路径。
-pub fn env_package() -> Option<PathBuf> {
-    env_frontend().filter(|path| path.is_file())
-}
-
 /// 解析 `MCUGL_FRONTEND`。未设置时返回 `Ok(None)`（用打包进二进制的官方前端）；
 /// 设置但校验失败时返回错误，由启动流程弹窗提示，而不是静默退回官方前端。
 ///
 /// 路径既可以是目录（开发中直接改源码），也可以是 `.mcuglf` / `.zip` 包：
-/// 包会被解压到 `<数据目录>/frontends/.dev/` 下，方便验收打包产物。
+/// 包会被解压到 `<数据目录>/plugins/.dev/` 下，方便验收打包产物。
 pub fn resolve_from_env(data_dir: &Path) -> Result<Option<Frontend>, String> {
     let Some(path) = env_frontend() else {
         return Ok(None);

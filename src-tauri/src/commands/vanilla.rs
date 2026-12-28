@@ -61,10 +61,7 @@ pub async fn list_vanilla_themes(
     app: AppHandle,
     force_refresh: Option<bool>,
 ) -> Result<BTreeMap<String, String>, ApiError> {
-    let cache_dir = app
-        .path()
-        .app_cache_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("mcuglauncher"));
+    let cache_dir = crate::portable::area(app.state::<Backend>().config_dir(), "cache");
     let cache_path = cache_dir.join("vanilla_themes_v3.json");
     let force = force_refresh.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
@@ -635,7 +632,8 @@ impl VersionInstall {
                 ),
                 Loader::NeoForge | Loader::Forge => {
                     let java = backend.data.lock().unwrap().state.config.java.clone();
-                    let managed = backend.config_dir().join("java-runtimes");
+                    let managed = crate::portable::area(backend.config_dir(), "runtime")
+                        .join("java-runtimes");
                     let install = match kind {
                         Loader::NeoForge => neoforge::install,
                         _ => forge::install,

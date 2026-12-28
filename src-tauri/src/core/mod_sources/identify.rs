@@ -59,7 +59,8 @@ impl Scan {
             .chain_update([0])
             .chain_update(instance)
             .finalize();
-        let path = config.join(format!("mod-identification-{key:x}.json"));
+        let path =
+            crate::portable::area(config, "cache").join(format!("mod-identification-{key:x}.json"));
         let mut result = Self {
             path,
             cache: Cache::default(),

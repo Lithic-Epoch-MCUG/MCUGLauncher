@@ -250,9 +250,41 @@ impl CredentialStore {
     pub fn new(directory: &Path) -> Self {
         Self {
             locks: Mutex::default(),
-            directory: directory
-                .canonicalize()
-                .unwrap_or_else(|_| directory.to_owned()),
+            directory: if crate::portable::base(directory) != directory
+                && let Ok(id) = fs::read_to_string(directory.join(".credential-scope"))
+                && let Ok(id) = uuid::Uuid::parse_str(&id)
+            {
+                std::path::PathBuf::from(format!("portable-{id}"))
+            } else {
+                directory
+                    .canonicalize()
+                    .unwrap_or_else(|_| directory.to_owned())
+            },
+        }
+    }
+
+    /// 仅首次导入时在系统凭据库内复制，旧版仍可使用自己的凭据。
+    pub(crate) fn import_local(old: &Path, config: &Path) {
+        let Ok(accounts) = load_accounts(old) else {
+            return;
+        };
+        let source = Self::new(old);
+        let dest = Self::new(config);
+        for account in accounts {
+            let kinds: &[&str] = match account.kind.as_str() {
+                "microsoft" => &["refresh", "minecraft"],
+                "external" => &["external"],
+                _ => continue,
+            };
+            for kind in kinds {
+                if let Ok(Some(secret)) = source.read(&account.id, kind)
+                    && matches!(dest.read(&account.id, kind), Ok(None))
+                    && let Ok(entry) = dest.entry(&account.id, kind)
+                    && entry.set_secret(&secret).is_err()
+                {
+                    eprintln!("[mcugl] 系统凭据未迁移，请重新登录");
+                }
+            }
         }
     }
 

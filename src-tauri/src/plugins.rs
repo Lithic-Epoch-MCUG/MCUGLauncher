@@ -4,7 +4,7 @@
 //! - 新包根目录放 `plugin.json`，通过 `contributes` 声明提供的能力
 //!   （`frontend`、`locales`、`themes`、`loginSources`、`extension`）；
 //! - 向下兼容旧 `.mcuglf` 前端包：若目录只有 `frontend.json`，自动映射为仅包含
-//!   `contributes.frontend` 的插件，并同时扫描历史 `frontends/` 与新 `plugins/` 目录；
+//!   `contributes.frontend` 的插件，统一存放在 `plugins/`；
 //! - 复用 `frontends` 模块的安全 zip 解析、路径穿越拦截、identifier 校验与图标读取。
 
 use std::{
@@ -143,7 +143,7 @@ pub struct PluginManifest {
     pub contributes: PluginContributions,
 }
 
-/// 已安装的统一插件记录（包含新 `plugins/` 与历史 `frontends/` 中的 `.mcuglf`）。
+/// 已安装的统一插件记录（统一存放在 `plugins/`）。
 #[derive(Debug, Clone)]
 pub struct InstalledPlugin {
     pub identifier: String,
@@ -448,12 +448,11 @@ pub fn resolve_dir(
     })
 }
 
-/// 列出全部已安装插件（合并 `plugins/` 与历史 `frontends/`，同 identifier+version 以 `plugins/` 优先）。
+/// 列出全部已安装插件（含旧格式前端包）。
 pub fn list(data_dir: &Path) -> Result<Vec<InstalledPlugin>, String> {
     let mut items = Vec::new();
-    let mut seen: HashSet<(String, String)> = HashSet::new();
 
-    let plugins_root = data_dir.join(STORE_DIR);
+    let plugins_root = crate::portable::base(data_dir).join(STORE_DIR);
     if plugins_root.is_dir() {
         let entries = fs::read_dir(&plugins_root)
             .map_err(|error| format!("读取插件目录 {} 失败：{error}", plugins_root.display()))?;
@@ -479,7 +478,6 @@ pub fn list(data_dir: &Path) -> Result<Vec<InstalledPlugin>, String> {
                 }
                 match resolve_dir(&version.path(), Some(&dir_name)) {
                     Ok(plugin) => {
-                        seen.insert((plugin.identifier.clone(), plugin.version.clone()));
                         items.push(plugin);
                     }
                     Err(reason) => {
@@ -491,33 +489,6 @@ pub fn list(data_dir: &Path) -> Result<Vec<InstalledPlugin>, String> {
                 }
             }
         }
-    }
-
-    // 合并历史 `frontends/` 中的旧 `.mcuglf` 前端包
-    for fe in frontends::list(data_dir)? {
-        if seen.contains(&(fe.identifier.clone(), fe.version.clone())) {
-            continue;
-        }
-        items.push(InstalledPlugin {
-            identifier: fe.identifier,
-            name: fe.name,
-            version: fe.version,
-            kernel_api: fe.kernel_api,
-            author: fe.author,
-            description: fe.description,
-            homepage: fe.homepage,
-            icon: fe.icon,
-            contributes: PluginContributions {
-                frontend: Some(FrontendContribution { entry: fe.entry }),
-                ..Default::default()
-            },
-            legacy_frontend: true,
-            sha256: read_integrity(&fe.dir)
-                .ok()
-                .flatten()
-                .map(|i| i.package_sha256),
-            dir: fe.dir,
-        });
     }
 
     items.sort_by(|a, b| {
@@ -576,7 +547,7 @@ pub fn install(data_dir: &Path, package: &Path) -> Result<InstalledPlugin, Packa
     })?;
     let entries = frontends::parse_zip(&bytes).map_err(PackageError::Invalid)?;
 
-    let store = data_dir.join(STORE_DIR);
+    let store = crate::portable::base(data_dir).join(STORE_DIR);
     fs::create_dir_all(&store)
         .map_err(|error| PackageError::Io(format!("创建插件目录失败：{error}")))?;
     let staging = store.join(format!(".staging-{}", frontends::unique_suffix()));
@@ -607,11 +578,7 @@ pub fn install(data_dir: &Path, package: &Path) -> Result<InstalledPlugin, Packa
         plugin.sha256 = Some(package_sha256);
 
         let target = store.join(&plugin.identifier).join(&plugin.version);
-        let legacy_target = data_dir
-            .join(frontends::STORE_DIR)
-            .join(&plugin.identifier)
-            .join(&plugin.version);
-        if target.exists() || legacy_target.exists() {
+        if target.exists() {
             return Err(PackageError::Conflict(format!(
                 "插件 {} {} 已安装；请先在设置里移除旧版本",
                 plugin.identifier, plugin.version
@@ -651,16 +618,21 @@ pub fn install(data_dir: &Path, package: &Path) -> Result<InstalledPlugin, Packa
     result
 }
 
-/// 卸载插件（同时覆盖新 `plugins/` 与历史 `frontends/`）。
+/// 卸载插件（含旧格式前端包）。
 pub fn remove(
     data_dir: &Path,
     identifier: &str,
     version: Option<&str>,
 ) -> Result<bool, PackageError> {
     frontends::validate_identifier(identifier).map_err(PackageError::Invalid)?;
+    if version.is_some_and(|v| semver::Version::parse(v).is_err()) {
+        return Err(PackageError::Invalid("版本号无效".into()));
+    }
     let mut removed = false;
 
-    let base = data_dir.join(STORE_DIR).join(identifier);
+    let base = crate::portable::base(data_dir)
+        .join(STORE_DIR)
+        .join(identifier);
     if base.is_dir() {
         removed |= match version {
             Some(version) => {
@@ -671,7 +643,7 @@ pub fn remove(
                         .map_err(|error| PackageError::Io(format!("删除插件失败：{error}")))?;
                 }
                 for ext in ["mcuglp", "mcuglf"] {
-                    let archive = data_dir
+                    let archive = crate::portable::base(data_dir)
                         .join(STORE_DIR)
                         .join(PACKAGES_DIR)
                         .join(format!("{identifier}-{version}.{ext}"));
@@ -694,8 +666,6 @@ pub fn remove(
         }
     }
 
-    // 同步清理历史 `frontends/` 中的同 identifier/version
-    removed |= frontends::remove(data_dir, identifier, version)?;
     Ok(removed)
 }
 

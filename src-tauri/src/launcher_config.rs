@@ -131,6 +131,14 @@ impl LauncherConfig {
         self.game_roots.retain(|entry| entry != root);
     }
 
+    fn translate_paths(&mut self, directory: &Path, encode: bool) {
+        let convert = |s: &mut String| *s = crate::portable::translate(directory, s, encode);
+        self.game_roots.iter_mut().for_each(convert);
+        self.selected_instance_id.iter_mut().for_each(convert);
+        self.offline_skin.iter_mut().for_each(convert);
+        convert(&mut self.java);
+    }
+
     pub(crate) fn load_or_create(
         directory: &Path,
         default_game_root: impl FnOnce() -> io::Result<PathBuf>,
@@ -144,6 +152,7 @@ impl LauncherConfig {
                     }
                     config.save(directory)?;
                 }
+                config.translate_paths(directory, false);
                 return Ok(config);
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -177,7 +186,9 @@ impl LauncherConfig {
 
     fn stage(&self, directory: &Path) -> io::Result<NamedTempFile> {
         let mut file = recovery::stage(directory)?;
-        serde_json::to_writer_pretty(file.as_file_mut(), self)?;
+        let mut stored = self.clone();
+        stored.translate_paths(directory, true);
+        serde_json::to_writer_pretty(file.as_file_mut(), &stored)?;
         file.write_all(b"\n")?;
         file.as_file().sync_all()?;
         Ok(file)

@@ -89,7 +89,10 @@ impl Installed {
 }
 
 fn directory(config: &Path) -> io::Result<PathBuf> {
-    existing_child(&config.canonicalize()?, OsStr::new(DIR))
+    existing_child(
+        &crate::portable::area(config, "data").canonicalize()?,
+        OsStr::new(DIR),
+    )
 }
 
 fn record_name(path: &Path) -> String {
@@ -97,8 +100,19 @@ fn record_name(path: &Path) -> String {
     format!("{key:x}.json")
 }
 
+fn stored_path(config: &Path, path: &Path) -> io::Result<PathBuf> {
+    let stored = crate::portable::translate(config, path.to_str().ok_or_else(invalid)?, true);
+    Ok(PathBuf::from(stored))
+}
+
 pub(super) fn location(config: &Path, path: &Path) -> io::Result<PathBuf> {
-    Ok(directory(config)?.join(record_name(path)))
+    let dir = directory(config)?;
+    let old = dir.join(record_name(path));
+    if old.try_exists()? {
+        return Ok(old);
+    }
+    let stored = stored_path(config, path)?;
+    Ok(dir.join(record_name(&stored)))
 }
 
 pub(super) fn read(path: &Path) -> io::Result<Installed> {
@@ -109,7 +123,27 @@ pub(super) fn read(path: &Path) -> io::Result<Installed> {
     if !file.is_file() || file.metadata()?.len() > 1024 * 1024 {
         return Err(invalid());
     }
-    serde_json::from_reader(fs::File::open(file)?).map_err(io::Error::from)
+    let mut record: Installed = serde_json::from_reader(fs::File::open(file)?)?;
+    if let Some(root) = path.ancestors().nth(3).filter(|_| {
+        path.parent()
+            .is_some_and(|p| p.ends_with("MCUGL/data/content-installs"))
+    }) {
+        let config = root.join("config");
+        record.instance_id = crate::portable::translate(&config, &record.instance_id, false);
+        if record.path.is_relative() {
+            // 保留规范化根路径的 Windows 长路径前缀，与 existing_child 的结果一致。
+            let relative = record.path.strip_prefix(".").map_err(|_| invalid())?;
+            if !relative.starts_with(".minecraft")
+                || !relative
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)))
+            {
+                return Err(invalid());
+            }
+            record.path = root.parent().ok_or_else(invalid)?.join(relative);
+        }
+    }
+    Ok(record)
 }
 
 pub(crate) fn list(config: &Path, instance: &str) -> io::Result<Vec<Installed>> {
@@ -127,7 +161,7 @@ pub(crate) fn list(config: &Path, instance: &str) -> io::Result<Vec<Installed>> 
         if let Ok(record) = read(&file.path())
             && record.schema_version == 1
             && record.instance_id == instance
-            && file.file_name() == OsStr::new(&record_name(&record.path))
+            && location(config, &record.path).is_ok_and(|p| p == file.path())
         {
             entries.push(record);
         }
@@ -150,7 +184,7 @@ pub(crate) fn save(
 }
 
 pub(super) fn ensure_directory(config: &Path) -> io::Result<()> {
-    match fs::create_dir(config.join(DIR)) {
+    match fs::create_dir(crate::portable::area(config, "data").join(DIR)) {
         Err(err) if err.kind() != io::ErrorKind::AlreadyExists => return Err(err),
         _ => {}
     }
@@ -165,8 +199,8 @@ pub(super) fn prepare(
 ) -> io::Result<NamedTempFile> {
     let record = serde_json::json!({
         "schemaVersion":1,
-        "instanceId":instance,
-        "path":path,
+        "instanceId":crate::portable::translate(config,instance,true),
+        "path":stored_path(config,path)?,
         "category":version.kind.key(),
         "provider":version.id.split_once(':').map(|(provider,_)|provider),
         "projectId":version.project_id,
@@ -184,4 +218,27 @@ pub(super) fn prepare(
     serde_json::to_writer_pretty(&mut tmp, &record)?;
     tmp.as_file().sync_all()?;
     Ok(tmp)
+}
+
+#[test]
+fn portable_receipt_matches_canonical_instance_after_move() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let old = temp.path().join("old");
+    let new = temp.path().join("new");
+    fs::create_dir(&old)?;
+    let config = crate::portable::prepare(&old, &[])?;
+    ensure_directory(&config)?;
+    let home = old.canonicalize()?;
+    let game = home.join(".minecraft/versions/test");
+    let path = game.join("mods/example.jar");
+    let id = format!("local:{}", game.display());
+    let data = serde_json::json!({"schemaVersion":1,"instanceId":crate::portable::translate(&config,&id,true),"path":stored_path(&config,&path)?,"category":"mod","projectId":"test","versionId":"1","name":"test","filename":"example.jar","size":3,"sha1":"a"});
+    fs::write(location(&config, &path)?, serde_json::to_vec(&data)?)?;
+    fs::rename(old, &new)?;
+    let config = crate::portable::prepare(&new, &[])?;
+    let game = new.canonicalize()?.join(".minecraft/versions/test");
+    let items = list(&config, &format!("local:{}", game.display()))?;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].path, game.join("mods/example.jar"));
+    Ok(())
 }

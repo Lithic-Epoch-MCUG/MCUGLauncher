@@ -53,7 +53,7 @@ impl Plan {
     pub(crate) fn scan(source: &Instance, config: &Path, libraries: bool) -> io::Result<Self> {
         let mut plan = Self::default();
         plan.natives(&source.version, ".mcug-natives-")?;
-        let config = config.canonicalize()?;
+        let config = crate::portable::area(config, "cache").canonicalize()?;
         if let Some(dir) = optional(&config, "natives")? {
             plan.natives(&dir, "mcug-natives-")?;
         }

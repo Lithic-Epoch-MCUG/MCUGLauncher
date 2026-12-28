@@ -26,7 +26,17 @@ fn storage(config: &Path, game: &Path, create: bool) -> io::Result<PathBuf> {
             existing_child(dir, name.as_ref())
         }
     };
-    let base = child(&config.canonicalize()?, "backups")?;
+    let base = child(&crate::portable::base(config).canonicalize()?, "backups")?;
+    let relative = crate::portable::translate(config, &game.to_string_lossy(), true);
+    let legacy = format!("{:x}", Sha256::digest(game.as_os_str().as_encoded_bytes()));
+    let game = if relative.starts_with("./") || relative.starts_with(".\\") {
+        if base.join(&legacy).try_exists()? {
+            return child(&base, &legacy);
+        }
+        Path::new(&relative)
+    } else {
+        game
+    };
     let key = format!("{:x}", Sha256::digest(game.as_os_str().as_encoded_bytes()));
     child(&base, &key)
 }

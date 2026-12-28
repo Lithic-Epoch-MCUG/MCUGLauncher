@@ -930,7 +930,8 @@ fn runtimes_still_present(runtimes: &[JavaRuntime]) -> bool {
 }
 
 fn load_disk_cache(config_dir: &Path, key: &JavaScanKey) -> Option<Vec<JavaRuntime>> {
-    let file = fs::File::open(config_dir.join(JAVA_CACHE_FILE)).ok()?;
+    let file =
+        fs::File::open(crate::portable::area(config_dir, "cache").join(JAVA_CACHE_FILE)).ok()?;
     if file.metadata().ok()?.modified().ok()?.elapsed().ok()? >= JAVA_CACHE_TTL {
         return None;
     }
@@ -962,7 +963,7 @@ fn save_disk_cache(config_dir: &Path, key: &JavaScanKey, runtimes: &[JavaRuntime
         return;
     };
     if temp.write_all(&bytes).is_ok() && temp.write_all(b"\n").is_ok() {
-        let _ = temp.persist(config_dir.join(JAVA_CACHE_FILE));
+        let _ = temp.persist(crate::portable::area(config_dir, "cache").join(JAVA_CACHE_FILE));
     }
 }
 

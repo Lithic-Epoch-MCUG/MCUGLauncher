@@ -95,7 +95,7 @@ pub(crate) fn validate_filename(name: &OsStr) -> io::Result<()> {
 }
 
 #[cfg(target_os = "windows")]
-pub(super) fn is_link(metadata: &fs::Metadata) -> bool {
+pub(crate) fn is_link(metadata: &fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
@@ -103,7 +103,7 @@ pub(super) fn is_link(metadata: &fs::Metadata) -> bool {
 }
 
 #[cfg(not(target_os = "windows"))]
-pub(super) fn is_link(metadata: &fs::Metadata) -> bool {
+pub(crate) fn is_link(metadata: &fs::Metadata) -> bool {
     metadata.file_type().is_symlink()
 }
 

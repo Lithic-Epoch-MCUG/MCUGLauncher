@@ -1,7 +1,7 @@
 //! 第三方前端包（`.mcuglf`）的安装与管理。
 //!
 //! `.mcuglf` 就是一个普通 zip 包：根部放 `frontend.json`，旁边是入口页面和资源。
-//! 安装时把包解压到 `<数据目录>/frontends/<identifier>/<version>/`，运行时仍按
+//! 安装时把包解压到 `<数据目录>/plugins/<identifier>/<version>/`，运行时仍按
 //! 普通目录提供文件（自定义协议不解析 zip），所以安装一次之后与 `MCUGL_FRONTEND`
 //! 指向目录的加载方式完全一致。
 //!
@@ -22,10 +22,10 @@ use flate2::read::DeflateDecoder;
 use crate::frontend::{Frontend, FrontendManifest, resolve_dir};
 
 /// 已安装前端的存放目录（相对数据目录）。
-pub const STORE_DIR: &str = "frontends";
-/// 原始 `.mcuglf` 包的存档目录（相对 `frontends/`）。
+pub const STORE_DIR: &str = crate::plugins::STORE_DIR;
+/// 原始 `.mcuglf` 包的存档目录（相对 `plugins/`）。
 const PACKAGES_DIR: &str = "packages";
-/// `MCUGL_FRONTEND` 指向包文件时的临时解压目录（相对 `frontends/`）。
+/// `MCUGL_FRONTEND` 指向包文件时的临时解压目录（相对 `plugins/`）。
 const DEV_DIR: &str = ".dev";
 
 const MAX_ENTRIES: usize = 2048;
@@ -79,7 +79,7 @@ pub struct InstalledFrontend {
 
 /// 列出数据目录里所有可用的前端版本。坏掉的版本目录只打日志，不阻断其它前端。
 pub fn list(data_dir: &Path) -> Result<Vec<InstalledFrontend>, String> {
-    let root = data_dir.join(STORE_DIR);
+    let root = crate::portable::base(data_dir).join(STORE_DIR);
     if !root.is_dir() {
         return Ok(Vec::new());
     }
@@ -119,6 +119,9 @@ pub fn list(data_dir: &Path) -> Result<Vec<InstalledFrontend>, String> {
                 continue;
             }
             let version_dir = version.path();
+            if version_dir.join("plugin.json").exists() {
+                continue;
+            }
             match resolve_dir(&version_dir) {
                 Ok(frontend) => {
                     let identifier = frontend
@@ -146,7 +149,9 @@ pub fn list(data_dir: &Path) -> Result<Vec<InstalledFrontend>, String> {
 /// 按 identifier 解析当前要运行的前端：多个版本时取 semver 最大的那个。
 pub fn resolve_active(data_dir: &Path, identifier: &str) -> Result<Frontend, String> {
     validate_identifier(identifier)?;
-    let base = data_dir.join(STORE_DIR).join(identifier);
+    let base = crate::portable::base(data_dir)
+        .join(STORE_DIR)
+        .join(identifier);
     let mut versions: Vec<(semver::Version, PathBuf)> = Vec::new();
     let entries = fs::read_dir(&base).map_err(|error| {
         format!(
@@ -161,6 +166,9 @@ pub fn resolve_active(data_dir: &Path, identifier: &str) -> Result<Frontend, Str
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_string();
+        if entry.path().join("plugin.json").exists() {
+            continue;
+        }
         if let Ok(version) = semver::Version::parse(&name) {
             versions.push((version, dir));
         }
@@ -181,7 +189,7 @@ pub fn install(data_dir: &Path, package: &Path) -> Result<InstalledFrontend, Pac
     })?;
     let entries = parse_zip(&bytes).map_err(PackageError::Invalid)?;
 
-    let store = data_dir.join(STORE_DIR);
+    let store = crate::portable::base(data_dir).join(STORE_DIR);
     fs::create_dir_all(&store)
         .map_err(|error| PackageError::Io(format!("创建前端目录失败：{error}")))?;
     let staging = store.join(format!(".staging-{}", unique_suffix()));
@@ -257,33 +265,37 @@ pub fn remove(
     version: Option<&str>,
 ) -> Result<bool, PackageError> {
     validate_identifier(identifier).map_err(PackageError::Invalid)?;
-    let base = data_dir.join(STORE_DIR).join(identifier);
+    if version.is_some_and(|v| semver::Version::parse(v).is_err()) {
+        return Err(PackageError::Invalid("版本号无效".into()));
+    }
+    let base = crate::portable::base(data_dir)
+        .join(STORE_DIR)
+        .join(identifier);
     if !base.is_dir() {
         return Ok(false);
     }
-    let removed = match version {
-        Some(version) => {
-            let dir = base.join(version);
-            let existed = dir.is_dir();
-            if existed {
-                fs::remove_dir_all(&dir)
-                    .map_err(|error| PackageError::Io(format!("删除前端失败：{error}")))?;
-            }
-            let package = data_dir
+    let mut removed = false;
+    for entry in fs::read_dir(&base).map_err(|e| PackageError::Io(e.to_string()))? {
+        let entry = entry.map_err(|e| PackageError::Io(e.to_string()))?;
+        let name = entry.file_name();
+        let Some(v) = name.to_str() else { continue };
+        if version.is_some_and(|wanted| wanted != v)
+            || semver::Version::parse(v).is_err()
+            || !entry.file_type().is_ok_and(|t| t.is_dir())
+            || !entry.path().join("frontend.json").is_file()
+            || entry.path().join("plugin.json").exists()
+        {
+            continue;
+        }
+        fs::remove_dir_all(entry.path()).map_err(|e| PackageError::Io(e.to_string()))?;
+        let _ = fs::remove_file(
+            crate::portable::base(data_dir)
                 .join(STORE_DIR)
                 .join(PACKAGES_DIR)
-                .join(format!("{identifier}-{version}.mcuglf"));
-            if package.is_file() {
-                let _ = fs::remove_file(&package);
-            }
-            existed
-        }
-        None => {
-            fs::remove_dir_all(&base)
-                .map_err(|error| PackageError::Io(format!("删除前端失败：{error}")))?;
-            true
-        }
-    };
+                .join(format!("{identifier}-{v}.mcuglf")),
+        );
+        removed = true;
+    }
     // identifier 目录空了就一起删掉，免得设置页出现空壳条目。
     if let Ok(mut entries) = fs::read_dir(&base)
         && entries.next().is_none()
@@ -293,7 +305,7 @@ pub fn remove(
     Ok(removed)
 }
 
-/// `MCUGL_FRONTEND` 指向 `.mcuglf` 文件时的开发模式：解压到 `frontends/.dev/`。
+/// `MCUGL_FRONTEND` 指向 `.mcuglf` 文件时的开发模式：解压到 `plugins/.dev/`。
 pub fn resolve_dev_package(data_dir: &Path, package: &Path) -> Result<Frontend, String> {
     if package.is_dir() {
         return resolve_dir(package);
@@ -301,7 +313,9 @@ pub fn resolve_dev_package(data_dir: &Path, package: &Path) -> Result<Frontend, 
     let bytes = fs::read(package)
         .map_err(|error| format!("读取前端包 {} 失败：{error}", package.display()))?;
     let entries = parse_zip(&bytes)?;
-    let store = data_dir.join(STORE_DIR).join(DEV_DIR);
+    let store = crate::portable::base(data_dir)
+        .join(STORE_DIR)
+        .join(DEV_DIR);
     fs::create_dir_all(&store).map_err(|error| format!("创建临时前端目录失败：{error}"))?;
     let staging = store.join(format!(".staging-{}", unique_suffix()));
     if staging.exists() {
@@ -852,7 +866,7 @@ mod tests {
         assert!(
             data_dir
                 .path()
-                .join("frontends/packages/dev.example.demo-1.0.0.mcuglf")
+                .join("plugins/packages/dev.example.demo-1.0.0.mcuglf")
                 .is_file()
         );
 
@@ -938,7 +952,7 @@ mod tests {
 
         assert!(remove(data_dir.path(), "dev.example.demo", None).unwrap());
         assert!(list(data_dir.path()).unwrap().is_empty());
-        assert!(!data_dir.path().join("frontends/dev.example.demo").exists());
+        assert!(!data_dir.path().join("plugins/dev.example.demo").exists());
         assert!(!remove(data_dir.path(), "dev.example.demo", None).unwrap());
     }
 

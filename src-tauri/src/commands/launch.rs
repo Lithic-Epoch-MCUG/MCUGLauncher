@@ -74,7 +74,7 @@ pub async fn scan_java(
         (configured, roots)
     };
     let config_dir = backend.config_dir().to_path_buf();
-    let managed_dir = config_dir.join("java-runtimes");
+    let managed_dir = crate::portable::area(&config_dir, "runtime").join("java-runtimes");
     let cache = Arc::clone(&backend.java_cache);
     let force_refresh = refresh.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
@@ -333,7 +333,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             backend.config_dir(),
             &request.settings.java,
             version.required_java(),
-            &backend.config_dir().join("java-runtimes"),
+            &crate::portable::area(backend.config_dir(), "runtime").join("java-runtimes"),
             &game_roots,
         )?;
         let memory = system_memory();
@@ -359,7 +359,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
         )? {
             backend.data.lock().unwrap().log(&warning);
         }
-        let natives_fallback = backend.config_dir().join("natives");
+        let natives_fallback = crate::portable::area(backend.config_dir(), "cache").join("natives");
         launch_phase(&backend, &request.task_id, "preparingFiles")?;
         let checked = crate::core::vanilla_download::repair::prepare(
             root,
@@ -446,7 +446,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
         return;
     }
 
-    let logs = backend.config_dir().join("game-logs");
+    let logs = crate::portable::area(backend.config_dir(), "logs").join("game-logs");
     let log_path = logs.join(format!("{}.log", request.session_id));
     data.games[game_index].status = "starting".into();
     let game_dir = prepared
