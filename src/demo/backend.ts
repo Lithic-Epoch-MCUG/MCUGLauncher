@@ -341,12 +341,19 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
       const instanceId = text(args, "instanceId");
       const mods = state.mods[instanceId] ?? [];
       const active = mods.filter((mod) => mod.enabled);
-      const iris = active.find((mod) => mod.id === "mod-iris");
-      const sodium = mods.find((mod) => mod.id === "mod-sodium");
-      const issues = iris && !sodium?.enabled ? [{
-        kind: sodium ? "disabled" : "missing", severity: "error", modId: "iris", dependencyId: "sodium",
-        installedVersion: "", requiredVersions: ["*"], files: [iris.file],
-      }] : [];
+      const byName = new Map<string, string[]>();
+      for (const mod of active) {
+        const key = mod.name.toLowerCase();
+        const files = byName.get(key) ?? [];
+        if (!files.includes(mod.file)) files.push(mod.file);
+        byName.set(key, files);
+      }
+      const issues = [...byName.entries()]
+        .filter(([, files]) => files.length > 1)
+        .map(([modId, files]) => ({
+          kind: "duplicate", severity: "warning", modId, dependencyId: "",
+          installedVersion: "", requiredVersions: [], files: [...files].sort(),
+        }));
       return { instanceId, scannedMods: active.length, issues } as T;
     }
     case "launch_game": {

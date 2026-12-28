@@ -61,7 +61,6 @@ export const settingsEnUS: typeof settingsZhCN = {
     launch: {
       cardTitle: "Launch",
       javaList: "Java Installations",
-      javaAutoSubtitle: "Automatically selected by the launcher core",
       javaNotFound: "No usable Java found.",
       javaFoundCount: "Found {count} Java installations.",
       javaScanFailed: "Failed to scan Java.",

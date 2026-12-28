@@ -59,7 +59,6 @@ export const settingsZhCN = {
     launch: {
       cardTitle: "启动",
       javaList: "Java 列表",
-      javaAutoSubtitle: "当前由启动核心自动选择合适的 Java",
       javaNotFound: "没有找到可用的 Java。",
       javaFoundCount: "已扫描到 {count} 个 Java。",
       javaScanFailed: "扫描 Java 失败。",

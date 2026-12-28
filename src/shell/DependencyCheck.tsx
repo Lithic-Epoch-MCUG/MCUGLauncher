@@ -18,9 +18,20 @@ export function useDependencyCheck() {
   return check;
 }
 
+function normalizeReport(report: DependencyReportInfo): DependencyReportInfo {
+  const issues = report.issues.flatMap((issue) => {
+    const files = Array.from(new Set(issue.files));
+    if (issue.kind === "duplicate" && files.length <= 1) {
+      return [];
+    }
+    return [{ ...issue, files }];
+  });
+  return { ...report, issues };
+}
+
 async function inspect(id: string): Promise<Result> {
   try {
-    return { report: await analyzeInstanceDependencies(id) };
+    return { report: normalizeReport(await analyzeInstanceDependencies(id)) };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }
@@ -100,7 +111,12 @@ export function DependencyCheckProvider({ children }: { children: ReactNode }) {
   const issues = result?.report?.issues ?? [];
   const errors = issues.filter((issue) => issue.severity === "error").length;
   const summary = result?.report
-    ? t("instances.preflight.summary", { total: result.report.scannedMods, errors, warnings: issues.length - errors })
+    ? t("instances.preflight.summary", {
+        total: result.report.scannedMods,
+        count: issues.length,
+        errors,
+        warnings: issues.length - errors,
+      })
     : t("instances.preflight.failed");
   const rows = issues.map((issue) => {
     const level = t(`instances.preflight.${issue.severity}`);
@@ -108,10 +124,11 @@ export function DependencyCheckProvider({ children }: { children: ReactNode }) {
       mod: issue.modId, dep: issue.dependencyId, version: issue.installedVersion,
       range: issue.requiredVersions.join(t("instances.preflight.or")) || "*",
     });
-    return { level, detail, files: issue.files.join(", "), severity: issue.severity };
+    const files = Array.from(new Set(issue.files));
+    return { level, detail, files, severity: issue.severity };
   });
   const copy = async () => {
-    const lines = rows.map((r) => `[${r.level}] ${r.detail}  ${r.files}`);
+    const lines = rows.map((r) => `[${r.level}] ${r.detail}  ${r.files.join(", ")}`);
     try {
       await navigator.clipboard.writeText([current?.name, summary, result?.error, ...lines].filter(Boolean).join("\n"));
       notify(t("instances.preflight.copied"));
@@ -150,7 +167,12 @@ export function DependencyCheckProvider({ children }: { children: ReactNode }) {
               {rows.map((row, index) => (
                 <div className="preflight-issue" key={index}>
                   <strong className={row.severity === "error" ? "preflight-error" : "preflight-warning"}>{row.level}</strong>
-                  <div>{row.detail}<div className="muted">{row.files}</div></div>
+                  <div className="preflight-issue-body">
+                    <div>{row.detail}</div>
+                    <div className="preflight-files muted">
+                      {row.files.map((file) => <div key={file}>{file}</div>)}
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>

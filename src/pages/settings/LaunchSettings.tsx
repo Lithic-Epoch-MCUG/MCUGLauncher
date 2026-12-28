@@ -177,11 +177,7 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
               onMessage={(msg) => say("launch:java", msg)}
             />
           }
-        >
-          <span className="setting-subtitle">
-            {java.trim() || t("settings.launch.javaAutoSubtitle")}
-          </span>
-        </SettingRow>
+        />
 
         <SettingRow
           title={t("settings.launch.autoMemory")}

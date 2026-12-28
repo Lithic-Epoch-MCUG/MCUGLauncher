@@ -254,7 +254,7 @@ fn oversized_metadata_falls_back_to_filename() {
 }
 
 #[test]
-fn prelaunch_report_distinguishes_conflicts_missing_and_disabled() {
+fn prelaunch_report_only_checks_duplicate_mods() {
     use dependencies::Inventory;
     let (_tmp, root) = fixture();
     let mods = root.join("mods");
@@ -268,103 +268,99 @@ fn prelaunch_report_distinguishes_conflicts_missing_and_disabled() {
         "lib.jar",
         r#"{"id":"lib","version":"1.0","provides":["alias"]}"#,
     );
-    jar("off.jar.disabled", r#"{"id":"off"}"#);
+    jar("off.jar.disabled", r#"{"id":"lib","version":"0.9"}"#);
     jar(
         "server.jar",
         r#"{"id":"server","environment":"server","depends":{"x":"*"}}"#,
     );
-    let inv = Inventory::for_launch(&root, "fabric").unwrap();
-    let report = inv.report("demo".into());
-    assert_eq!(report.scanned_mods, 3);
-    assert_eq!(inv.problems().count(), 3);
-    let kinds = report
-        .issues
-        .iter()
-        .map(|issue| issue.kind.as_str())
-        .collect::<Vec<_>>();
-    assert_eq!(
-        kinds,
-        ["breaks", "disabled", "missing", "version", "conflicts"]
-    );
-    assert_eq!(report.issues[3].installed_version, "1.0");
-    assert_eq!(report.issues[4].severity, "warning");
-    assert_eq!(report.issues[0].files, ["main.jar"]);
-    fs::rename(mods.join("off.jar.disabled"), mods.join("off.jar")).unwrap();
-    jar("lib2.jar", r#"{"id":"lib","version":"1.0"}"#);
-    fs::write(mods.join("bad.jar"), b"bad").unwrap();
+    fs::write(mods.join("bad.jar"), b"not-a-zip").unwrap();
+
+    // 缺失依赖、版本范围、互斥/冲突、不可读文件、停用副本均不在启动前拦截。
+    let report = Inventory::for_launch(&root, "fabric")
+        .unwrap()
+        .report("demo".into());
+    assert_eq!(report.scanned_mods, 4);
+    assert!(report.issues.is_empty());
+
+    // 只有同一主模组 ID 出现于多个启用 JAR 时才报告重复模组警告。
+    jar("lib2.jar", r#"{"id":"lib","version":"2.0"}"#);
     let changed = Inventory::for_launch(&root, "fabric")
         .unwrap()
         .report("demo".into());
-    assert!(changed.issues.iter().all(|i| i.kind != "disabled"));
-    assert!(changed.issues.iter().any(|i| i.kind == "duplicate"
-        && i.severity == "warning"
-        && i.files == ["lib.jar", "lib2.jar"]));
-    assert!(
-        changed
-            .issues
-            .iter()
-            .any(|i| i.kind == "unreadable" && i.severity == "warning")
-    );
+    assert_eq!(changed.issues.len(), 1);
+    assert_eq!(changed.issues[0].kind, "duplicate");
+    assert_eq!(changed.issues[0].severity, "warning");
+    assert_eq!(changed.issues[0].mod_id, "lib");
+    assert_eq!(changed.issues[0].files, ["lib.jar", "lib2.jar"]);
 }
 
 #[test]
-fn prelaunch_respects_quilt_exceptions_and_neoforge_sides() {
+fn prelaunch_parses_lenient_fabric_json_and_ignores_nested_jij_duplicates() {
     use dependencies::Inventory;
-    let (_tmp, root) = fixture();
-    let mods = root.join("mods");
-    fs::create_dir_all(&mods).unwrap();
-    write_jar(
-        &mods.join("one.jar"),
-        "quilt.mod.json",
-        r#"{"quilt_loader":{"id":"one","breaks":[{"id":"two","unless":"bridge"}]}}"#,
-    );
-    write_jar(
-        &mods.join("two.jar"),
-        "fabric.mod.json",
-        r#"{"id":"two","version":"custom"}"#,
-    );
-    let check = || {
-        Inventory::for_launch(&root, "quilt")
-            .unwrap()
-            .report("demo".into())
-            .issues
-    };
-    assert_eq!(check()[0].kind, "breaks");
-    write_jar(
-        &mods.join("bridge.jar"),
-        "fabric.mod.json",
-        r#"{"id":"bridge"}"#,
-    );
-    assert!(check().is_empty());
+    use std::io::Write;
 
     let (_tmp, root) = fixture();
     let mods = root.join("mods");
     fs::create_dir_all(&mods).unwrap();
-    write_jar(
-        &mods.join("a.jar"),
-        "META-INF/neoforge.mods.toml",
-        r#"
-[[mods]]
-modId="a"
-[[dependencies.a]]
-modId="b"
-type="incompatible"
-versionRange="[1,2)"
-[[dependencies.a]]
-modId="b"
-type="discouraged"
-side="SERVER"
-"#,
-    );
-    write_jar(
-        &mods.join("b.jar"),
-        "META-INF/neoforge.mods.toml",
-        "[[mods]]\nmodId='b'\nversion='1.5'",
-    );
-    let issues = Inventory::for_launch(&root, "neoforge")
+
+    // 含 BOM、注释、尾逗号及多行 description 的宽松 fabric.mod.json 也能正常解析。
+    let lenient = "\u{FEFF}{\n// comment\n\"id\":\"emf\",\n\"name\":\"Entity Model Features\",\n\"description\":\"line 1\nline 2\",\n\"version\":\"3.3.16\",\n}";
+    write_jar(&mods.join("emf-a.jar"), "fabric.mod.json", lenient);
+    write_jar(&mods.join("emf-b.jar"), "fabric.mod.json", lenient);
+
+    // 嵌套 Jar-in-Jar 包含同 ID 的 mixinextras 不应算作重复模组，且完整扫描时高版本不被低版本覆盖。
+    let make_jij = |outer_id: &str, dep_range: Option<&str>, mx_ver: &str| {
+        let mut child_buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut cz = zip::ZipWriter::new(&mut child_buf);
+            cz.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            cz.write_all(format!(r#"{{"id":"mixinextras","version":"{mx_ver}"}}"#).as_bytes())
+                .unwrap();
+            cz.finish().unwrap();
+        }
+        let mut outer_buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut oz = zip::ZipWriter::new(&mut outer_buf);
+            oz.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            let depends = dep_range
+                .map(|r| format!(r#","depends":{{"mixinextras":"{r}"}}"#))
+                .unwrap_or_default();
+            oz.write_all(
+                format!(
+                    r#"{{"id":"{outer_id}","version":"1.0","jars":[{{"file":"META-INF/jars/mx.jar"}}]{depends}}}"#
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+            oz.start_file(
+                "META-INF/jars/mx.jar",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            oz.write_all(child_buf.get_ref()).unwrap();
+            oz.finish().unwrap();
+        }
+        outer_buf.into_inner()
+    };
+
+    fs::write(
+        mods.join("a-lithium.jar"),
+        make_jij("lithium", Some(">=0.5.5"), "0.5.5"),
+    )
+    .unwrap();
+    fs::write(mods.join("z-other.jar"), make_jij("other", None, "0.5.4")).unwrap();
+
+    // 完整扫描时 mixinextras 0.5.5 和 0.5.4 同时保留，不误报版本过低。
+    let full = Inventory::scan(&root, "fabric").unwrap();
+    assert!(full.problems().next().is_none());
+
+    // 启动前检查仅报 emf 重复，不把嵌套的 mixinextras 报成重复模组。
+    let report = Inventory::for_launch(&root, "fabric")
         .unwrap()
-        .report("demo".into())
-        .issues;
-    assert_eq!(issues.len(), 1);
-    assert_eq!(issues[0].kind, "breaks");
+        .report("demo".into());
+    assert_eq!(report.issues.len(), 1);
+    assert_eq!(report.issues[0].mod_id, "emf");
+    assert_eq!(report.issues[0].files, ["emf-a.jar", "emf-b.jar"]);
 }

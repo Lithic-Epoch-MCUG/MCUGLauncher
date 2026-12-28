@@ -1,10 +1,10 @@
 export const instancesZhCN = {
   instances: {
     preflight: {
-      checking: "正在检查模组依赖…",
-      title: "模组依赖检查发现问题",
-      summary: "已检查 {total} 个启用的文件 · {errors} 个错误 · {warnings} 个警告",
-      failed: "未能完成依赖检查",
+      checking: "正在检查重复模组…",
+      title: "发现重复模组",
+      summary: "已检查 {total} 个启用的文件 · 发现 {count} 组重复模组",
+      failed: "未能完成重复模组检查",
       error: "错误",
       warning: "警告",
       missing: "{mod} 缺少依赖 {dep}（{range}）。",
@@ -21,7 +21,7 @@ export const instancesZhCN = {
       manage: "管理模组",
       proceed: "仍然启动",
       changed: "检查结果已变化，请重新确认。",
-      risk: "继续启动可能导致游戏崩溃或功能异常。启动器不会修改模组文件。",
+      risk: "存在重复模组可能导致游戏无法启动或行为异常。启动器不会修改模组文件。",
     },
     title: "实例",
     libraryTitle: "实例库",

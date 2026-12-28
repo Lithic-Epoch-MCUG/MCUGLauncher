@@ -1,7 +1,7 @@
 use std::{collections::HashMap, fs::File, io::Read, path::Path};
 
 use base64::Engine;
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use zip::ZipArchive;
 
 pub(super) const MAX_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
@@ -127,7 +127,7 @@ pub(super) fn read(path: &Path, size: u64) -> ReadOutcome {
     };
 
     if let Some(fabric) = entry(&mut archive, "fabric.mod.json", MAX_METADATA_BYTES)
-        .and_then(|bytes| serde_json::from_slice::<FabricMetadata>(&bytes).ok())
+        .and_then(|bytes| parse_lenient_json::<FabricMetadata>(&bytes))
         .filter(|meta| !meta.id.is_empty())
     {
         let declared_icon = fabric.icon.and_then(IconField::resolve);
@@ -144,7 +144,7 @@ pub(super) fn read(path: &Path, size: u64) -> ReadOutcome {
     }
 
     if let Some(quilt) = entry(&mut archive, "quilt.mod.json", MAX_METADATA_BYTES)
-        .and_then(|bytes| serde_json::from_slice::<QuiltRoot>(&bytes).ok())
+        .and_then(|bytes| parse_lenient_json::<QuiltRoot>(&bytes))
         .filter(|root| !root.quilt_loader.id.is_empty())
     {
         let (name, declared_icon) = match quilt.quilt_loader.metadata {
@@ -186,7 +186,7 @@ pub(super) fn read(path: &Path, size: u64) -> ReadOutcome {
     }
 
     if let Some(legacy) = entry(&mut archive, "mcmod.info", MAX_METADATA_BYTES)
-        .and_then(|bytes| serde_json::from_slice::<LegacyMcModRoot>(&bytes).ok())
+        .and_then(|bytes| parse_lenient_json::<LegacyMcModRoot>(&bytes))
         .and_then(|root| match root {
             LegacyMcModRoot::List(items) => items.into_iter().find(|item| !item.modid.is_empty()),
             LegacyMcModRoot::Wrapped { mod_list } => {
@@ -288,6 +288,118 @@ fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
         return Some("image/gif");
     }
     None
+}
+
+pub(super) fn parse_lenient_json<T: DeserializeOwned>(bytes: &[u8]) -> Option<T> {
+    if let Ok(parsed) = serde_json::from_slice::<T>(bytes) {
+        return Some(parsed);
+    }
+    let text = std::str::from_utf8(bytes).ok()?;
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+    let cleaned = sanitize_lenient_json(text);
+    serde_json::from_str(&cleaned).ok()
+}
+
+/// 兼容 Gson 宽松模式（Fabric / Quilt / mcmod.info 常见写法）：
+/// 1) 跳过字符串外的 `//` 与 `/* */` 注释；
+/// 2) 转义字符串内未转义的控制字符（如多行 description 中的原始换行）；
+/// 3) 移除对象/数组闭合前的尾随逗号。
+fn sanitize_lenient_json(input: &str) -> String {
+    let mut pass1 = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    let mut in_string = false;
+    let mut escaped = false;
+
+    while let Some(ch) = chars.next() {
+        if in_string {
+            if escaped {
+                pass1.push(ch);
+                escaped = false;
+            } else if ch == '\\' {
+                pass1.push(ch);
+                escaped = true;
+            } else if ch == '"' {
+                pass1.push(ch);
+                in_string = false;
+            } else if ch == '\n' {
+                pass1.push_str("\\n");
+            } else if ch == '\r' {
+                pass1.push_str("\\r");
+            } else if ch == '\t' {
+                pass1.push_str("\\t");
+            } else if (ch as u32) < 0x20 {
+                use std::fmt::Write;
+                let _ = write!(pass1, "\\u{:04x}", ch as u32);
+            } else {
+                pass1.push(ch);
+            }
+            continue;
+        }
+
+        if ch == '"' {
+            pass1.push(ch);
+            in_string = true;
+        } else if ch == '/' && matches!(chars.peek(), Some('/')) {
+            chars.next();
+            for next in chars.by_ref() {
+                if next == '\n' {
+                    pass1.push('\n');
+                    break;
+                }
+            }
+        } else if ch == '/' && matches!(chars.peek(), Some('*')) {
+            chars.next();
+            while let Some(next) = chars.next() {
+                if next == '*' && matches!(chars.peek(), Some('/')) {
+                    chars.next();
+                    break;
+                }
+            }
+        } else {
+            pass1.push(ch);
+        }
+    }
+
+    let mut out = String::with_capacity(pass1.len());
+    let mut chars = pass1.chars().peekable();
+    in_string = false;
+    escaped = false;
+
+    while let Some(ch) = chars.next() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+
+        if ch == '"' {
+            in_string = true;
+            out.push(ch);
+        } else if ch == ',' {
+            let mut lookahead = chars.clone();
+            let mut trailing = false;
+            for next in lookahead.by_ref() {
+                if next.is_ascii_whitespace() {
+                    continue;
+                }
+                trailing = matches!(next, '}' | ']');
+                break;
+            }
+            if !trailing {
+                out.push(ch);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+
+    out
 }
 
 pub(super) fn entry<R: Read + std::io::Seek>(

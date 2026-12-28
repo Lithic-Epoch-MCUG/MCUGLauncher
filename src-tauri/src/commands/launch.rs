@@ -316,19 +316,24 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
                 .and_then(|root| Inventory::for_launch(&root, &request.loader))
             {
                 Ok(local) => {
-                    for message in local.problems().take(20) {
-                        backend
-                            .data
-                            .lock()
-                            .unwrap()
-                            .log(&format!("模组依赖检查：{message}"));
+                    for issue in local
+                        .report(request.name.clone())
+                        .issues
+                        .into_iter()
+                        .take(20)
+                    {
+                        backend.data.lock().unwrap().log(&format!(
+                            "重复模组警告：{}（{}）",
+                            issue.mod_id,
+                            issue.files.join(", ")
+                        ));
                     }
                 }
                 Err(e) => backend
                     .data
                     .lock()
                     .unwrap()
-                    .log(&format!("模组依赖检查失败：{e}")),
+                    .log(&format!("重复模组检查失败：{e}")),
             }
         }
         let java = backend.java_cache.select(

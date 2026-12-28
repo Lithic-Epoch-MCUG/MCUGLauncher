@@ -3,10 +3,10 @@ import type { instancesZhCN } from "../zh-CN/instances";
 export const instancesEnUS: typeof instancesZhCN = {
   instances: {
     preflight: {
-      checking: "Checking mod dependencies…",
-      title: "Mod dependency issues",
-      summary: "Enabled files checked: {total} · Errors: {errors} · Warnings: {warnings}",
-      failed: "Dependency check could not finish",
+      checking: "Checking for duplicate mods…",
+      title: "Duplicate mods detected",
+      summary: "Enabled files checked: {total} · {count} duplicate mod IDs found",
+      failed: "Duplicate mod check could not finish",
       error: "Error",
       warning: "Warning",
       missing: "{mod} requires missing dependency {dep} ({range}).",
@@ -23,7 +23,7 @@ export const instancesEnUS: typeof instancesZhCN = {
       manage: "Manage mods",
       proceed: "Launch anyway",
       changed: "The results changed. Review them before continuing.",
-      risk: "The game may crash or behave unexpectedly. The launcher will leave your mod files unchanged.",
+      risk: "Duplicate mods may prevent the game from starting or cause unexpected behavior. The launcher will leave your mod files unchanged.",
     },
     title: "Instances",
     libraryTitle: "Library",

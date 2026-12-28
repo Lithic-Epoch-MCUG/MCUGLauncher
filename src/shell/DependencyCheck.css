@@ -23,6 +23,18 @@
   border-radius: var(--radius-pill);
   font-size: 12px;
 }
+.preflight-issue-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.preflight-files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+}
 .preflight-error { color: var(--app-red); overflow-wrap: anywhere; }
 .preflight-issue .preflight-error { background: var(--app-red-bg); }
 .preflight-warning { color: var(--app-amber); background: var(--app-amber-bg); }

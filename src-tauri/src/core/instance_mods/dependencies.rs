@@ -1,7 +1,8 @@
-//! 加载器本地依赖检查，不从文件名推断项目。
+//! 加载器本地模组扫描与依赖检查，不从文件名推断项目。
 mod ranges;
 mod report;
-use super::metadata::{MAX_ARCHIVE_BYTES, MAX_METADATA_BYTES, entry};
+use super::metadata::{MAX_ARCHIVE_BYTES, MAX_METADATA_BYTES, entry, parse_lenient_json};
+use crate::core::paths::{existing_child, file_identity, same_filename};
 use serde_json::Value;
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -45,40 +46,59 @@ pub(crate) struct Inventory {
     primary: HashSet<String>,
     disabled: HashSet<String>,
     needs: Vec<Requirement>,
-    conflicts: Vec<(Requirement, bool)>,
     sources: HashMap<String, Vec<String>>,
-    unreadable: Vec<String>,
     scanned: i64,
-    server_only: bool,
 }
 
 impl Inventory {
     pub fn scan(root: &Path, loader: &str) -> io::Result<Self> {
+        Self::scan_with_options(root, loader, true)
+    }
+
+    /// 启动前仅检查重复模组：只读取顶层 JAR 元数据，不展开嵌套 Jar-in-Jar，也不采集依赖约束。
+    pub(crate) fn scan_primary(root: &Path, loader: &str) -> io::Result<Self> {
+        Self::scan_with_options(root, loader, false)
+    }
+
+    fn scan_with_options(root: &Path, loader: &str, include_nested: bool) -> io::Result<Self> {
         let mut all = Self::default();
         let Some(dir) = super::optional_mods_dir(root)? else {
             return Ok(all);
         };
+        let mut seen_identities: HashSet<[u64; 5]> = HashSet::new();
         for row in fs::read_dir(&dir)? {
             let row = row?;
             let Some(active) = super::scan::enabled(&row.file_name()) else {
                 continue;
             };
+            if !include_nested && !active {
+                continue;
+            }
             if !row.file_type()?.is_file() {
                 continue;
             }
-            let path = crate::core::paths::existing_child(&dir, &row.file_name())?;
-            let item = Self::read(&path, loader)?;
+            let path = existing_child(&dir, &row.file_name())?;
+            let file = fs::File::open(&path)?;
+            let size = file.metadata()?.len();
+            // 同一物理文件（如符号链接/别名）只计数一次，避免单文件与自身误判为重复模组。
+            if active
+                && let Some(identity) = file_identity(&file, size)
+                && !seen_identities.insert(identity)
+            {
+                continue;
+            }
+            let item = Self::read_file(file, size, loader, include_nested);
             if active {
                 let filename = row.file_name().to_string_lossy().into_owned();
                 all.scanned += 1;
-                if item.primary.is_empty() && !item.server_only {
-                    all.unreadable.push(filename.clone());
-                }
                 for id in &item.primary {
-                    all.sources
-                        .entry(id.clone())
-                        .or_default()
-                        .push(filename.clone());
+                    let files = all.sources.entry(id.clone()).or_default();
+                    if !files
+                        .iter()
+                        .any(|existing| same_filename(existing.as_ref(), filename.as_ref()))
+                    {
+                        files.push(filename.clone());
+                    }
                 }
                 all.merge(item)
             } else {
@@ -89,45 +109,59 @@ impl Inventory {
     }
 
     pub fn read(path: &Path, loader: &str) -> io::Result<Self> {
-        let mut item = Self::default();
         let file = fs::File::open(path)?;
-        if file.metadata()?.len() <= MAX_ARCHIVE_BYTES
+        let size = file.metadata()?.len();
+        Ok(Self::read_file(file, size, loader, true))
+    }
+
+    fn read_file(file: fs::File, size: u64, loader: &str, include_nested: bool) -> Self {
+        let mut item = Self::default();
+        if size <= MAX_ARCHIVE_BYTES
             && let Ok(zip) = ZipArchive::new(file)
         {
             let mut budget = 32 * 1024 * 1024;
-            item.parse(zip, loader, 0, &mut budget);
+            item.parse(zip, loader, 0, include_nested, &mut budget);
         }
-        Ok(item)
+        item
     }
 
     fn merge(&mut self, item: Self) {
-        // 嵌套库也可能独立安装，不能让目录枚举顺序改变独立模组的版本。
+        // 独立安装的主模组优先于嵌套库；多个嵌套库版本全部保留，避免扫描顺序覆盖高版本（如 mixinextras）。
         for (id, version) in item.ids {
-            // 同 ID 的独立模组都保留，避免安装顺序改变已有依赖的检查结果。
             if self.primary.contains(&id) && item.primary.contains(&id) {
                 self.ids.entry(id).or_default().extend(version);
-            } else if !self.primary.contains(&id) {
+            } else if item.primary.contains(&id) {
                 self.ids.insert(id, version);
+            } else if !self.primary.contains(&id) {
+                self.ids.entry(id).or_default().extend(version);
             }
         }
         self.primary.extend(item.primary);
         self.needs.extend(item.needs);
-        self.conflicts.extend(item.conflicts);
     }
 
     pub fn add(&mut self, item: Self, name: &str, warnings: &mut Vec<String>) {
         for id in &item.primary {
             let files = self.sources.entry(id.clone()).or_default();
-            if let Some(previous) = files.iter().min() {
+            if let Some(previous) = files
+                .iter()
+                .filter(|existing| !same_filename(existing.as_ref(), name.as_ref()))
+                .min()
+            {
                 warnings.push(format!(
                     "警告：重复模组 {id}（{previous}、{name}），请在启动前检查。"
                 ));
-            } else if self.disabled.contains(id) {
+            } else if files.is_empty() && self.disabled.contains(id) {
                 warnings.push(format!(
                     "警告：模组 {id} 已有停用的副本，本次安装了 {name}。"
                 ));
             }
-            files.push(name.into());
+            if !files
+                .iter()
+                .any(|existing| same_filename(existing.as_ref(), name.as_ref()))
+            {
+                files.push(name.into());
+            }
         }
         self.merge(item);
     }
@@ -201,7 +235,8 @@ impl Inventory {
         })
     }
 
-    // 安装事务只阻止已确认缺失的必需依赖。启动前提示单独处理互斥和警告。
+    // 安装事务只阻止已确认缺失的必需依赖。
+    #[cfg(test)]
     pub fn problems(&self) -> impl Iterator<Item = String> + '_ {
         self.installation_problems().map(|(_, message)| message)
     }
@@ -232,12 +267,12 @@ impl Inventory {
         mut zip: ZipArchive<R>,
         loader: &str,
         depth: u8,
+        include_nested: bool,
         budget: &mut u64,
     ) {
         let mut nested = Vec::new();
         let mut json = |name: &str| {
-            entry(&mut zip, name, MAX_METADATA_BYTES)
-                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            entry(&mut zip, name, MAX_METADATA_BYTES).and_then(|b| parse_lenient_json::<Value>(&b))
         };
         if matches!(loader, "fabric" | "quilt") {
             let quilt = (loader == "quilt")
@@ -247,18 +282,19 @@ impl Inventory {
                 return;
             };
             if doc["environment"] == "server" || doc["minecraft"]["environment"] == "server" {
-                self.server_only = depth == 0;
                 return;
             }
             let data = doc.get("quilt_loader").unwrap_or(&doc);
             self.fabric(data, depth);
-            for jar in array(&data["jars"]) {
-                if let Some(path) = jar.as_str().or_else(|| jar["file"].as_str()) {
-                    nested.push(path.to_owned())
+            if include_nested {
+                for jar in array(&data["jars"]) {
+                    if let Some(path) = jar.as_str().or_else(|| jar["file"].as_str()) {
+                        nested.push(path.to_owned())
+                    }
                 }
             }
         } else if matches!(loader, "forge" | "neoforge") {
-            if let Some(doc) = json("META-INF/jarjar/metadata.json") {
+            if include_nested && let Some(doc) = json("META-INF/jarjar/metadata.json") {
                 for jar in array(&doc["jars"]) {
                     if let Some(path) = jar["path"].as_str() {
                         nested.push(path.to_owned())
@@ -281,9 +317,34 @@ impl Inventory {
                     loader == "neoforge",
                     &String::from_utf8_lossy(&manifest),
                 );
+            } else if loader == "forge"
+                && depth == 0
+                && let Some(legacy) = entry(&mut zip, "mcmod.info", MAX_METADATA_BYTES)
+                    .and_then(|b| parse_lenient_json::<Value>(&b))
+            {
+                let items = legacy
+                    .as_array()
+                    .or_else(|| legacy.get("modList").and_then(Value::as_array));
+                if let Some(items) = items {
+                    for entry in items {
+                        if let Some(id) = entry.get("modid").and_then(Value::as_str)
+                            && !id.is_empty()
+                        {
+                            let version = entry
+                                .get("version")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default();
+                            self.primary.insert(id.into());
+                            self.ids
+                                .entry(id.into())
+                                .or_default()
+                                .insert(version.into());
+                        }
+                    }
+                }
             }
         }
-        if depth >= 3 {
+        if !include_nested || depth >= 3 {
             return;
         }
         for path in nested.into_iter().take(128) {
@@ -294,64 +355,35 @@ impl Inventory {
             if let Some(bytes) = entry(&mut zip, &path, *budget) {
                 *budget -= bytes.len() as u64;
                 if let Ok(child) = ZipArchive::new(Cursor::new(bytes)) {
-                    self.parse(child, loader, depth + 1, budget)
+                    self.parse(child, loader, depth + 1, include_nested, budget)
                 }
             }
         }
     }
 
     fn fabric(&mut self, data: &Value, depth: u8) {
-        let Some(owner) = data["id"].as_str() else {
+        let Some(owner) = data["id"].as_str().filter(|id| !id.is_empty()) else {
             return;
         };
         let version = data["version"].as_str().unwrap_or_default();
         if depth == 0 {
             self.primary.insert(owner.into());
-        }
-        if depth == 0 || !self.primary.contains(owner) {
             self.ids
                 .insert(owner.into(), BTreeSet::from([version.into()]));
+        } else if !self.primary.contains(owner) {
+            self.ids
+                .entry(owner.into())
+                .or_default()
+                .insert(version.into());
         }
         for alias in array(&data["provides"]) {
             if let Some(id) = alias.as_str().or_else(|| alias["id"].as_str()) {
-                self.ids.insert(
-                    id.into(),
-                    BTreeSet::from([alias["version"].as_str().unwrap_or(version).into()]),
-                );
-            }
-        }
-        for (key, warning) in [("breaks", false), ("conflicts", true)] {
-            if let Some(map) = data[key].as_object() {
-                for (id, raw) in map {
-                    let ranges = constraints(raw);
-                    if !ranges.is_empty() {
-                        self.conflicts.push((
-                            Requirement {
-                                owner: owner.into(),
-                                id: id.clone(),
-                                ranges,
-                                unless: None,
-                            },
-                            warning,
-                        ));
-                    }
-                }
-            }
-            for dep in array(&data[key]) {
-                if let Some(id) = dependency_id(dep) {
-                    let ranges = constraints(&dep["versions"]);
-                    if dep.get("versions").is_some() && ranges.is_empty() {
-                        continue;
-                    }
-                    self.conflicts.push((
-                        Requirement {
-                            owner: owner.into(),
-                            id: id.into(),
-                            ranges,
-                            unless: dep.get("unless").cloned(),
-                        },
-                        warning,
-                    ));
+                let alias_version = alias["version"].as_str().unwrap_or(version);
+                if depth == 0 || !self.primary.contains(id) {
+                    self.ids
+                        .entry(id.into())
+                        .or_default()
+                        .insert(alias_version.into());
                 }
             }
         }
@@ -386,7 +418,11 @@ impl Inventory {
             .into_iter()
             .flatten()
         {
-            let Some(owner) = item.get("modId").and_then(|v| v.as_str()) else {
+            let Some(owner) = item
+                .get("modId")
+                .and_then(|v| v.as_str())
+                .filter(|id| !id.is_empty())
+            else {
                 continue;
             };
             let mut version = item.get("version").and_then(|v| v.as_str()).unwrap_or("");
@@ -398,10 +434,13 @@ impl Inventory {
             }
             if depth == 0 {
                 self.primary.insert(owner.into());
-            }
-            if depth == 0 || !self.primary.contains(owner) {
                 self.ids
                     .insert(owner.into(), BTreeSet::from([version.into()]));
+            } else if !self.primary.contains(owner) {
+                self.ids
+                    .entry(owner.into())
+                    .or_default()
+                    .insert(version.into());
             }
             for dep in doc
                 .get("dependencies")
@@ -420,9 +459,10 @@ impl Inventory {
                     |t| t == "required",
                 );
                 if field("side") != Some("SERVER")
+                    && required
                     && let Some(id) = field("modId")
                 {
-                    let rule = Requirement {
+                    self.needs.push(Requirement {
                         owner: owner.into(),
                         id: id.into(),
                         unless: None,
@@ -430,13 +470,7 @@ impl Inventory {
                             .map(String::from)
                             .into_iter()
                             .collect(),
-                    };
-                    if required {
-                        self.needs.push(rule);
-                    } else if neo && matches!(field("type"), Some("incompatible" | "discouraged")) {
-                        self.conflicts
-                            .push((rule, field("type") == Some("discouraged")));
-                    }
+                    });
                 }
             }
         }
