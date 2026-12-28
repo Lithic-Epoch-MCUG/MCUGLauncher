@@ -50,7 +50,12 @@ fn find(suffix: &str, id: [u64; 3]) -> Option<String> {
             return None;
         }
         let candidate = format!("{}{suffix}", char::from(letter));
-        (identity(Path::new(&candidate)) == Some(id)).then_some(candidate)
+        if identity(Path::new(&candidate)) != Some(id) {
+            return None;
+        }
+        Some(crate::core::paths::display_path(
+            &Path::new(&candidate).canonicalize().ok()?,
+        ))
     });
     let result = matches.next()?;
     matches.next().is_none().then_some(result)
@@ -61,11 +66,16 @@ fn relocate(id: &mut Option<String>, old: &str, new: &str) {
         && let Some(raw) = value.strip_prefix("local:")
     {
         let clean = crate::core::paths::display_path(Path::new(raw));
-        if let Ok(rel) = Path::new(&clean).strip_prefix(old)
-            && rel.starts_with("versions")
+        let old = crate::core::paths::display_path(Path::new(old));
+        let mut parts = Path::new(&clean).components();
+        if Path::new(&old).components().all(|part| {
+            parts
+                .next()
+                .is_some_and(|p| crate::core::paths::same_filename(part.as_os_str(), p.as_os_str()))
+        }) && parts.as_path().starts_with("versions")
             && let Ok(base) = Path::new(new).canonicalize()
         {
-            *value = format!("local:{}", base.join(rel).display());
+            *value = format!("local:{}", base.join(parts.as_path()).display());
         }
     }
 }
@@ -109,7 +119,12 @@ fn missing_drive_matches_only_the_same_directory() -> io::Result<()> {
         return Ok(());
     };
     let mut id = identity(temp.path()).expect("目录标识");
-    assert_eq!(find(tail, id).as_deref(), Some(path.as_str()));
+    assert_eq!(
+        find(tail, id),
+        Some(crate::core::paths::display_path(
+            &temp.path().canonicalize()?
+        ))
+    );
     id[1] ^= 1;
     assert!(find(tail, id).is_none());
     Ok(())
@@ -128,8 +143,10 @@ fn original_identity_follows_new_drive_and_updates_selection() -> io::Result<()>
     let mut config = LauncherConfig::default();
     config.select_root(original.clone());
     config.volume_roots.insert(original.clone(), id);
-    config.selected_instance_id = Some(format!("local:{original}\\versions\\demo"));
+    config.selected_instance_id =
+        Some(format!("local:{}\\versions\\demo", original.to_uppercase()));
     assert!(refresh(&mut config, home.path()));
+    let path = crate::core::paths::display_path(&temp.path().canonicalize()?);
     assert_eq!(config.root(), path);
     assert_eq!(config.volume_roots.get(&path), Some(&id));
     assert_eq!(

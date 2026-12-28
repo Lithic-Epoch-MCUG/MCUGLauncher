@@ -29,6 +29,26 @@ impl LauncherConfig {
         true
     }
 
+    /// 缓存的实例 ID 只包含路径。执行文件操作时再次核对其所属磁盘。
+    pub(crate) fn verify_game_path(&self, path: &Path) -> io::Result<()> {
+        #[cfg(windows)]
+        if !self.volume_roots.is_empty() {
+            let clean = crate::core::paths::display_path(path).to_lowercase();
+            let path = Path::new(&clean);
+            for registered in self.volume_roots.keys() {
+                let root = crate::core::paths::display_path(Path::new(registered)).to_lowercase();
+                if path.starts_with(&root) && !self.matches_root(registered) {
+                    return Err(io::Error::other(
+                        "原游戏盘已断开或目录身份已改变，请接回原游戏盘后重试。",
+                    ));
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = path;
+        Ok(())
+    }
+
     pub(crate) fn verified_roots(&self) -> impl Iterator<Item = &String> {
         self.game_roots.iter().filter(|p| self.matches_root(p))
     }

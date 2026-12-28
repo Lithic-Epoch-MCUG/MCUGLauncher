@@ -350,7 +350,14 @@ pub async fn import_instance(
     display_name: String,
 ) -> Result<SavedInfo, ApiError> {
     run(app, move |backend| {
-        let root = backend.data.lock().unwrap().state.config.root().to_owned();
+        let root = {
+            let data = backend.data.lock().unwrap();
+            let config = &data.state.config;
+            config
+                .verify_game_path(Path::new(config.root()))
+                .map_err(failure)?;
+            config.root().to_owned()
+        };
         let root = Path::new(&root);
         if !root.is_absolute() {
             return Err(ApiError::validation(

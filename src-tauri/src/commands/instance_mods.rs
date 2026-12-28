@@ -41,7 +41,12 @@ pub(super) fn registered_instance_path(
     let path = instance_id.strip_prefix("local:").ok_or_else(|| {
         ApiError::validation("无法定位本地实例。", "instanceId", "实例 ID 缺少本地路径。")
     })?;
-    Ok(PathBuf::from(path))
+    let path = PathBuf::from(path);
+    data.state
+        .config
+        .verify_game_path(&path)
+        .map_err(|e| file_error("instanceId", e))?;
+    Ok(path)
 }
 
 pub(crate) fn game_dir(data: &Data, instance_id: &str) -> Result<PathBuf, ApiError> {

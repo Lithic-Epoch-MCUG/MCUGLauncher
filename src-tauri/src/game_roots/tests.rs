@@ -108,3 +108,68 @@ fn occupied_drive_is_not_adopted_and_original_can_return() -> io::Result<()> {
     assert_eq!(load(&dir, None)?.root(), path);
     Ok(())
 }
+
+#[cfg(windows)]
+#[test]
+fn rejects_replaced_drive_in_live_session() -> io::Result<()> {
+    let t = tempfile::tempdir()?;
+    let home = t.path().join("app");
+    let ext = t.path().join("external");
+    fs::create_dir_all(&home)?;
+    let seed = || -> io::Result<()> {
+        let game = ext.join("versions/test");
+        fs::create_dir_all(&game)?;
+        fs::write(game.join("test.json"), br#"{"id":"test"}"#)
+    };
+    seed()?;
+    let dir = portable::prepare(&home, &[])?;
+    let cfg = load(&dir, Some(&ext))?;
+    let backend = crate::state::Backend::from_config(dir, cfg)?;
+    let data = backend.data.lock().unwrap();
+    let id = data.state.instances[0].id.clone();
+    fs::rename(&ext, t.path().join("unplugged"))?;
+    seed()?;
+    assert!(!data.state.config.matches_root(data.state.config.root()));
+    let result = crate::commands::instance_mods::game_dir(&data, &id);
+    assert!(
+        result.is_err(),
+        "accepted replacement directory {:?}",
+        result.ok()
+    );
+    Ok(())
+}
+#[test]
+fn migrated_backups_follow_portable_game() -> io::Result<()> {
+    use crate::core::saves;
+    let t = tempfile::tempdir()?;
+    let home = t.path().join("app");
+    let moved = t.path().join("new");
+    let old = tempfile::tempdir()?;
+    let game = home.join(".minecraft/versions/test");
+    fs::create_dir_all(game.join("saves/world"))?;
+    fs::write(game.join("saves/world/level.dat"), b"world")?;
+    LauncherConfig::load_or_create(old.path(), || Ok(home.join(".minecraft")))?;
+    let game = game.canonicalize()?;
+    let (backup_id, _) = saves::backup(old.path(), &game)?;
+    let shared = home.join(".minecraft").canonicalize()?;
+    fs::create_dir_all(shared.join("saves/shared"))?;
+    fs::write(shared.join("saves/shared/level.dat"), b"shared")?;
+    saves::backup(old.path(), &shared)?;
+    let dir = portable::prepare(&home, &[old.path().to_owned()])?;
+    assert_eq!(saves::list(&dir, &game)?.len(), 1);
+    saves::backup(&dir, &game)?;
+    assert_eq!(saves::list(&dir, &game)?.len(), 2);
+    fs::rename(&home, &moved)?;
+    let dir = portable::prepare(&moved, &[])?;
+    let shared = moved.join(".minecraft").canonicalize()?;
+    let game = shared.join("versions/test").canonicalize()?;
+    assert_eq!(saves::list(&dir, &game)?.len(), 2);
+    assert_eq!(saves::list(&dir, &shared)?.len(), 1);
+    let restored = saves::restore(&dir, &game, &backup_id, "world")?;
+    assert_ne!(restored, "world");
+    assert_eq!(
+        fs::read(game.join("saves").join(restored).join("level.dat"))?,
+        b"world"
+    );
+    Ok(())
+}

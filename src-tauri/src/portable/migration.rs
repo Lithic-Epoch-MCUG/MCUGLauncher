@@ -175,6 +175,7 @@ pub(super) fn run(home: &Path, root: &Path, legacy: &[PathBuf], pending: &Path) 
     }
     if journal.phase == Phase::Relocate {
         if let Some(old) = source {
+            crate::core::saves::migrate_buckets(&config, home)?;
             relocate(old, root, &config)?;
             journal.config_hash = Some(digest(&primary)?);
         }

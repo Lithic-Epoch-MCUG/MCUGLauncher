@@ -546,6 +546,10 @@ fn resolve_instance(data: &Data, raw_id: &str) -> Result<(PathBuf, String), ApiE
         }
         (None, None) => return Err(error("NOT_FOUND", "未找到目标实例。")),
     };
+    data.state
+        .config
+        .verify_game_path(&instance_dir)
+        .map_err(|e| error("CONFLICT", e.to_string()))?;
     if !instance_dir.is_absolute() || !instance_dir.is_dir() {
         return Err(error("NOT_FOUND", "目标实例目录不存在。"));
     }
@@ -773,6 +777,14 @@ fn stage_and_publish(
     world: Option<&str>,
     recover_existing: bool,
 ) -> Result<(), ApiError> {
+    backend
+        .data
+        .lock()
+        .unwrap()
+        .state
+        .config
+        .verify_game_path(destination)
+        .map_err(io_error)?;
     phase(backend, task_id, "downloading")?;
     set_byte_progress(backend, task_id, version.file.size);
     let file = &version.file;
@@ -852,6 +864,10 @@ fn stage_and_publish(
     phase(backend, task_id, "committing")?;
     if let Some(root) = instance_root {
         let mut data = backend.data.lock().unwrap();
+        data.state
+            .config
+            .verify_game_path(destination)
+            .map_err(io_error)?;
         if let Some(world_name) = world {
             mod_files::publish_datapack(root, world_name, destination, staged)
                 .map_err(|failure| instance_mods::file_error("world", failure))?;

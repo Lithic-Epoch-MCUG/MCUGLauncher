@@ -154,10 +154,7 @@ fn start_launch(
             "当前只支持原版、NeoForge、Forge、Fabric 和 Quilt 实例启动。",
         ));
     }
-    let path = instance
-        .id
-        .strip_prefix("local:")
-        .ok_or_else(|| api_error("NOT_FOUND", "无法定位该实例的本地路径。"))?;
+    let path = super::instance_mods::registered_instance_path(&data, &instance_id)?;
     let account = data
         .state
         .accounts
@@ -192,7 +189,7 @@ fn start_launch(
     let request = LaunchRequest {
         session_id: session_id.clone(),
         task_id: task_id.clone(),
-        instance: PathBuf::from(path),
+        instance: path,
         loader: instance.loader.to_ascii_lowercase(),
         name: instance.name.clone(),
         settings: {
@@ -293,6 +290,13 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
         let root = versions
             .parent()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "实例目录结构无效。"))?;
+        backend
+            .data
+            .lock()
+            .unwrap()
+            .state
+            .config
+            .verify_game_path(root)?;
         let version = VersionProfile::resolve(versions, &request.name)?;
         launch_phase(&backend, &request.task_id, "selectingJava")?;
         let game_roots: Vec<PathBuf> = backend
@@ -460,6 +464,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
                 format!("无法创建游戏日志目录 {}：{error}", logs.display()),
             )
         })?;
+        data.state.config.verify_game_path(&request.instance)?;
         launch.spawn(&log_path)
     });
     let (mut child, _natives) = match spawned {

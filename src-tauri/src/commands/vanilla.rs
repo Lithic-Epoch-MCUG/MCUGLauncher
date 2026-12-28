@@ -715,6 +715,14 @@ fn run_install(
         .owner_identity(&task_id, &destination)
         .map_err(install_error)
         .and_then(|owner| {
+            backend
+                .data
+                .lock()
+                .unwrap()
+                .state
+                .config
+                .verify_game_path(&root)
+                .map_err(install_error)?;
             let client = minecraft_client()?;
             request
                 .run_with_owner(

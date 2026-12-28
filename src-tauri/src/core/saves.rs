@@ -27,18 +27,84 @@ fn storage(config: &Path, game: &Path, create: bool) -> io::Result<PathBuf> {
         }
     };
     let base = child(&crate::portable::base(config).canonicalize()?, "backups")?;
-    let relative = crate::portable::translate(config, &game.to_string_lossy(), true);
-    let legacy = format!("{:x}", Sha256::digest(game.as_os_str().as_encoded_bytes()));
-    let game = if relative.starts_with("./") || relative.starts_with(".\\") {
-        if base.join(&legacy).try_exists()? {
-            return child(&base, &legacy);
-        }
-        Path::new(&relative)
-    } else {
-        game
-    };
-    let key = format!("{:x}", Sha256::digest(game.as_os_str().as_encoded_bytes()));
+    let key = portable_bucket(config, &base, game)?;
     child(&base, &key)
+}
+
+fn bucket(path: &Path) -> String {
+    format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes()))
+}
+
+// 仅在便携副本内改名。中断后重复执行时，已转换的目录不会被覆盖。
+fn portable_bucket(config: &Path, base: &Path, game: &Path) -> io::Result<String> {
+    let legacy = bucket(game);
+    let relative = crate::portable::translate(config, &game.to_string_lossy(), true);
+    if !Path::new(&relative).starts_with(".") {
+        return Ok(legacy);
+    }
+    let key = bucket(Path::new(&relative));
+    if legacy != key && base.join(&legacy).try_exists()? {
+        let old = existing_child(base, legacy.as_ref())?;
+        if !old.is_dir() {
+            return Err(invalid("旧备份目录无效。"));
+        }
+        let new = base.join(&key);
+        if !new.try_exists()? {
+            rename_noclobber(&old, &new)?;
+        } else {
+            let new = existing_child(base, key.as_ref())?;
+            for entry in fs::read_dir(&old)? {
+                let entry = entry?;
+                let name = entry.file_name();
+                if !entry.file_type()?.is_dir() || name.to_str().and_then(timestamp).is_none() {
+                    continue;
+                }
+                let from = existing_child(&old, &name)?;
+                rename_noclobber(&from, &check_available(&new, &name)?)?;
+            }
+        }
+    }
+    Ok(key)
+}
+
+/// 在程序目录仍位于原处时转换共享和独立实例的旧备份，不能等首次打开备份页面。
+pub(crate) fn migrate_buckets(config: &Path, home: &Path) -> io::Result<()> {
+    let base = existing_child(
+        &crate::portable::base(config).canonicalize()?,
+        "backups".as_ref(),
+    )?;
+    if fs::read_dir(&base)?.next().is_none() {
+        return Ok(());
+    }
+    let home = home.canonicalize()?;
+    for entry in fs::read_dir(&home)? {
+        let entry = entry?;
+        if entry.file_name().eq_ignore_ascii_case("MCUGL")
+            || !entry.file_type()?.is_dir()
+            || super::paths::is_link(&entry.metadata()?)
+        {
+            continue;
+        }
+        let game = entry.path();
+        let versions = game.join("versions");
+        if entry.file_name() != ".minecraft" && !versions.is_dir() {
+            continue;
+        }
+        portable_bucket(config, &base, &game)?;
+        if !versions
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_dir() && !super::paths::is_link(&m))
+        {
+            continue;
+        }
+        for instance in fs::read_dir(versions)? {
+            let instance = instance?;
+            if instance.file_type()?.is_dir() && !super::paths::is_link(&instance.metadata()?) {
+                portable_bucket(config, &base, &instance.path())?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn worlds(dir: &Path) -> io::Result<Vec<String>> {

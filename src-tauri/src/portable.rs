@@ -27,7 +27,32 @@ pub(crate) fn area(config: &Path, name: &str) -> PathBuf {
     }
 }
 
-// 只转换程序管理的两个子树，绝不改变外置目录或 PATH 上的 java 命令。
+/// Windows 规范路径可能展开短文件名、盘符或目录大小写。
+/// 仅替换已确认指向程序目录的前缀，保留后续相对路径的原始大小写。
+fn relative_to_home<'a>(path: &'a Path, home: &Path) -> Option<&'a Path> {
+    if let Ok(rel) = path.strip_prefix(home) {
+        return Some(rel);
+    }
+    #[cfg(windows)]
+    if path.is_absolute() {
+        let resolved = home.canonicalize().ok()?;
+        let clean = crate::core::java_runtime::strip_verbatim_prefix(&resolved);
+        if let Ok(rel) = path.strip_prefix(&clean) {
+            return Some(rel);
+        }
+        let mut parts = path.components();
+        for _ in home.components() {
+            parts.next()?;
+        }
+        let ancestor = path.ancestors().nth(parts.clone().count())?;
+        if ancestor.canonicalize().ok()? == resolved {
+            return Some(parts.as_path());
+        }
+    }
+    None
+}
+
+// 只转换程序管理的子树，绝不改变外置目录或 PATH 上的 java 命令。
 pub(crate) fn translate(config: &Path, value: &str, encode: bool) -> String {
     let root = base(config);
     if root == config {
@@ -46,8 +71,12 @@ pub(crate) fn translate(config: &Path, value: &str, encode: bool) -> String {
     let clean_home = crate::core::java_runtime::strip_verbatim_prefix(home);
     let home = clean_home.as_path();
     let path = cleaned.as_path();
-    let from = if encode { home } else { Path::new(".") };
-    let Ok(rel) = path.strip_prefix(from) else {
+    let rel = if encode {
+        relative_to_home(path, home)
+    } else {
+        path.strip_prefix(".").ok()
+    };
+    let Some(rel) = rel else {
         return value.into();
     };
     if !(game_relative(rel) || rel.starts_with("MCUGL/runtime") || rel.starts_with("MCUGL/data"))
