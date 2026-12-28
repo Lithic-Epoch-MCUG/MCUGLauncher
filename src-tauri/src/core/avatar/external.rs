@@ -151,7 +151,7 @@ impl AvatarCache {
         ) else {
             return Textures::default();
         };
-        let path = dir
+        let path = crate::portable::area(dir, "data")
             .join("skins/external")
             .join(external_auth::source_id(root))
             .join(format!("{}.json", id.simple()));

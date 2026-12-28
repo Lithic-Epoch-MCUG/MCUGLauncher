@@ -225,7 +225,7 @@ impl Job {
 }
 
 fn directory(config: &Path, create: bool) -> io::Result<PathBuf> {
-    let root = config.canonicalize()?;
+    let root = crate::portable::area(config, "tasks").canonicalize()?;
     if create {
         match fs::create_dir(root.join(DIR)) {
             Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),

@@ -425,7 +425,7 @@ pub fn save_offline_skin(
     })?;
 
     // 复制到数据目录：用户移动或删除原文件后皮肤仍然有效。
-    let directory = data_dir.join("skins");
+    let directory = crate::portable::area(data_dir, "data").join("skins");
     fs::create_dir_all(&directory).map_err(|error| io_save_error("无法创建皮肤目录", error))?;
     let destination = directory.join("offline-skin.png");
 
@@ -498,13 +498,13 @@ fn extract_microsoft_uuid(account_id: &str) -> Option<&str> {
 }
 
 fn microsoft_skin_path(data_dir: &Path, uuid: &str) -> PathBuf {
-    data_dir
+    crate::portable::area(data_dir, "data")
         .join("skins")
         .join(format!("microsoft-{}.png", uuid.to_ascii_lowercase()))
 }
 
 fn microsoft_cape_path(data_dir: &Path, uuid: &str) -> PathBuf {
-    data_dir
+    crate::portable::area(data_dir, "data")
         .join("skins")
         .join(format!("microsoft-{}-cape.png", uuid.to_ascii_lowercase()))
 }

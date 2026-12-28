@@ -2,6 +2,7 @@ mod commands;
 pub mod core;
 mod frontend;
 mod frontends;
+mod game_roots;
 mod host_protocol;
 mod integrity;
 mod launch_options;
@@ -9,6 +10,7 @@ mod launcher_config;
 mod local_instances;
 mod model;
 mod plugins;
+mod portable;
 mod runtime;
 mod runtime_log;
 mod schema_dto;
@@ -137,31 +139,6 @@ mod window_rounding;
 #[cfg(windows)]
 mod windows_file_drop;
 
-/// `0x800700AA（请求的资源在使用中）`：上一次的 `msedgewebview2.exe` 没退干净，还占着 WebView2 的
-/// user data folder。常见于 `tauri dev` 重启、WebStorm 停止运行，或者被别的工具（沙箱/任务管理器）
-/// 直接杀掉宿主进程——WebView2 的浏览器进程会从进程树里脱离、继续活着，把 profile 锁住。
-///
-/// 因此 profile 不用 `%LOCALAPPDATA%\com.mcug.launcher\EBWebView`（被历史锁住/损伤的那个），
-/// 并按下面的阶梯选目录，任一步能起来就停：
-/// 1. **dev / 便携场景**：程序所在目录下的 `webview2-profile`（`target\debug` 一定可写，
-///    不受 `%LOCALAPPDATA%` 被策略/沙箱限制的影响）；
-/// 2. `%LOCALAPPDATA%\MCUGLauncher\webview2`（安装版正常走这条）；
-/// 3. 同一父目录下换一个全新名字（避开被占用的旧 profile）。
-///
-/// 主 profile 会重试 3 次（旧浏览器进程通常 1~2 秒内退出）；每步都会打路径和错误。
-fn webview_profile_base(app: &AppHandle) -> PathBuf {
-    if let Some(custom) = std::env::var_os("MCUGL_WEBVIEW_PROFILE") {
-        return PathBuf::from(custom);
-    }
-    if let Ok(local) = app.path().local_data_dir() {
-        return local.join("MCUGLauncher").join("webview2");
-    }
-    app.path()
-        .app_local_data_dir()
-        .map(|dir| dir.join("webview2"))
-        .unwrap_or_else(|_| PathBuf::from("webview2"))
-}
-
 /// 建目录并写一个探针文件，提前暴露「拒绝访问」这类问题，并把是哪一步失败说清楚。
 fn ensure_writable_dir(dir: &Path) -> Result<(), String> {
     if let Err(error) = std::fs::create_dir_all(dir) {
@@ -186,12 +163,7 @@ fn explicit_data_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// 数据目录（配置、日志）候选清单，按优先级排列：
-/// 1. `MCUGL_DATA_DIR`（显式覆盖）；
-/// 2. 平台标准目录：Windows `%LOCALAPPDATA%\com.mcug.launcher`，其他 `app_data_dir`；
-/// 3. `%LOCALAPPDATA%\MCUGLauncher`（与 WebView2 profile 同级，便于整体迁移/清理）；
-/// 4. 程序所在目录的 `mcugl-data`（便携版、`tauri dev` 的 `target\debug`）；
-/// 5. 临时目录下的 `MCUGLauncher-data`（最后的兜底）。
+/// 仅首次启动时查找旧配置，禁止把旧目录作为写入回退。
 fn data_dir_candidates(app: &AppHandle) -> Vec<PathBuf> {
     if let Some(custom) = explicit_data_dir() {
         return vec![custom];
@@ -215,7 +187,6 @@ fn data_dir_candidates(app: &AppHandle) -> Vec<PathBuf> {
     {
         dirs.push(sidecar);
     }
-    dirs.push(std::env::temp_dir().join("MCUGLauncher-data"));
 
     // 标准目录与 `%LOCALAPPDATA%\MCUGLauncher` 在非 Windows 上可能重合，去重后再试。
     let mut unique: Vec<PathBuf> = Vec::new();
@@ -227,31 +198,19 @@ fn data_dir_candidates(app: &AppHandle) -> Vec<PathBuf> {
     unique
 }
 
-/// 按优先级挑第一个真正可写的数据目录。`explicit` 为真时只试第一个，失败直接返回原因。
-fn pick_writable_dir(
-    candidates: impl IntoIterator<Item = PathBuf>,
-    explicit: bool,
-) -> Result<PathBuf, String> {
-    let mut failures: Vec<String> = Vec::new();
-    for dir in candidates {
-        match ensure_writable_dir(&dir) {
-            Ok(()) => return Ok(dir),
-            Err(reason) => {
-                failures.push(format!("{}（{reason}）", dir.display()));
-                if explicit {
-                    break;
-                }
-            }
-        }
-    }
-    Err(failures.join("；"))
-}
-
 fn resolve_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let explicit = explicit_data_dir().is_some();
-    let dir = pick_writable_dir(data_dir_candidates(app), explicit)?;
-    eprintln!("[mcugl] 数据目录：{}", dir.display());
-    Ok(dir)
+    if let Some(dir) = explicit_data_dir() {
+        ensure_writable_dir(&dir)?;
+        return Ok(dir);
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let home = exe.parent().ok_or("无法定位程序目录")?;
+    portable::prepare(home, &data_dir_candidates(app)).map_err(|e| {
+        format!(
+            "初始化 {} 失败，请确认目录可写并关闭旧启动器：{e}",
+            home.display()
+        )
+    })
 }
 
 /// 启动期致命错误：打日志 + 原生弹窗，然后退出。
@@ -300,7 +259,9 @@ fn create_main_window(
         return Ok(window);
     }
 
-    let base = webview_profile_base(app);
+    let base = custom.unwrap_or_else(|| {
+        portable::area(app.state::<Backend>().config_dir(), "cache").join("webview2")
+    });
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -312,23 +273,7 @@ fn create_main_window(
         .to_string();
     let fresh = base.with_file_name(format!("{base_name}-{stamp}"));
 
-    let mut ladder: Vec<(PathBuf, u32)> = Vec::new();
-    if custom.is_some() {
-        // 显式指定目录（排查/自测）：只按它来，再退到它的新名字
-        ladder.push((base.clone(), 3));
-        ladder.push((fresh, 1));
-    } else {
-        // dev 下优先用程序旁边的目录：不受 %LOCALAPPDATA% 写权限影响
-        if let Some(sidecar) = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join("webview2-profile")))
-        {
-            ladder.push((sidecar, 3));
-        }
-        ladder.push((base.clone(), 1));
-        ladder.push((fresh, 1));
-    }
-
+    let ladder = [(base, 3), (fresh, 1)];
     let mut last_error: Option<tauri::Error> = None;
     let mut label_index = 0u32;
 
@@ -495,29 +440,10 @@ pub fn run() {
     eprintln!("[mcugl] device_os={DEVICE_OS}");
     // 已安装的前端来自数据目录里的配置，只能在 setup 里解析；但 `mcugl://` 自定义
     // 协议必须在建 Builder 时注册。用共享槽位把 setup 解析出来的前端交给协议处理器。
-    //
-    // 例外：`MCUGL_FRONTEND` 指向 `.mcuglf` 文件时，协议处理器需要在窗口创建前就有
-    // 内容可服（WebView2 可能在 setup 走完前发起请求），所以开发包在这里先解出来。
-    let mut provisional_frontend: Option<Frontend> = None;
-    let mut startup_error: Option<String> = None;
-    if let Some(package) = frontend::env_package() {
-        let data_dir =
-            explicit_data_dir().unwrap_or_else(|| std::env::temp_dir().join("MCUGLauncher-dev"));
-        match frontends::resolve_dev_package(&data_dir, &package) {
-            Ok(frontend) => provisional_frontend = Some(frontend),
-            Err(reason) => {
-                startup_error = Some(format!(
-                    "无法加载 MCUGL_FRONTEND 指定的前端包（{}）：\n\n{reason}\n\n\
-                     移除 MCUGL_FRONTEND 可恢复官方前端。",
-                    package.display()
-                ));
-            }
-        }
-    }
-    let frontend_slot: Arc<Mutex<Option<Frontend>>> = Arc::new(Mutex::new(provisional_frontend));
+    // 先注册共享槽位，便携目录就绪后、创建窗口前再统一解析开发包和已安装插件。
+    let frontend_slot: Arc<Mutex<Option<Frontend>>> = Arc::new(Mutex::new(None));
     let protocol_frontend = Arc::clone(&frontend_slot);
     let setup_frontend = Arc::clone(&frontend_slot);
-    let setup_provisional = Arc::clone(&frontend_slot);
     tauri::Builder::default()
         .register_uri_scheme_protocol(frontend::FRONTEND_SCHEME, move |_ctx, request| {
             let frontend = protocol_frontend
@@ -534,11 +460,7 @@ pub fn run() {
         .setup(move |app| {
             integrity::prepare_startup();
             let handle = app.handle();
-            if let Some(detail) = &startup_error {
-                report_fatal(handle, "MCUG Launcher 无法加载第三方前端", detail);
-                return Ok(());
-            }
-            let paths = handle.path();
+
             let config_dir = match resolve_data_dir(handle) {
                 Ok(dir) => dir,
                 Err(reason) => {
@@ -567,14 +489,22 @@ pub fn run() {
                 }
             }
             let default_root = || {
-                match DEVICE_OS {
-                    "windows" => paths.data_dir().map(|dir| dir.join(".minecraft")),
-                    "macos" => paths.data_dir().map(|dir| dir.join("minecraft")),
-                    _ => paths.home_dir().map(|dir| dir.join(".minecraft")),
-                }
-                .map_err(std::io::Error::other)
+                let root = std::env::current_exe()?.with_file_name(".minecraft");
+                std::fs::create_dir_all(root.join("versions"))?;
+                Ok(root)
             };
-            let backend = match Backend::open(config_dir.clone(), default_root) {
+            let opened = if portable::base(&config_dir)==config_dir {
+                Backend::open(config_dir.clone(),default_root)
+            }else{
+                let official=match DEVICE_OS {
+                    "windows"=>handle.path().data_dir().map(|dir|dir.join(".minecraft")),
+                    "macos"=>handle.path().data_dir().map(|dir|dir.join("minecraft")),
+                    _=>handle.path().home_dir().map(|dir|dir.join(".minecraft")),
+                };
+                game_roots::load(&config_dir,official.ok().as_deref())
+                    .and_then(|config|Backend::from_config(config_dir.clone(),config))
+            };
+            let backend = match opened {
                 Ok(backend) => backend,
                 Err(error) => {
                     report_fatal(
@@ -585,7 +515,7 @@ pub fn run() {
                     return Ok(());
                 }
             };
-            core::file_download::init_cache(&config_dir);
+            core::file_download::init_cache(&portable::area(&config_dir,"cache"));
             // 配置里选中的前端优先于官方前端，但低于 MCUGL_FRONTEND（开发期覆盖）。
             // 若上次第三方前端启动未完成或聚焦无响应（或带 --official-frontend 参数），
             // 自动清掉配置里的第三方前端并回退官方前端包。
@@ -597,11 +527,7 @@ pub fn run() {
                 .and_then(|data| data.state.config.frontend.clone());
             let mut recovery_notice: Option<String> = None;
             if let Some(reason) = recovery_reason {
-                let has_env_override = setup_provisional
-                    .lock()
-                    .map(|slot| slot.is_some())
-                    .unwrap_or(false)
-                    || std::env::var_os(frontend::FRONTEND_ENV).is_some();
+                let has_env_override = std::env::var_os(frontend::FRONTEND_ENV).is_some();
                 if !has_env_override && selected_frontend.is_some() {
                     if let Ok(mut data) = backend.data.lock() {
                         data.state.config.frontend = None;
@@ -616,19 +542,11 @@ pub fn run() {
             app.manage(backend);
             commands::download_recovery::start(handle.clone());
 
-            // 开发包（MCUGL_FRONTEND 指向 .mcuglf）已在建 Builder 前解好；其余走目录解析。
-            let frontend = if setup_provisional
-                .lock()
-                .map(|slot| slot.is_some())
-                .unwrap_or(false)
-            {
-                setup_provisional.lock().unwrap().clone()
-            } else {
-                match frontend::resolve_from_env(&config_dir) {
+            let frontend = match frontend::resolve_from_env(&config_dir) {
                     Ok(Some(frontend)) => Some(frontend),
                     Ok(None) => match selected_frontend {
                         Some(identifier) => {
-                            match frontends::resolve_active(&config_dir, &identifier) {
+                            match plugins::resolve_active_frontend(&config_dir, &identifier) {
                                 Ok(frontend) => Some(frontend),
                                 Err(reason) => {
                                     report_warning(
@@ -655,7 +573,6 @@ pub fn run() {
                         );
                         return Ok(());
                     }
-                }
             };
 
             if let Some(frontend) = &frontend {
@@ -854,17 +771,6 @@ fn shutdown_cleanup(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::pick_writable_dir;
-    use std::path::PathBuf;
-
-    /// 造一个「同名文件占位」的路径：`create_dir_all` 必然失败，用来模拟不可写目录。
-    fn blocked_path() -> (tempfile::TempDir, PathBuf) {
-        let guard = tempfile::tempdir().unwrap();
-        let path = guard.path().join("blocked");
-        std::fs::write(&path, b"x").unwrap();
-        (guard, path)
-    }
-
     #[test]
     fn concurrent_probes_preserve_existing_file() {
         let temp = tempfile::tempdir().unwrap();
@@ -878,29 +784,5 @@ mod tests {
         });
         assert_eq!(std::fs::read(existing).unwrap(), b"existing");
         assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn falls_back_to_next_writable_directory() {
-        let (_guard, blocked) = blocked_path();
-        let good = tempfile::tempdir().unwrap();
-        let picked = pick_writable_dir([blocked, good.path().to_path_buf()], false)
-            .expect("应退到第二个目录");
-        assert_eq!(picked, good.path());
-    }
-
-    #[test]
-    fn explicit_directory_does_not_silently_fall_back() {
-        let (_guard, blocked) = blocked_path();
-        let good = tempfile::tempdir().unwrap();
-        let error = pick_writable_dir([blocked, good.path().to_path_buf()], true).unwrap_err();
-        assert!(error.contains("blocked"), "{error}");
-    }
-
-    #[test]
-    fn reports_every_candidate_when_none_is_writable() {
-        let (_guard, blocked) = blocked_path();
-        let error = pick_writable_dir([blocked.clone(), blocked], false).unwrap_err();
-        assert_eq!(error.matches("blocked").count(), 2, "{error}");
     }
 }

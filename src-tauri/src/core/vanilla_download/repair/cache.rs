@@ -29,7 +29,7 @@ pub(super) struct VerifiedFiles {
 
 impl VerifiedFiles {
     pub(super) fn load(config: &Path) -> Self {
-        let path = config.join(NAME);
+        let path = crate::portable::area(config, "cache").join(NAME);
         let previous = fs::metadata(&path)
             .ok()
             .filter(|m| m.is_file() && m.len() <= MAX_BYTES)
@@ -95,7 +95,7 @@ impl VerifiedFiles {
         if let Ok(mut tmp) = tempfile::NamedTempFile::new_in(config) {
             use io::Write;
             if tmp.write_all(&data).is_ok() {
-                let _ = tmp.persist(config.join(NAME));
+                let _ = tmp.persist(crate::portable::area(config, "cache").join(NAME));
             }
         }
     }

@@ -46,7 +46,9 @@ impl Config {
     fn path(&self, dir: &Path) -> PathBuf {
         let key =
             digest(format!("{}\n{}\n{}", self.index, self.recommendations, self.quotes).as_bytes());
-        dir.join("community").join(format!("{key}.cache"))
+        crate::portable::area(dir, "cache")
+            .join("community")
+            .join(format!("{key}.cache"))
     }
 }
 

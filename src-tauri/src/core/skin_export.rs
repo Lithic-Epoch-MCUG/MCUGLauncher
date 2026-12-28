@@ -45,7 +45,7 @@ pub(crate) fn decode(data_url: &str) -> Result<Vec<u8>, Error> {
 }
 
 fn protected_roots(config_dir: &Path) -> Vec<PathBuf> {
-    let mut roots = vec![config_dir.to_path_buf()];
+    let mut roots = vec![crate::portable::base(config_dir).to_path_buf()];
     if cfg!(windows) {
         roots.extend(
             [

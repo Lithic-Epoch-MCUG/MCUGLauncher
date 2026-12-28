@@ -55,7 +55,8 @@ fn ensure_jar_with(
     integrity: &JarIntegrity<'_>,
     mut download: impl FnMut(&str, &mut File) -> io::Result<()>,
 ) -> io::Result<PathBuf> {
-    let directory = path::absolute(config_dir)?.join("authlib-injector");
+    let directory =
+        path::absolute(crate::portable::area(config_dir, "runtime"))?.join("authlib-injector");
     let filename = format!("authlib-injector-{VERSION}.jar");
     let jar = directory.join(&filename);
     let mut install = || {

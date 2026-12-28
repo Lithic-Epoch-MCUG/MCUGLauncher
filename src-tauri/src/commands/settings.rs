@@ -61,7 +61,16 @@ fn select_game_root(
             .unwrap_or(path)
     };
     let root = Path::new(&path);
+    if !config.matches_root(&path) {
+        return Err(ApiError::validation(
+            "游戏目录不可用。",
+            "root",
+            "请接回原游戏盘，或移除旧记录后重新添加目录。",
+        ));
+    }
     let catalog = local_instances::scan(root).map_err(|error| game_root_error(root, error))?;
+    #[cfg(windows)]
+    crate::game_roots::remember(config, &path);
     config.select_root(path);
     config.retain_instance_selection(&catalog);
     Ok(catalog)
@@ -220,7 +229,14 @@ fn remove_registered_root(
     let active_root_removed = data.state.config.root() == root;
     let catalog = if active_root_removed {
         config.selected_instance_id = None;
-        let next_root = config.root().to_owned();
+        let next_root = config.verified_roots().next().cloned().unwrap_or_default();
+        if next_root.is_empty() && !config.game_roots.is_empty() {
+            return Err(ApiError::validation(
+                "无法移除当前游戏目录。",
+                "root",
+                "其他游戏盘暂不可用，请先添加可用目录。",
+            ));
+        }
         Some(if next_root.is_empty() {
             local_instances::scan(Path::new(""))
                 .map_err(|error| game_root_error(Path::new(""), error))?

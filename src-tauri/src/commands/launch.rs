@@ -66,15 +66,14 @@ pub async fn scan_java(
         let roots: Vec<PathBuf> = data
             .state
             .config
-            .game_roots
-            .iter()
+            .verified_roots()
             .filter(|root| !root.trim().is_empty())
             .map(PathBuf::from)
             .collect();
         (configured, roots)
     };
     let config_dir = backend.config_dir().to_path_buf();
-    let managed_dir = config_dir.join("java-runtimes");
+    let managed_dir = crate::portable::area(&config_dir, "runtime").join("java-runtimes");
     let cache = Arc::clone(&backend.java_cache);
     let force_refresh = refresh.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
@@ -155,10 +154,7 @@ fn start_launch(
             "当前只支持原版、NeoForge、Forge、Fabric 和 Quilt 实例启动。",
         ));
     }
-    let path = instance
-        .id
-        .strip_prefix("local:")
-        .ok_or_else(|| api_error("NOT_FOUND", "无法定位该实例的本地路径。"))?;
+    let path = super::instance_mods::registered_instance_path(&data, &instance_id)?;
     let account = data
         .state
         .accounts
@@ -193,7 +189,7 @@ fn start_launch(
     let request = LaunchRequest {
         session_id: session_id.clone(),
         task_id: task_id.clone(),
-        instance: PathBuf::from(path),
+        instance: path,
         loader: instance.loader.to_ascii_lowercase(),
         name: instance.name.clone(),
         settings: {
@@ -294,6 +290,13 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
         let root = versions
             .parent()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "实例目录结构无效。"))?;
+        backend
+            .data
+            .lock()
+            .unwrap()
+            .state
+            .config
+            .verify_game_path(root)?;
         let version = VersionProfile::resolve(versions, &request.name)?;
         launch_phase(&backend, &request.task_id, "selectingJava")?;
         let game_roots: Vec<PathBuf> = backend
@@ -302,8 +305,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             .unwrap()
             .state
             .config
-            .game_roots
-            .iter()
+            .verified_roots()
             .filter(|root| !root.trim().is_empty())
             .map(PathBuf::from)
             .collect();
@@ -333,7 +335,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             backend.config_dir(),
             &request.settings.java,
             version.required_java(),
-            &backend.config_dir().join("java-runtimes"),
+            &crate::portable::area(backend.config_dir(), "runtime").join("java-runtimes"),
             &game_roots,
         )?;
         let memory = system_memory();
@@ -359,7 +361,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
         )? {
             backend.data.lock().unwrap().log(&warning);
         }
-        let natives_fallback = backend.config_dir().join("natives");
+        let natives_fallback = crate::portable::area(backend.config_dir(), "cache").join("natives");
         launch_phase(&backend, &request.task_id, "preparingFiles")?;
         let checked = crate::core::vanilla_download::repair::prepare(
             root,
@@ -446,7 +448,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
         return;
     }
 
-    let logs = backend.config_dir().join("game-logs");
+    let logs = crate::portable::area(backend.config_dir(), "logs").join("game-logs");
     let log_path = logs.join(format!("{}.log", request.session_id));
     data.games[game_index].status = "starting".into();
     let game_dir = prepared
@@ -462,6 +464,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
                 format!("无法创建游戏日志目录 {}：{error}", logs.display()),
             )
         })?;
+        data.state.config.verify_game_path(&request.instance)?;
         launch.spawn(&log_path)
     });
     let (mut child, _natives) = match spawned {
