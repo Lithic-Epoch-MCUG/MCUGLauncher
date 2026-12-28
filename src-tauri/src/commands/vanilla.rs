@@ -310,7 +310,17 @@ pub(super) fn submit_install(
             ("installLoader", title)
         }
     };
-    let root = PathBuf::from(backend.data.lock().unwrap().state.config.root());
+    let root = {
+        let data = backend.data.lock().unwrap();
+        let config = &data.state.config;
+        if !config.matches_root(config.root()) {
+            return Err(download_error(
+                "CONFLICT",
+                "原游戏盘已断开或目录身份已改变。",
+            ));
+        }
+        PathBuf::from(config.root())
+    };
     if !root.is_absolute() {
         return Err(ApiError::validation(
             "无法安装游戏版本。",

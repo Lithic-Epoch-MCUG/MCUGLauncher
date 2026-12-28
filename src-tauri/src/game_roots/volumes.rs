@@ -5,7 +5,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, GetDriveTypeW, GetLogicalDrives,
 };
 
-fn identity(path: &Path) -> Option<[u64; 3]> {
+pub(super) fn identity(path: &Path) -> Option<[u64; 3]> {
     if !path.is_dir() || is_link(&path.symlink_metadata().ok()?) {
         return None;
     }
@@ -29,7 +29,8 @@ fn suffix(path: &str) -> Option<&str> {
 }
 
 pub(crate) fn remember(config: &mut LauncherConfig, path: &str) {
-    if suffix(path).is_some()
+    if !config.volume_roots.contains_key(path)
+        && suffix(path).is_some()
         && let Some(id) = identity(Path::new(path))
     {
         config.volume_roots.insert(path.into(), id);
@@ -74,14 +75,10 @@ pub(super) fn refresh(config: &mut LauncherConfig, home: &Path) -> bool {
     for (i, root) in config.game_roots.iter_mut().enumerate() {
         let Some(tail) = suffix(root) else { continue };
         let path = Path::new(root);
-        if path.starts_with(home) {
-            continue;
-        }
-        if let Some(id) = identity(path) {
-            config.volume_roots.insert(root.clone(), id);
-        } else if let Some(&id) = before.get(root) {
-            if !path.exists()
+        if let Some(&id) = before.get(root) {
+            if identity(path) != Some(id)
                 && let Some(next) = find(tail, id)
+                && before.get(&next).is_none_or(|other| *other == id)
             {
                 if i == 0 {
                     relocate(&mut config.selected_instance_id, root, &next);
@@ -94,6 +91,10 @@ pub(super) fn refresh(config: &mut LauncherConfig, home: &Path) -> bool {
                 }
                 *root = next;
             }
+            config.volume_roots.insert(root.clone(), id);
+        } else if !path.starts_with(home)
+            && let Some(id) = identity(path)
+        {
             config.volume_roots.insert(root.clone(), id);
         }
     }
@@ -111,5 +112,35 @@ fn missing_drive_matches_only_the_same_directory() -> io::Result<()> {
     assert_eq!(find(tail, id).as_deref(), Some(path.as_str()));
     id[1] ^= 1;
     assert!(find(tail, id).is_none());
+    Ok(())
+}
+
+#[test]
+fn original_identity_follows_new_drive_and_updates_selection() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let home = tempfile::tempdir()?;
+    let path = temp.path().display().to_string();
+    let Some(tail) = suffix(&path) else {
+        return Ok(());
+    };
+    let original = format!("{}{tail}", if path.starts_with('Z') { 'Y' } else { 'Z' });
+    let id = identity(temp.path()).expect("目录标识");
+    let mut config = LauncherConfig::default();
+    config.select_root(original.clone());
+    config.volume_roots.insert(original.clone(), id);
+    config.selected_instance_id = Some(format!("local:{original}\\versions\\demo"));
+    assert!(refresh(&mut config, home.path()));
+    assert_eq!(config.root(), path);
+    assert_eq!(config.volume_roots.get(&path), Some(&id));
+    assert_eq!(
+        config.selected_instance_id,
+        Some(
+            format!(
+                "local:{}",
+                temp.path().canonicalize()?.join("versions/demo").display()
+            )
+            .replace('/', "\\")
+        )
+    );
     Ok(())
 }

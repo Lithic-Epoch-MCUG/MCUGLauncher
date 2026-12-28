@@ -80,3 +80,31 @@ fn creates_only_when_nothing_usable() -> io::Result<()> {
     assert!(!other.path().join(".minecraft").exists());
     Ok(())
 }
+
+#[cfg(windows)]
+#[test]
+fn occupied_drive_is_not_adopted_and_original_can_return() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let home = temp.path().join("app");
+    let ext = temp.path().join("external");
+    let unplugged = temp.path().join("unplugged");
+    fs::create_dir_all(&home)?;
+    fs::create_dir_all(ext.join("versions"))?;
+    let dir = portable::prepare(&home, &[])?;
+    let cfg = load(&dir, Some(&ext))?;
+    let path = ext.display().to_string();
+    let id = cfg.volume_roots[&path];
+    fs::rename(&ext, &unplugged)?;
+    fs::create_dir_all(ext.join("versions"))?;
+    for _ in 0..2 {
+        let cfg = load(&dir, Some(&ext))?;
+        assert_eq!(cfg.volume_roots[&path], id);
+        assert!(!cfg.verified_roots().any(|root| root == &path));
+        assert_eq!(Path::new(cfg.root()), home.join(".minecraft"));
+        assert_eq!(cfg.disconnected_root.unwrap().0, path);
+    }
+    fs::rename(&ext, temp.path().join("other"))?;
+    fs::rename(unplugged, &ext)?;
+    assert_eq!(load(&dir, None)?.root(), path);
+    Ok(())
+}

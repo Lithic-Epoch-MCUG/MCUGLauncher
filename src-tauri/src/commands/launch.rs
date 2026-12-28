@@ -66,8 +66,7 @@ pub async fn scan_java(
         let roots: Vec<PathBuf> = data
             .state
             .config
-            .game_roots
-            .iter()
+            .verified_roots()
             .filter(|root| !root.trim().is_empty())
             .map(PathBuf::from)
             .collect();
@@ -302,8 +301,7 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
             .unwrap()
             .state
             .config
-            .game_roots
-            .iter()
+            .verified_roots()
             .filter(|root| !root.trim().is_empty())
             .map(PathBuf::from)
             .collect();

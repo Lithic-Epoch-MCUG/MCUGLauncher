@@ -314,8 +314,7 @@ pub async fn migrate_instance(
                 .unwrap()
                 .state
                 .config
-                .game_roots
-                .iter()
+                .verified_roots()
                 .any(|entry| Path::new(entry) == root)
         {
             return Err(ApiError::validation(

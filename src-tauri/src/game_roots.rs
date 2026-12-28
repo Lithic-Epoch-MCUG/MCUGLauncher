@@ -18,6 +18,22 @@ fn key(path: &Path) -> PathBuf {
     path
 }
 
+impl LauncherConfig {
+    pub(crate) fn matches_root(&self, path: &str) -> bool {
+        #[cfg(windows)]
+        if let Some(id) = self.volume_roots.get(path) {
+            return volumes::identity(Path::new(path)) == Some(*id);
+        }
+        #[cfg(not(windows))]
+        let _ = path;
+        true
+    }
+
+    pub(crate) fn verified_roots(&self) -> impl Iterator<Item = &String> {
+        self.game_roots.iter().filter(|p| self.matches_root(p))
+    }
+}
+
 fn usable(root: &Path) -> bool {
     root.is_absolute()
         && fs::read_dir(root).is_ok()
@@ -105,10 +121,16 @@ pub(crate) fn load(dir: &Path, official: Option<&Path>) -> io::Result<LauncherCo
     seen.extend(config.hidden_roots.iter().map(|p| key(Path::new(p))));
     for path in &found {
         if seen.insert(key(path)) {
-            config.game_roots.push(path.display().to_string());
+            let text = path.display().to_string();
+            #[cfg(windows)]
+            if !path.starts_with(home) {
+                volumes::remember(&mut config, &text);
+            }
+            config.game_roots.push(text);
         }
     }
     if let Some((saved, id)) = &config.disconnected_root
+        && config.matches_root(saved)
         && usable(Path::new(saved))
         && let Some(i) = config.game_roots.iter().position(|p| p == saved)
     {
@@ -116,18 +138,24 @@ pub(crate) fn load(dir: &Path, official: Option<&Path>) -> io::Result<LauncherCo
         config.selected_instance_id = id.clone();
         config.disconnected_root = None;
     }
-    if !usable(Path::new(config.root())) {
+    if !config.matches_root(config.root()) || !usable(Path::new(config.root())) {
         let previous = config.root().to_owned();
         let indices: std::collections::HashMap<_, _> = config
             .game_roots
             .iter()
             .enumerate()
+            .filter(|(_, p)| config.matches_root(p))
             .map(|(i, p)| (key(Path::new(p)), i))
             .collect();
         let fallback = found
             .iter()
             .find_map(|p| indices.get(&key(p)).copied())
-            .or_else(|| config.game_roots.iter().position(|p| usable(Path::new(p))));
+            .or_else(|| {
+                config
+                    .game_roots
+                    .iter()
+                    .position(|p| config.matches_root(p) && usable(Path::new(p)))
+            });
         if let Some(i) = fallback {
             config.game_roots[..=i].rotate_right(1);
         } else if !config
@@ -142,6 +170,11 @@ pub(crate) fn load(dir: &Path, official: Option<&Path>) -> io::Result<LauncherCo
             let id = config.selected_instance_id.take();
             config.disconnected_root.get_or_insert((previous, id));
         }
+    }
+    if !config.matches_root(config.root()) {
+        return Err(io::Error::other(
+            "游戏盘身份不匹配，且没有可用的备用游戏目录，请接回原游戏盘。",
+        ));
     }
     if before != config.game_roots || drives_changed {
         config.save(dir)?;

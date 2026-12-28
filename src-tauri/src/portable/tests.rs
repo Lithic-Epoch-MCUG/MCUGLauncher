@@ -103,3 +103,104 @@ fn occupied_directory_is_not_adopted() -> io::Result<()> {
     assert_eq!(fs::read_to_string(dir.join("other"))?, "keep");
     Ok(())
 }
+
+#[test]
+fn resume_after_relocation_preserves_scope() -> io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let old = tempfile::tempdir()?;
+    let mut cfg = LauncherConfig::load_or_create(old.path(), || Ok(old.path().join("game")))?;
+    cfg.java = old
+        .path()
+        .join("java-runtimes/bin/java.exe")
+        .display()
+        .to_string();
+    cfg.offline_skin = Some(old.path().join("skins/player.png").display().to_string());
+    cfg.save(old.path())?;
+    let source = [old.path().to_owned()];
+    let dir = prepare(home.path(), &source)?;
+    let root = home.path().join("MCUGL");
+    let scope = fs::read(dir.join(".credential-scope"))?;
+    // 模拟已写入新路径、已创建凭据标识、最终提交前这三个中断点。
+    for phase in ["Relocate", "Credentials", "Verify"] {
+        let pending = root.join(".portable-import");
+        fs::rename(root.join(READY), &pending)?;
+        let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&pending)?)?;
+        record["phase"] = phase.into();
+        fs::write(&pending, serde_json::to_vec(&record)?)?;
+        prepare(home.path(), &source)?;
+        assert!(!pending.exists());
+        assert_eq!(fs::read(dir.join(".credential-scope"))?, scope);
+    }
+    let cfg = LauncherConfig::load_or_create(&dir, || panic!())?;
+    assert_eq!(
+        Path::new(&cfg.java),
+        root.join("runtime/java-runtimes/bin/java.exe")
+    );
+    assert_eq!(
+        Path::new(cfg.offline_skin.as_ref().unwrap()),
+        root.join("data/skins/player.png")
+    );
+    assert_eq!(fs::read(dir.join(".credential-scope"))?, scope);
+    Ok(())
+}
+
+#[test]
+fn changed_source_or_destination_stops_resume_without_overwriting() -> io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let old = tempfile::tempdir()?;
+    LauncherConfig::load_or_create(old.path(), || Ok(old.path().join("game")))?;
+    let source = [old.path().to_owned()];
+    let dir = prepare(home.path(), &source)?;
+    let root = home.path().join("MCUGL");
+    let pending = root.join(".portable-import");
+    fs::rename(root.join(READY), &pending)?;
+    let dst = dir.join(launcher_config::FILE_NAME);
+    let src = old.path().join(launcher_config::FILE_NAME);
+    let original = fs::read(&src)?;
+    let copied = fs::read(&dst)?;
+    fs::write(&src, b"changed source")?;
+    assert!(prepare(home.path(), &source).is_err());
+    assert_eq!(fs::read(&dst)?, copied);
+    fs::write(&src, &original)?;
+    fs::write(&dst, b"changed destination")?;
+    assert!(prepare(home.path(), &source).is_err());
+    assert_eq!(fs::read(&dst)?, b"changed destination");
+    assert!(pending.exists() && !root.join(READY).exists());
+    fs::write(&dst, copied)?;
+    prepare(home.path(), &source)?;
+    assert!(root.join(READY).exists());
+    Ok(())
+}
+
+#[test]
+fn interrupted_copy_reuses_identical_files_and_rejects_different_bytes() -> io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let old = tempfile::tempdir()?;
+    LauncherConfig::load_or_create(old.path(), || Ok(old.path().join("game")))?;
+    let source = [old.path().to_owned()];
+    fs::write(old.path().join("servers.json"), b"[1]")?;
+    let root = home.path().join("MCUGL");
+    fs::create_dir_all(root.join("config"))?;
+    fs::File::create_new(root.join(".portable-import"))?;
+    let servers = root.join("config/servers.json");
+    fs::write(&servers, b"[2]")?;
+    assert!(prepare(home.path(), &source).is_err());
+    assert_eq!(fs::read(&servers)?, b"[2]");
+    fs::write(&servers, b"[1]")?;
+    prepare(home.path(), &source)?;
+    assert!(root.join(READY).exists());
+    assert_eq!(fs::read(&servers)?, b"[1]");
+    Ok(())
+}
+
+#[test]
+fn damaged_journal_does_not_restart_migration() -> io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let root = home.path().join("MCUGL");
+    fs::create_dir(&root)?;
+    fs::write(root.join(".portable-import"), b"{")?;
+    assert!(prepare(home.path(), &[]).is_err());
+    assert!(!root.join(READY).exists());
+    assert!(!root.join("config/.credential-scope").exists());
+    Ok(())
+}

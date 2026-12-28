@@ -110,7 +110,7 @@ fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
             if is_link(&dst.symlink_metadata()?)
                 || !dst.is_file()
                 || meta.len() != dst.metadata()?.len()
-                || fs::read(src)? != fs::read(dst)?
+                || migration::digest(src)? != migration::digest(dst)?
             {
                 return Err(io::Error::other(format!("迁移文件冲突：{}", dst.display())));
             }
@@ -119,20 +119,18 @@ fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
         let mut tmp = tempfile::NamedTempFile::new_in(dst.parent().unwrap())?;
         io::copy(&mut fs::File::open(src)?, &mut tmp)?;
         tmp.as_file().sync_all()?;
+        if migration::digest(src)? != migration::digest(tmp.path())? {
+            return Err(io::Error::other(format!(
+                "复制后校验失败：{}",
+                src.display()
+            )));
+        }
         tmp.persist_noclobber(dst)?;
     }
     Ok(())
 }
 
 fn import(old: &Path, root: &Path) -> io::Result<()> {
-    let lock = old.join(".mcugl.lock");
-    let _guard = if lock.try_exists()? {
-        let file = fs::File::options().read(true).write(true).open(lock)?;
-        file.try_lock()?;
-        Some(file)
-    } else {
-        None
-    };
     let config = root.join("config");
     for name in [
         launcher_config::FILE_NAME,
@@ -234,76 +232,12 @@ pub(crate) fn prepare(home: &Path, legacy: &[PathBuf]) -> io::Result<PathBuf> {
         checked_dir(&root.join(name))?;
     }
     if first {
-        let mut source = None;
-        for old in legacy {
-            if old.join(launcher_config::FILE_NAME).try_exists()?
-                || old.join("mcuglauncher.conf.last-good.json").try_exists()?
-            {
-                if is_link(&old.symlink_metadata()?)
-                    || root.canonicalize()?.starts_with(old.canonicalize()?)
-                {
-                    return Err(io::Error::other("旧数据目录为链接或与新目录重叠"));
-                }
-                import(old, &root)?;
-                source = Some(old);
-                break;
-            }
-        }
-        for profile in std::iter::once(home.join("webview2-profile"))
-            .chain(legacy.iter().map(|p| p.join("webview2")))
-        {
-            let source = profile.join("EBWebView/Default/Local Storage");
-            if source.is_dir() {
-                let dest = root.join("cache/webview2/EBWebView/Default");
-                for part in [
-                    "cache/webview2",
-                    "cache/webview2/EBWebView",
-                    "cache/webview2/EBWebView/Default",
-                ] {
-                    checked_dir(&root.join(part))?;
-                }
-                copy_tree(&source, &dest.join("Local Storage"))?;
-                break;
-            }
-        }
-        if let Some(old) = source {
-            let mut cfg = launcher_config::LauncherConfig::load_or_create(&config, || {
-                Err(io::Error::other("未找到旧配置"))
-            })?;
-            let mut changed = false;
-            let mut relocate = |value: &mut String, from: &str, to: &str| {
-                if let Ok(relative) = Path::new(value).strip_prefix(old.join(from))
-                    && relative
-                        .components()
-                        .all(|c| matches!(c, Component::Normal(_)))
-                {
-                    *value = root.join(to).join(relative).display().to_string();
-                    changed = true;
-                }
-            };
-            relocate(&mut cfg.java, "java-runtimes", "runtime/java-runtimes");
-            if let Some(skin) = &mut cfg.offline_skin {
-                relocate(skin, "skins", "data/skins");
-            }
-            if changed {
-                cfg.save(&config)?;
-            }
-        }
-        let scope = config.join(".credential-scope");
-        if !scope.try_exists()? {
-            use std::io::Write;
-            let mut tmp = tempfile::NamedTempFile::new_in(&config)?;
-            write!(tmp, "{}", uuid::Uuid::new_v4())?;
-            tmp.as_file().sync_all()?;
-            tmp.persist_noclobber(&scope)?;
-            if let Some(old) = source {
-                crate::core::microsoft::store::CredentialStore::import_local(old, &config);
-            }
-        }
+        migration::run(home, &root, legacy, &pending)?;
         fs::rename(pending, ready)?;
     }
     Ok(config)
 }
 
+mod migration;
 #[cfg(test)]
 mod tests;

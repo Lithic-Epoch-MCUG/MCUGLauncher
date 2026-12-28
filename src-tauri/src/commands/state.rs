@@ -86,7 +86,15 @@ pub fn list_instances(backend: State<'_, Backend>) -> ResourceSnapshot {
 /// 扫描所有已登记游戏目录，并合并其本地实例。
 #[tauri::command]
 pub fn list_all_instances(backend: State<'_, Backend>) -> Result<InstanceCatalogInfo, ApiError> {
-    let roots = backend.data.lock().unwrap().state.config.game_roots.clone();
+    let roots: Vec<_> = backend
+        .data
+        .lock()
+        .unwrap()
+        .state
+        .config
+        .verified_roots()
+        .cloned()
+        .collect();
     let mut combined = InstanceCatalogInfo {
         items: Vec::new(),
         version_groups: Vec::new(),
