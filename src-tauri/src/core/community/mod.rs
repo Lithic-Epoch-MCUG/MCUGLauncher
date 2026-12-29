@@ -12,12 +12,114 @@ use std::{
 
 use crate::{
     model::{CommunityData, DataSourceSet},
-    schema_dto::generated::content::AnnouncementInfo,
+    schema_dto::generated::content::{AnnouncementInfo, QuoteInfo, RecommendationInfo},
 };
 use cache::{Cache, digest};
+use serde::Deserialize;
 use sources::{MIB, Resources, Source};
 
 pub(crate) const DEFAULT_ANNOUNCEMENTS_URL: &str = "https://api.mcug.cn/v1/announcements";
+pub(crate) const DEFAULT_RECOMMENDATIONS_URL: &str = "https://api.mcug.cn/v1/recommendations";
+pub(crate) const DEFAULT_QUOTES_URL: &str = "https://api.mcug.cn/v1/quotes";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApiRecommendation {
+    id: String,
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    author: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    size: String,
+    #[serde(default)]
+    url: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApiQuote {
+    id: String,
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    author: String,
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    image_url: String,
+}
+
+fn normalize_recommendation(raw: ApiRecommendation) -> RecommendationInfo {
+    RecommendationInfo {
+        id: raw.id.trim().to_owned(),
+        type_: if raw.kind.trim().is_empty() {
+            "mod".into()
+        } else {
+            raw.kind.trim().to_owned()
+        },
+        name: raw.name.trim().to_owned(),
+        author: raw.author.trim().to_owned(),
+        description: raw.description.trim().to_owned(),
+        tags: raw
+            .tags
+            .into_iter()
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty())
+            .collect(),
+        version: raw.version.trim().to_owned(),
+        size: raw.size.trim().to_owned(),
+        url: raw.url.trim().to_owned(),
+    }
+}
+
+fn normalize_quote(raw: ApiQuote, source_url: &reqwest::Url) -> QuoteInfo {
+    let origin = if source_url.host_str() == Some("api.mcug.cn") {
+        "https://www.mcug.cn".to_owned()
+    } else {
+        let o = source_url.origin().ascii_serialization();
+        if o == "null" { String::new() } else { o }
+    };
+    let trimmed_img = raw.image_url.trim();
+    let image_url = if trimmed_img.is_empty() {
+        String::new()
+    } else {
+        let candidate =
+            if trimmed_img.starts_with('/') && !trimmed_img.starts_with("//") && !origin.is_empty()
+            {
+                format!("{origin}{trimmed_img}")
+            } else {
+                trimmed_img.to_owned()
+            };
+        if sources::parse(&candidate).is_ok() {
+            candidate
+        } else {
+            String::new()
+        }
+    };
+    QuoteInfo {
+        id: raw.id.trim().to_owned(),
+        type_: if raw.kind.trim().is_empty() {
+            "quote".into()
+        } else {
+            raw.kind.trim().to_owned()
+        },
+        text: raw.text.trim().to_owned(),
+        author: raw.author.trim().to_owned(),
+        source: raw.source.trim().to_owned(),
+        image_url,
+    }
+}
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -95,12 +197,13 @@ impl Update {
     }
 }
 
-async fn list<T: serde::de::DeserializeOwned>(
+async fn list<T: serde::de::DeserializeOwned, U>(
     client: &reqwest::Client,
     direct: &str,
     indexed: Option<Source>,
     resolved: bool,
-) -> Result<Option<Vec<T>>> {
+    map: impl Fn(T, &reqwest::Url) -> U,
+) -> Result<Option<Vec<U>>> {
     let source = if direct.is_empty() {
         indexed
     } else {
@@ -108,10 +211,15 @@ async fn list<T: serde::de::DeserializeOwned>(
     };
     match source {
         Some(source) => {
-            tokio::time::timeout(Duration::from_secs(10), sources::list(client, &source))
-                .await
-                .map_err(|_| "列表同步超时")?
-                .map(Some)
+            let (items, url) = tokio::time::timeout(
+                Duration::from_secs(10),
+                sources::list_with_url(client, &source),
+            )
+            .await
+            .map_err(|_| "列表同步超时")??;
+            Ok(Some(
+                items.into_iter().map(|item| map(item, &url)).collect(),
+            ))
         }
         None if resolved => Ok(None),
         None => Err("未能获取索引"),
@@ -166,12 +274,20 @@ async fn read_announcements(
             continue;
         }
 
-        // 2) 支持 MCUG Open API 索引页（例如 `https://api.mcug.cn/v1` 返回 `{ endpoints: { announcements } }`）
-        if let Some(endpoint) = doc
-            .get("endpoints")
-            .and_then(|e| e.get("announcements"))
-            .and_then(serde_json::Value::as_str)
+        // 2) 支持 MCUG Open API 索引页（例如 `https://api.mcug.cn/v1` 返回 `{ endpoints: { announcements, recommendations, quotes } }`）
+        if let Some(endpoints) = doc.get("endpoints").and_then(serde_json::Value::as_object)
+            && let Some(endpoint) = endpoints
+                .get("announcements")
+                .and_then(serde_json::Value::as_str)
         {
+            let resolve_ep = |key: &str| {
+                endpoints
+                    .get(key)
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|path| url.join(path).ok())
+                    .and_then(|u| sources::parse(u.as_str()).ok())
+                    .map(|u| Source::direct(u.as_str()))
+            };
             let Ok(target) = url.join(endpoint) else {
                 error = "公告接口地址无效";
                 continue;
@@ -182,7 +298,14 @@ async fn read_announcements(
             };
             match sources::download(client, target.clone(), MIB).await {
                 Ok(ep_bytes) => match announcements::parse_api(&ep_bytes, &target) {
-                    Ok(items) => return Ok(AnnouncementSync::Api(items)),
+                    Ok(items) => {
+                        *resources = Some(Resources {
+                            announcements: Some(Source::direct(target.as_str())),
+                            recommendations: resolve_ep("recommendations"),
+                            quotes: resolve_ep("quotes"),
+                        });
+                        return Ok(AnnouncementSync::Api(items));
+                    }
                     Err(reason) => error = reason,
                 },
                 Err(reason) => error = reason,
@@ -248,13 +371,20 @@ async fn fetch(
 
     // 独立地址优先。索引读取失败时不能把缺失字段解释为清空列表。
     let (recommendations, quotes) = tokio::join!(
-        list(
+        list::<ApiRecommendation, _>(
             &client,
             &config.recommendations,
             resources.recommendations,
-            resolved
+            resolved,
+            |item, _| normalize_recommendation(item),
         ),
-        list(&client, &config.quotes, resources.quotes, resolved)
+        list::<ApiQuote, _>(
+            &client,
+            &config.quotes,
+            resources.quotes,
+            resolved,
+            normalize_quote,
+        )
     );
     match recommendations {
         Ok(items) => {

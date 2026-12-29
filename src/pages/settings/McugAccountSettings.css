@@ -1,0 +1,174 @@
+/* 设置页「社团账号」分区（参照 Modrinth 个人资料设置风格） */
+
+.mcug-account-settings {
+  gap: 22px;
+  padding: 4px 2px 16px;
+}
+
+.mcug-set-logged-out {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+}
+
+.mcug-set-empty-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
+}
+
+:root[data-theme="dark"] .mcug-set-empty-icon {
+  color: var(--app-accent);
+}
+
+.mcug-set-empty-icon .svg-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.mcug-set-empty-copy {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.mcug-set-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mcug-set-heading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--app-ink);
+}
+
+.mcug-set-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.mcug-set-avatar-circle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  corner-shape: round;
+  overflow: hidden;
+  background: var(--app-input-bg);
+}
+
+.mcug-set-avatar-circle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mcug-set-avatar-initial {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--app-accent-deep);
+}
+
+:root[data-theme="dark"] .mcug-set-avatar-initial {
+  color: var(--app-accent);
+}
+
+.mcug-set-avatar-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.mcug-set-pill-btn {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--app-line);
+  border-radius: calc(11px * var(--radius-scale));
+  background: var(--app-card);
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mcug-set-pill-btn:hover:not(:disabled) {
+  border-color: var(--app-line-2);
+  background: var(--app-input-bg);
+}
+
+.mcug-set-pill-btn.is-spinning .mcug-set-btn-icon {
+  animation: mcug-spin 700ms linear infinite;
+}
+
+.mcug-set-btn-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.mcug-set-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+  max-width: 620px;
+}
+
+.mcug-set-bio-input {
+  max-width: 620px;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-line);
+  background: var(--app-card);
+  font-size: 13.5px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.mcug-set-bio-input:focus {
+  border-color: var(--app-accent);
+}
+
+.mcug-set-bio-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mcug-set-bio-count {
+  color: var(--app-ink-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mcug-set-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 620px;
+  padding-top: 12px;
+  border-top: 1px solid var(--app-line);
+  flex-wrap: wrap;
+}
+
+.mcug-set-footer-left,
+.mcug-set-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

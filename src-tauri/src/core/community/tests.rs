@@ -306,7 +306,11 @@ async fn mcug_open_api_announcements_strip_frontmatter_rewrite_urls_and_cache() 
         json!({
             "service": "MCUG Open API",
             "version": "v1",
-            "endpoints": { "announcements": "/v1/announcements" }
+            "endpoints": {
+                "announcements": "/v1/announcements",
+                "recommendations": "/v1/recommendations",
+                "quotes": "/v1/quotes"
+            }
         }),
     );
     server.put(
@@ -326,16 +330,48 @@ async fn mcug_open_api_announcements_strip_frontmatter_rewrite_urls_and_cache() 
             "updatedAt": "2026-12-29T08:22:17.150Z"
         }),
     );
+    server.put(
+        "/v1/recommendations",
+        json!({
+            "items": [{
+                "id": "rec-1",
+                "type": "shader",
+                "name": "Complementary",
+                "author": "群友",
+                "description": "推荐光影",
+                "tags": ["光影"]
+            }],
+            "total": 1
+        }),
+    );
+    server.put(
+        "/v1/quotes",
+        json!({
+            "items": [{
+                "id": "q-1",
+                "text": "好好好",
+                "author": "社员",
+                "imageUrl": "/res/q.png"
+            }],
+            "total": 1
+        }),
+    );
 
-    // 直接指向 `/v1/announcements`
+    // 直接指向 3 个 Open API 端点
     let direct_cfg = Config {
         index: format!("{}/v1/announcements", server.base),
-        ..Default::default()
+        recommendations: format!("{}/v1/recommendations", server.base),
+        quotes: format!("{}/v1/quotes", server.base),
     };
     assert_eq!(super::probe(&direct_cfg.index).await.unwrap(), 1);
     let first = sync(direct_cfg.clone(), dir.path().into()).await;
     assert!(first.warnings.is_empty(), "{:?}", first.warnings);
     assert_eq!(first.data.announcements.len(), 1);
+    assert_eq!(first.data.recommendations.len(), 1);
+    assert_eq!(first.data.recommendations[0].name, "Complementary");
+    assert_eq!(first.data.quotes.len(), 1);
+    assert_eq!(first.data.quotes[0].text, "好好好");
+    assert_eq!(first.data.quotes[0].type_, "quote");
     let item = &first.data.announcements[0];
     assert_eq!(item.id, "cug-world-showcase");
     assert_eq!(item.published_at.as_deref(), Some("2026-04-05"));
@@ -350,9 +386,24 @@ async fn mcug_open_api_announcements_strip_frontmatter_rewrite_urls_and_cache() 
             .contains("[MCUG Wiki](https://www.mcug.cn/wiki/首页)")
     );
 
-    // 也兼容指向 `/v1` 索引入口
-    let index_url = format!("{}/v1", server.base);
-    assert_eq!(super::probe(&index_url).await.unwrap(), 1);
+    // 也兼容指向 `/v1` 索引入口并自动发现推荐与语录
+    let index_cfg = Config {
+        index: format!("{}/v1", server.base),
+        ..Default::default()
+    };
+    assert_eq!(super::probe(&index_cfg.index).await.unwrap(), 1);
+    let via_index = sync(index_cfg, dir.path().into()).await;
+    assert!(via_index.warnings.is_empty(), "{:?}", via_index.warnings);
+    assert_eq!(via_index.data.recommendations.len(), 1);
+    assert_eq!(via_index.data.quotes.len(), 1);
+
+    // 当推荐或语录端点返回 error 载荷时，不破坏公告加载并保留缓存
+    server.put("/v1/recommendations", json!({"error": "获取群友推荐失败"}));
+    server.put("/v1/quotes", json!({"error": "获取群友语录失败"}));
+    let degraded = sync(direct_cfg.clone(), dir.path().into()).await;
+    assert_eq!(degraded.data.announcements.len(), 1);
+    assert_eq!(degraded.data.recommendations.len(), 1);
+    assert_eq!(degraded.data.quotes.len(), 1);
 
     // 离线时保留已缓存的 Open API 公告
     drop(server);

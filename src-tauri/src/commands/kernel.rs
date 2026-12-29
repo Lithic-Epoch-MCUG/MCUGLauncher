@@ -101,6 +101,22 @@ pub const METHODS: &[&str] = &[
     "get_community",
     "refresh_community",
     "save_recommendations",
+    "get_mcug_account",
+    "start_mcug_login",
+    "exchange_mcug_code",
+    "cancel_mcug_login",
+    "logout_mcug_account",
+    "report_mcug_presence",
+    "update_mcug_profile",
+    "upload_mcug_avatar",
+    "list_mcug_friends",
+    "search_mcug_users",
+    "send_mcug_friend_request",
+    "act_mcug_friend",
+    "delete_mcug_friend",
+    "submit_mcug_announcement",
+    "submit_mcug_recommendation",
+    "submit_mcug_quote",
 ];
 
 /// 所有参数组合都不支持的命令。部分支持的命令按请求参数返回错误。
@@ -245,7 +261,7 @@ mod tests {
 
     #[test]
     fn manifest_only_lists_real_methods() {
-        assert_eq!(METHODS.len(), 84);
+        assert_eq!(METHODS.len(), 100);
         assert!(
             METHODS.windows(4).any(
                 |methods| methods == ["read_avatar", "read_cape", "export_skin", "start_login"]

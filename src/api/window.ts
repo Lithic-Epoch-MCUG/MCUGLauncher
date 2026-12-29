@@ -93,6 +93,51 @@ export async function openPackImportWindow(): Promise<void> {
   });
 }
 
+export type CommunitySubmitWindowKind = "announcement" | "recommendation" | "quote";
+
+/** 为社区投稿（公告/推荐/语录）单独开启独立窗口，避免占用启动器主界面。 */
+export async function openCommunitySubmitWindow(
+  kind: CommunitySubmitWindowKind,
+  title: string,
+  onClosed?: () => void,
+): Promise<boolean> {
+  if (!inTauri) return false;
+  const label = `community-submit-${kind}`;
+  const existing = await WebviewWindow.getByLabel(label);
+  if (existing) {
+    await existing.setFocus();
+    return true;
+  }
+  const theme = document.documentElement.dataset.theme ?? "";
+  const dims =
+    kind === "announcement"
+      ? { width: 580, height: 660 }
+      : kind === "recommendation"
+        ? { width: 560, height: 610 }
+        : { width: 520, height: 470 };
+  const params = new URLSearchParams({ "community-submit": kind });
+  if (theme) params.set("theme", theme);
+
+  const child = new WebviewWindow(label, {
+    url: `index.html?${params.toString()}`,
+    title,
+    width: dims.width,
+    height: dims.height,
+    minWidth: 460,
+    minHeight: 420,
+    center: true,
+    parent: getCurrentWindow().label,
+  });
+  if (onClosed) {
+    void child.once("tauri://destroyed", () => onClosed()).catch(() => undefined);
+  }
+  await new Promise<void>((resolve, reject) => {
+    void child.once("tauri://created", () => resolve()).catch(reject);
+    void child.once("tauri://error", ({ payload }) => reject(new Error(String(payload)))).catch(reject);
+  });
+  return true;
+}
+
 async function run(action: (win: ReturnType<typeof getCurrentWindow>) => Promise<void>): Promise<void> {
   if (!inTauri) return;
   try {

@@ -1,22 +1,23 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import SplitPage from "../components/SplitPage";
 import { useI18n } from "../i18n";
 import { useLauncher } from "../state/launcher";
+import { useMcugAccount } from "../state/mcugAccount";
 import type { NavGroup } from "../components/SectionNav";
 import AboutSettings from "./settings/AboutSettings";
 import AppearanceSettings from "./settings/AppearanceSettings";
 import CommunityManagementSettings from "./settings/CommunityManagementSettings";
-import CommunitySettings from "./settings/CommunitySettings";
 import DeveloperSettings from "./settings/DeveloperSettings";
 import DownloadSettings from "./settings/DownloadSettings";
 import ExtensionsSettings from "./settings/ExtensionsSettings";
 import LaunchSettings from "./settings/LaunchSettings";
 import MaintenanceSettings from "./settings/MaintenanceSettings";
+import McugAccountSettings from "./settings/McugAccountSettings";
 import { SettingsDataProvider } from "./settings/SettingsData";
 import navAbout from "../assets/icons/nav/nav-about.svg";
+import navAccount from "../assets/icons/nav/nav-account.svg";
 import navAnnouncement from "../assets/icons/nav/nav-announcement.svg";
 import navAppearance from "../assets/icons/nav/nav-appearance.svg";
-import navCommunity from "../assets/icons/nav/nav-community.svg";
 import navDeveloper from "../assets/icons/nav/nav-developer.svg";
 import navDownload from "../assets/icons/nav/nav-download.svg";
 import navExtensions from "../assets/icons/nav/nav-extensions.svg";
@@ -24,11 +25,11 @@ import navLaunch from "../assets/icons/nav/nav-launch.svg";
 import navRecovery from "../assets/icons/nav/nav-recovery.svg";
 import "./SettingsPage.css";
 
-type SectionKey =
+export type SettingsSectionKey =
+  | "mcugAccount"
   | "launch"
   | "download"
   | "extensions"
-  | "community"
   | "communityManage"
   | "appearance"
   | "maintenance"
@@ -39,12 +40,35 @@ type SectionKey =
  * 设置页只负责左侧导航与分区切换。
  *
  * 每个分区的状态、请求和界面都在 `./settings/*Settings.tsx` 内；
- * 七个分区常驻挂载、用 active 控制显隐，切换分区时未保存的输入不会丢。
+ * 各分区常驻挂载、用 active 控制显隐，切换分区时未保存的输入不会丢。
  */
-export default function SettingsPage() {
+export default function SettingsPage({
+  initialSection,
+  onInitialSectionConsumed,
+}: {
+  initialSection?: SettingsSectionKey;
+  onInitialSectionConsumed?: () => void;
+}) {
   const { overview, settings, accounts, resourceVersions, refreshSettingsResources } = useLauncher();
+  const { isAdmin } = useMcugAccount();
   const { t } = useI18n();
-  const [section, setSection] = useState<SectionKey>("launch");
+  const [section, setSection] = useState<SettingsSectionKey>(initialSection ?? "launch");
+
+  useEffect(() => {
+    if (!initialSection) return;
+    if (initialSection === "communityManage" && !isAdmin) {
+      setSection("mcugAccount");
+    } else {
+      setSection(initialSection);
+    }
+    onInitialSectionConsumed?.();
+  }, [initialSection, isAdmin, onInitialSectionConsumed]);
+
+  useEffect(() => {
+    if (!isAdmin && section === "communityManage") {
+      setSection("mcugAccount");
+    }
+  }, [isAdmin, section]);
 
   const navGroups = useMemo<NavGroup[]>(
     () => [
@@ -60,8 +84,10 @@ export default function SettingsPage() {
       {
         title: t("settings.navGroups.community"),
         items: [
-          { key: "community", label: t("settings.sections.community"), icon: navCommunity },
-          { key: "communityManage", label: t("settings.sections.communityManage"), icon: navAnnouncement },
+          { key: "mcugAccount", label: t("settings.sections.mcugAccount"), icon: navAccount },
+          ...(isAdmin
+            ? [{ key: "communityManage", label: t("settings.sections.communityManage"), icon: navAnnouncement }]
+            : []),
         ],
       },
       {
@@ -73,7 +99,7 @@ export default function SettingsPage() {
         ],
       },
     ],
-    [t],
+    [isAdmin, t],
   );
 
   if (!overview || !settings || !accounts) {
@@ -93,16 +119,18 @@ export default function SettingsPage() {
         navLabel={t("settings.navLabel")}
         groups={navGroups}
         active={section}
-        onSelect={(key) => setSection(key as SectionKey)}
+        onSelect={(key) => setSection(key as SettingsSectionKey)}
         contentClassName="settings-scroll"
       >
         {(shown) => (
           <>
+            <McugAccountSettings active={shown === "mcugAccount"} />
             <LaunchSettings active={shown === "launch"} />
             <DownloadSettings active={shown === "download"} />
             <ExtensionsSettings active={shown === "extensions"} />
-            <CommunitySettings active={shown === "community"} />
-            <CommunityManagementSettings active={shown === "communityManage"} />
+            {isAdmin ? (
+              <CommunityManagementSettings active={shown === "communityManage"} />
+            ) : null}
             <AppearanceSettings active={shown === "appearance"} />
             <MaintenanceSettings active={shown === "maintenance"} />
             <DeveloperSettings active={shown === "developer"} />

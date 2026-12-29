@@ -366,8 +366,8 @@ test("vite-react 模板覆盖全部内核方法与宿主命令", () => {
 
   const host = ["install_frontend", "list_frontends", "remove_frontend", "use_frontend"];
   const kernel = commands.filter((command) => !host.includes(command));
-  // mcugl.kernel/v1 的 84 个方法；内核新增方法时同步更新 actions.ts 与这个数字。
-  assert.equal(kernel.length, 84);
+  // mcugl.kernel/v1 的 100 个方法；内核新增方法时同步更新 actions.ts 与这个数字。
+  assert.equal(kernel.length, 100);
   assert.deepEqual([...kernel].sort(), [...canonical].sort());
   assert.deepEqual(commands.filter((c) => host.includes(c)).sort(), [...host].sort());
 });

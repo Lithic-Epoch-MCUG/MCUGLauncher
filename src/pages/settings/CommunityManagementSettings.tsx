@@ -1,28 +1,25 @@
 import { useState } from "react";
 import { saveRecommendations } from "../../api/commands/community";
-import { verifyKey } from "../../api/commands/settings";
 import Markdown from "../../components/Markdown";
-import { AppInput } from "../../components/AppInput";
 import Modal from "../../components/Modal";
 import { useI18n } from "../../i18n";
 import { useToast } from "../../shell/toast";
 import { useLauncher } from "../../state/launcher";
+import { useMcugAccount } from "../../state/mcugAccount";
 import type { AnnouncementInfo } from "../../types/launcher";
 import SettingHint from "./SettingHint";
-import SettingRow from "./SettingRow";
 import SettingsCard from "./SettingsCard";
 
 interface CommunityManagementSettingsProps {
   active: boolean;
 }
 
-/** 社区管理分区：公告来自后端事件，推荐维护通过命令提交。 */
+/** 社区管理分区：公告浏览与群友推荐维护。 */
 export default function CommunityManagementSettings({ active }: CommunityManagementSettingsProps) {
   const { t } = useI18n();
   const { settings, community, refreshCommunity } = useLauncher();
+  const { isAdmin } = useMcugAccount();
   const { notify } = useToast();
-  const [adminKey, setAdminKey] = useState("");
-  const [verified, setVerified] = useState(false);
   const [announcement, setAnnouncement] = useState<AnnouncementInfo | null>(null);
 
   if (!active) return null;
@@ -30,20 +27,7 @@ export default function CommunityManagementSettings({ active }: CommunityManagem
     return <div className="empty">{t("discover.loading")}</div>;
   }
 
-  const canManage = verified || settings.hasAdminKey;
-
-  const verifyAdmin = async () => {
-    if (adminKey.trim().length === 0) {
-      notify(t("settings.communityManage.enterAdminKey"));
-      return;
-    }
-    notify(t("settings.community.verifying"));
-    const result = await verifyKey("admin", adminKey.trim());
-    notify(result.message);
-    if (!result.ok) return;
-    setAdminKey("");
-    setVerified(true);
-  };
+  const canManage = isAdmin || settings.hasAdminKey;
 
   const removeRecommendation = async (index: number) => {
     if (!canManage || index < 0 || index >= community.recommendations.length) return;
@@ -56,39 +40,6 @@ export default function CommunityManagementSettings({ active }: CommunityManagem
 
   return (
     <div className="settings-cards">
-      <SettingsCard
-        title={
-          <>
-            {t("settings.communityManage.adminCard")}
-            <SettingHint tip={t("settings.communityManage.adminTip")} />
-          </>
-        }
-      >
-        <SettingRow
-          title={t("settings.community.adminKey")}
-          control={
-            <div className="setting-control">
-              <AppInput
-                className="setting-control-input"
-                type="password"
-                placeholder={t("settings.community.adminKeyPlaceholder")}
-                value={adminKey}
-                onChange={(event) => setAdminKey(event.target.value)}
-              />
-              <button type="button" className="btn ghost" onClick={() => void verifyAdmin()}>
-                {t("settings.community.verifyBtn")}
-              </button>
-            </div>
-          }
-        >
-          <span className="setting-subtitle">
-            {canManage
-              ? t("settings.communityManage.adminSet")
-              : t("settings.communityManage.adminUnset")}
-          </span>
-        </SettingRow>
-      </SettingsCard>
-
       <SettingsCard title={t("settings.communityManage.announcementsCard")}>
         {community.announcements.length === 0 ? (
           <p className="muted">{t("settings.communityManage.noAnnouncements")}</p>

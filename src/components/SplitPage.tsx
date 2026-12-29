@@ -7,6 +7,8 @@ import "./SplitPage.css";
 interface SplitPageProps {
   /** 左栏标题（设置 / 下载 / 发现 / 更多） */
   title?: string;
+  /** 左栏标题右侧的紧凑操作按钮 */
+  titleAction?: ReactNode;
   /** 左栏导航的无障碍名称 */
   navLabel: string;
   /** 左栏分组，原样交给 SectionNav */
@@ -35,6 +37,7 @@ interface SplitPageProps {
  */
 export default function SplitPage({
   title,
+  titleAction,
   navLabel,
   groups,
   active,
@@ -57,7 +60,14 @@ export default function SplitPage({
   return (
     <div className="extras split-page">
       <aside className="extras-nav">
-        <SectionNav groups={groups} active={active} onSelect={onSelect} title={title} label={navLabel} />
+        <SectionNav
+          groups={groups}
+          active={active}
+          onSelect={onSelect}
+          title={title}
+          titleAction={titleAction}
+          label={navLabel}
+        />
       </aside>
 
       <div className="split-body">

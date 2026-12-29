@@ -16,6 +16,7 @@ pub(crate) mod launch_environment;
 pub(crate) mod launch_profile;
 mod loader_install;
 pub(crate) mod local_files;
+pub(crate) mod mcug_auth;
 pub(crate) mod meta_loader;
 pub(crate) mod microsoft;
 pub mod mod_sources;

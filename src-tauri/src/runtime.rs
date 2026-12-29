@@ -78,6 +78,9 @@ impl Data {
         let mut state = BackendState::default();
         state.default_data_sources.announcements =
             crate::core::community::DEFAULT_ANNOUNCEMENTS_URL.into();
+        state.default_data_sources.recommendations =
+            crate::core::community::DEFAULT_RECOMMENDATIONS_URL.into();
+        state.default_data_sources.quotes = crate::core::community::DEFAULT_QUOTES_URL.into();
         Self {
             epoch: SystemTime::now()
                 .duration_since(UNIX_EPOCH)

@@ -266,6 +266,27 @@ export interface CommandArgsMap {
   get_community: undefined;
   refresh_community: undefined;
   save_recommendations: { items: RecommendationInfo[] };
+  get_mcug_account: { refresh?: boolean };
+  start_mcug_login: undefined;
+  exchange_mcug_code: { code: string };
+  cancel_mcug_login: undefined;
+  logout_mcug_account: undefined;
+  report_mcug_presence: { status: string; serverName?: string; gameVersion?: string };
+  update_mcug_profile: {
+    nickname?: string;
+    bio?: string;
+    qqNumber?: string;
+    mcUsername?: string;
+  };
+  upload_mcug_avatar: { dataUrl: string };
+  list_mcug_friends: undefined;
+  search_mcug_users: { query: string };
+  send_mcug_friend_request: { targetUserId: string };
+  act_mcug_friend: { friendshipId: string; action: "accept" | "reject" | "block" | "unblock" };
+  delete_mcug_friend: { friendshipId: string };
+  submit_mcug_announcement: { request: SubmitMcugAnnouncementRequest };
+  submit_mcug_recommendation: { request: SubmitMcugRecommendationRequest };
+  submit_mcug_quote: { request: SubmitMcugQuoteRequest };
 
   // Host management commands: the launcher uses them for its settings UI, but
   // a third-party frontend may call them too (e.g. a custom frontend manager).
@@ -370,6 +391,22 @@ export interface CommandResultMap {
   get_community: Snapshot<CommunityData>;
   refresh_community: Snapshot<CommunityData>;
   save_recommendations: SavedInfo;
+  get_mcug_account: McugAccountStateInfo;
+  start_mcug_login: McugAccountInfo;
+  exchange_mcug_code: McugAccountInfo;
+  cancel_mcug_login: SavedInfo;
+  logout_mcug_account: SavedInfo;
+  report_mcug_presence: SavedInfo;
+  update_mcug_profile: McugAccountInfo;
+  upload_mcug_avatar: McugAccountInfo;
+  list_mcug_friends: McugFriendsSnapshotInfo;
+  search_mcug_users: McugSearchUserInfo[];
+  send_mcug_friend_request: SavedInfo;
+  act_mcug_friend: SavedInfo;
+  delete_mcug_friend: SavedInfo;
+  submit_mcug_announcement: McugSubmissionResult;
+  submit_mcug_recommendation: McugSubmissionResult;
+  submit_mcug_quote: McugSubmissionResult;
 
   kernel_manifest: KernelManifest;
   list_frontends: FrontendList;
@@ -386,11 +423,114 @@ export interface CommandResultMap {
   get_active_plugin_contributions: ActivePluginContributions;
 }
 
+export interface McugPresenceInfo {
+  status: string;
+  isOnline: boolean;
+  serverName: string;
+  gameVersion: string;
+  updatedAt: string;
+}
+
+export interface McugAccountInfo {
+  id: string;
+  email: string;
+  nickname: string;
+  avatarUrl: string;
+  mcUsername: string;
+  bio: string;
+  qqNumber: string;
+  role: string;
+  expiresAt: string;
+  presence: McugPresenceInfo | null;
+}
+
+export interface McugAccountStateInfo {
+  loggedIn: boolean;
+  expired: boolean;
+  user: McugAccountInfo | null;
+}
+
+export interface McugPublicUserInfo {
+  id: string;
+  nickname: string;
+  avatarUrl: string;
+  mcUsername: string;
+  bio: string;
+  role: string;
+  presence: McugPresenceInfo | null;
+}
+
+export interface McugFriendEntryInfo {
+  friendshipId: string;
+  status: string;
+  createdAt: string;
+  user: McugPublicUserInfo;
+}
+
+export interface McugFriendsSnapshotInfo {
+  friends: McugFriendEntryInfo[];
+  incoming: McugFriendEntryInfo[];
+  outgoing: McugFriendEntryInfo[];
+  blocked: McugFriendEntryInfo[];
+}
+
+export interface McugSearchUserInfo {
+  id: string;
+  nickname: string;
+  avatarUrl: string;
+  mcUsername: string;
+  bio: string;
+  role: string;
+  relation: string;
+  friendshipId: string;
+  presence: McugPresenceInfo | null;
+}
+
+export interface McugSubmissionResult {
+  id: string;
+  status: string;
+  published: boolean;
+  message: string;
+}
+
+export interface SubmitMcugAnnouncementRequest {
+  title: string;
+  content: string;
+  summary?: string;
+  tag?: string;
+  tagVariant?: string;
+  servers?: string[];
+  imageUrl?: string;
+  expiresAt?: string;
+  publishNow?: boolean;
+}
+
+export interface SubmitMcugRecommendationRequest {
+  type: "server" | "material" | "shader";
+  name: string;
+  author?: string;
+  description?: string;
+  tags?: string[];
+  version?: string;
+  size?: string;
+  url?: string;
+  publishNow?: boolean;
+}
+
+export interface SubmitMcugQuoteRequest {
+  type: "text" | "image";
+  text: string;
+  author?: string;
+  source?: string;
+  imageUrl?: string;
+  publishNow?: boolean;
+}
+
 export type CommandName = keyof CommandArgsMap;
 export type CommandArgs<C extends CommandName> = CommandArgsMap[C];
 export type CommandResult<C extends CommandName> = CommandResultMap[C];
 
-/** The 84 methods advertised by `mcugl.kernel/v1`, in registration order. */
+/** The 100 methods advertised by `mcugl.kernel/v1`, in registration order. */
 export const KERNEL_METHODS = [
   "get_overview",
   "get_settings",
@@ -476,6 +616,22 @@ export const KERNEL_METHODS = [
   "get_community",
   "refresh_community",
   "save_recommendations",
+  "get_mcug_account",
+  "start_mcug_login",
+  "exchange_mcug_code",
+  "cancel_mcug_login",
+  "logout_mcug_account",
+  "report_mcug_presence",
+  "update_mcug_profile",
+  "upload_mcug_avatar",
+  "list_mcug_friends",
+  "search_mcug_users",
+  "send_mcug_friend_request",
+  "act_mcug_friend",
+  "delete_mcug_friend",
+  "submit_mcug_announcement",
+  "submit_mcug_recommendation",
+  "submit_mcug_quote",
 ] as const satisfies readonly (keyof CommandArgsMap)[];
 
 /** Host management commands, outside the kernel method table. */

@@ -38,6 +38,8 @@
   --app-accent-wash: #eff6ff;
 
   /* 状态色 */
+  --app-green: #16a34a;
+  --app-green-bg: #ecfdf5;
   --app-amber: #8f5a0e;
   --app-amber-bg: #fbf3e2;
   --app-red: #bf443b;
@@ -100,6 +102,8 @@
   --tip-bg: #eef1f5;
   --tip-ink: #16181c;
 
+  --app-green: #4ade80;
+  --app-green-bg: rgb(74 222 128 / 14%);
   --app-amber: #fbbf24;
   --app-amber-bg: rgb(251 191 36 / 14%);
   --app-red: #f87171;

@@ -732,6 +732,23 @@ pub fn run() {
             commands::community::get_community,
             commands::community::refresh_community,
             commands::community::save_recommendations,
+            // MCUG 社团官网账号、资料、好友、在线状态与社区投稿
+            commands::mcug_auth::get_mcug_account,
+            commands::mcug_auth::start_mcug_login,
+            commands::mcug_auth::exchange_mcug_code,
+            commands::mcug_auth::cancel_mcug_login,
+            commands::mcug_auth::logout_mcug_account,
+            commands::mcug_auth::report_mcug_presence,
+            commands::mcug_auth::update_mcug_profile,
+            commands::mcug_auth::upload_mcug_avatar,
+            commands::mcug_auth::list_mcug_friends,
+            commands::mcug_auth::search_mcug_users,
+            commands::mcug_auth::send_mcug_friend_request,
+            commands::mcug_auth::act_mcug_friend,
+            commands::mcug_auth::delete_mcug_friend,
+            commands::mcug_auth::submit_mcug_announcement,
+            commands::mcug_auth::submit_mcug_recommendation,
+            commands::mcug_auth::submit_mcug_quote,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -747,6 +764,7 @@ pub fn run() {
 
 fn shutdown_cleanup(app: &AppHandle) {
     close_frontend_switcher_window(app);
+    core::mcug_auth::send_offline_on_shutdown();
     core::file_download::wake_waiters();
     if let Some(backend) = app.try_state::<Backend>()
         && let Ok(mut data) = backend.data.lock()

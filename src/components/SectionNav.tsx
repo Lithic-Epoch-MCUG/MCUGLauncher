@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import jumpIcon from "../assets/icons/ui/jump.svg";
 import SvgIcon from "./SvgIcon";
 import "./SectionNav.css";
@@ -19,14 +20,21 @@ interface SectionNavProps {
   active: string;
   onSelect: (key: string) => void;
   title?: string;
+  /** 标题行右侧的紧凑操作按钮（如发现页刷新按钮） */
+  titleAction?: ReactNode;
   label: string;
 }
 
 /** 左侧分区导航：无边框扁平侧栏 + 分组小标题 + 圆角胶囊高亮选中态。 */
-export default function SectionNav({ groups, active, onSelect, title, label }: SectionNavProps) {
+export default function SectionNav({ groups, active, onSelect, title, titleAction, label }: SectionNavProps) {
   return (
     <nav className="section-nav" aria-label={label}>
-      {title ? <h2 className="section-title">{title}</h2> : null}
+      {title || titleAction ? (
+        <div className="section-head">
+          {title ? <h2 className="section-title">{title}</h2> : <span />}
+          {titleAction}
+        </div>
+      ) : null}
       {groups.map((rawGroup, index) => {
         const groupTitle = Array.isArray(rawGroup) ? undefined : rawGroup.title;
         const items = Array.isArray(rawGroup) ? rawGroup : rawGroup.items;

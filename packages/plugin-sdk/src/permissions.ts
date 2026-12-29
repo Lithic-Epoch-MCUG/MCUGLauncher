@@ -60,6 +60,9 @@ const READ_COMMANDS = new Set<string>([
   "preview_updates",
   "read_launch_options",
   "get_community",
+  "get_mcug_account",
+  "list_mcug_friends",
+  "search_mcug_users",
 ]);
 
 const LAUNCH_COMMANDS = new Set<string>([
@@ -70,6 +73,9 @@ const LAUNCH_COMMANDS = new Set<string>([
   "start_third_party_login",
   "select_login_profile",
   "cancel_login",
+  "start_mcug_login",
+  "exchange_mcug_code",
+  "cancel_mcug_login",
 ]);
 
 const WRITE_COMMANDS = new Set<string>([
@@ -116,6 +122,16 @@ const WRITE_COMMANDS = new Set<string>([
   "save_launch_options",
   "refresh_community",
   "save_recommendations",
+  "logout_mcug_account",
+  "report_mcug_presence",
+  "update_mcug_profile",
+  "upload_mcug_avatar",
+  "send_mcug_friend_request",
+  "act_mcug_friend",
+  "delete_mcug_friend",
+  "submit_mcug_announcement",
+  "submit_mcug_recommendation",
+  "submit_mcug_quote",
 ]);
 
 /**

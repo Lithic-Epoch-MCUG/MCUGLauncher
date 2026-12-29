@@ -123,15 +123,26 @@ pub(super) fn parse_index(bytes: &[u8]) -> Result<Resources> {
     Ok(index.resources)
 }
 
-pub(super) async fn list<T: serde::de::DeserializeOwned>(
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ListPayload<T> {
+    Wrapped { items: Vec<T> },
+    List(Vec<T>),
+}
+
+/// 兼容裸数组 `[...]` 与 MCUG Open API 的 `{ items: [...] }` 列表响应。
+pub(super) async fn list_with_url<T: serde::de::DeserializeOwned>(
     client: &Client,
     source: &Source,
-) -> Result<Vec<T>> {
+) -> Result<(Vec<T>, Url)> {
     for url in source.urls() {
-        if let Ok(bytes) = download(client, url, MIB).await
-            && let Ok(items) = serde_json::from_slice(&bytes)
+        if let Ok(bytes) = download(client, url.clone(), MIB).await
+            && let Ok(payload) = serde_json::from_slice::<ListPayload<T>>(&bytes)
         {
-            return Ok(items);
+            let items = match payload {
+                ListPayload::Wrapped { items } | ListPayload::List(items) => items,
+            };
+            return Ok((items, url));
         }
     }
     Err("列表下载或解析失败")

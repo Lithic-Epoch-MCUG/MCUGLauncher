@@ -6,7 +6,9 @@ import {
   pingServer,
   saveServer as saveServerCommand,
 } from "../api/commands/servers";
+import { openCommunitySubmitWindow } from "../api/window";
 import type { AnnouncementInfo, RecommendationInfo, SavedServerInfo, ServerPingInfo } from "../types/launcher";
+import navAccount from "../assets/icons/nav/nav-account.svg";
 import navAnnouncement from "../assets/icons/nav/nav-announcement.svg";
 import navBookmarks from "../assets/icons/nav/nav-bookmarks.svg";
 import navRecommend from "../assets/icons/nav/nav-recommend.svg";
@@ -26,7 +28,10 @@ import Modal from "../components/Modal";
 import { useI18n } from "../i18n";
 import { useToast } from "../shell/toast";
 import { useLauncher } from "../state/launcher";
+import { useMcugAccount } from "../state/mcugAccount";
 import BookmarksSection from "./discover/BookmarksSection";
+import CommunitySubmitModal, { type CommunitySubmitKind } from "./discover/CommunitySubmitModal";
+import FriendsSection from "./discover/FriendsSection";
 import OverviewSection from "./discover/OverviewSection";
 import "./DiscoverPage.css";
 
@@ -54,6 +59,7 @@ export type DiscoverSectionKey =
   | "overview"
   | "announcements"
   | "recommendations"
+  | "friends"
   | "servers"
   | "bookmarks";
 
@@ -71,6 +77,7 @@ const NAV_GROUPS_DEF: {
     items: [
       { key: "announcements", labelKey: "discover.sections.announcements", icon: navAnnouncement },
       { key: "recommendations", labelKey: "discover.sections.recommendations", icon: navRecommend },
+      { key: "friends", labelKey: "discover.sections.friends", icon: navAccount },
     ],
   },
   {
@@ -91,6 +98,7 @@ export default function DiscoverPage({
   onSectionChange: (section: DiscoverSectionKey) => void;
 }) {
   const { overview, instances: instanceCatalog, servers, community, refreshState, refreshCommunity } = useLauncher();
+  const { user: mcugUser, openAccountModal, refreshFriends } = useMcugAccount();
   const { notify } = useToast();
   const checkDependencies = useDependencyCheck();
   const { t } = useI18n();
@@ -105,9 +113,11 @@ export default function DiscoverPage({
   };
   const [pings, setPings] = useState<Record<string, ServerPingInfo>>({});
   const [pinging, setPinging] = useState<Record<string, boolean>>({});
+  const [refreshingAll, setRefreshingAll] = useState(false);
   const [quoteIndex, setQuoteIndex] = useState(0);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [announcement, setAnnouncement] = useState<AnnouncementInfo | null>(null);
+  const [submitKind, setSubmitKind] = useState<CommunitySubmitKind | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
 
   useEffect(() => {
@@ -194,6 +204,53 @@ export default function DiscoverPage({
     }
   };
 
+  const openSubmitModal = (kind: CommunitySubmitKind) => {
+    if (!mcugUser) {
+      notify(t("discover.submit.loginRequired"));
+      openAccountModal();
+      return;
+    }
+    const title =
+      kind === "announcement"
+        ? t("discover.submit.announcementTitle")
+        : kind === "recommendation"
+          ? t("discover.submit.recommendationTitle")
+          : t("discover.submit.quoteTitle");
+    void openCommunitySubmitWindow(kind, title, () => {
+      void refreshCommunity();
+    })
+      .then((opened) => {
+        if (!opened) setSubmitKind(kind);
+      })
+      .catch((error: unknown) => {
+        notify(error instanceof Error ? error.message : String(error));
+        setSubmitKind(kind);
+      });
+  };
+
+  const refreshAll = async () => {
+    if (refreshingAll) return;
+    setRefreshingAll(true);
+    try {
+      await Promise.all([
+        refreshCommunity(),
+        mcugUser ? refreshFriends(true) : Promise.resolve(null),
+        Promise.all(
+          servers.map((server) =>
+            pingServer(server.address)
+              .then((info) => {
+                setPings((previous) => ({ ...previous, [info.id]: info }));
+              })
+              .catch(() => undefined),
+          ),
+        ),
+      ]);
+      notify(t("discover.refreshed"));
+    } finally {
+      setRefreshingAll(false);
+    }
+  };
+
   const openServer = async (server: SavedServerInfo) => {
     if (!server.instanceId) {
       openServerDialog(server, t("discover.servers.bindFirstHint"));
@@ -236,14 +293,23 @@ export default function DiscoverPage({
           {[quote?.author ?? "", quote?.source ?? ""].filter((value) => value.length > 0).join(" · ")}
         </p>
       </div>
-      <button
-        type="button"
-        className="btn link"
-        disabled={community.quotes.length === 0}
-        onClick={() => setQuoteIndex((previous) => (previous + 1) % Math.max(1, community.quotes.length))}
-      >
-        {t("discover.quote.next")}
-      </button>
+      <div className="quote-actions">
+        <button
+          type="button"
+          className="btn link"
+          onClick={() => openSubmitModal("quote")}
+        >
+          {t("discover.quote.submit")}
+        </button>
+        <button
+          type="button"
+          className="btn link"
+          disabled={community.quotes.length === 0}
+          onClick={() => setQuoteIndex((previous) => (previous + 1) % Math.max(1, community.quotes.length))}
+        >
+          {t("discover.quote.next")}
+        </button>
+      </div>
     </section>
   );
 
@@ -251,6 +317,19 @@ export default function DiscoverPage({
     <>
       <SplitPage
         title={t("discover.title")}
+        titleAction={
+          <button
+            type="button"
+            className={`section-head-btn${refreshingAll ? " is-spinning" : ""}`}
+            aria-label={t("discover.refreshBtn")}
+            data-tip={t("discover.refreshBtn")}
+            data-tip-side="right"
+            disabled={refreshingAll}
+            onClick={() => void refreshAll()}
+          >
+            <SvgIcon src={refreshIcon} />
+          </button>
+        }
         navLabel={t("discover.navLabel")}
         groups={navGroups}
         active={section}
@@ -274,6 +353,7 @@ export default function DiscoverPage({
               />
             ) : null}
             {shown === "bookmarks" ? <BookmarksSection /> : null}
+            {shown === "friends" ? <FriendsSection /> : null}
             {shown === "servers" ? (
               <section className="stack discover-section" style={{ gap: 10 }}>
                 <div className="row" style={{ gap: 8 }}>
@@ -380,6 +460,13 @@ export default function DiscoverPage({
                   <h2 className="h2">{t("discover.sections.announcements")}</h2>
                   <span className="spacer" />
                   <span className="muted">{t("discover.announcements.count", { count: community.announcements.length })}</span>
+                  <button
+                    type="button"
+                    className="btn link"
+                    onClick={() => openSubmitModal("announcement")}
+                  >
+                    {t("discover.announcements.submitBtn")}
+                  </button>
                 </div>
 
                 {community.announcements.length === 0 ? (
@@ -407,6 +494,13 @@ export default function DiscoverPage({
                 <div className="row" style={{ gap: 8 }}>
                   <h2 className="h2">{t("discover.sections.recommendations")}</h2>
                   <span className="spacer" />
+                  <button
+                    type="button"
+                    className="btn link"
+                    onClick={() => openSubmitModal("recommendation")}
+                  >
+                    {t("discover.recommendations.submitBtn")}
+                  </button>
                   <button type="button" className="btn link" onClick={() => void refreshCommunity()}>
                     {t("discover.recommendations.refresh")}
                   </button>
@@ -537,6 +631,16 @@ export default function DiscoverPage({
           ) : null}
           <Markdown text={announcement.markdown.length > 0 ? announcement.markdown : announcement.body} />
         </Modal>
+      ) : null}
+
+      {submitKind ? (
+        <CommunitySubmitModal
+          kind={submitKind}
+          onClose={() => setSubmitKind(null)}
+          onPublished={async () => {
+            await refreshCommunity();
+          }}
+        />
       ) : null}
 
       {menu ? (

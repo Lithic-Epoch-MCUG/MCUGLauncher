@@ -379,10 +379,75 @@
   line-height: 1;
 }
 
+.ov-members-live,
 .ov-members-soon {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.ov-member-avatar-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  overflow: visible;
+  transition: transform 120ms ease;
+}
+
+.ov-member-avatar-btn:hover {
+  transform: translateY(-1px);
+}
+
+.ov-member-avatar-frame {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  corner-shape: round;
+  overflow: hidden;
+  background: var(--app-input-bg);
+}
+
+.ov-member-avatar-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ov-member-initial {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--app-accent-deep);
+}
+
+:root[data-theme="dark"] .ov-member-initial {
+  color: var(--app-accent);
+}
+
+.ov-member-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  z-index: 2;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--app-card);
+  border-radius: 50%;
+  corner-shape: round;
+  background: #22c55e;
+}
+
+.ov-member-dot.is-playing {
+  background: var(--app-accent);
 }
 
 .ov-members-slots {
@@ -777,4 +842,28 @@
 .quote-text {
   font-size: 15px;
   line-height: 1.6;
+}
+
+.quote-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- 社区站内投稿表单 ---------- */
+
+.submit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.submit-textarea {
+  min-height: 76px;
+  line-height: 1.55;
+  font-size: 12.5px;
+}
+
+.submit-publish-check {
+  margin-top: 2px;
 }

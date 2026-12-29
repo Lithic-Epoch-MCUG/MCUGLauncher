@@ -24,14 +24,23 @@ import DiscoverPage, { type DiscoverSectionKey } from "../pages/DiscoverPage";
 import DownloadPage from "../pages/DownloadPage";
 import HomePage from "../pages/HomePage";
 import InstanceManagerPage from "../pages/InstanceManagerPage";
-import SettingsPage from "../pages/SettingsPage";
+import McugProfilePage from "../pages/McugProfilePage";
+import SettingsPage, { type SettingsSectionKey } from "../pages/SettingsPage";
 import { PluginMountView, usePluginExtensions } from "../state/pluginExtensions";
+import McugAccountButton from "./McugAccountButton";
 import TopStatus from "./TopStatusButtons";
 import { useLauncherCore } from "../state/launcher";
 import { useI18n } from "../i18n";
 import { NavigationContext, type DownloadDetailTarget } from "./navigation";
 
-type BuiltInPageKey = "home" | "discover" | "download" | "settings" | "account" | "instances";
+type BuiltInPageKey =
+  | "home"
+  | "discover"
+  | "download"
+  | "settings"
+  | "account"
+  | "instances"
+  | "mcugProfile";
 type PageKey = BuiltInPageKey | `plugin:${string}`;
 
 const NAV: { key: BuiltInPageKey; labelKey: string; icon: string }[] = [
@@ -55,6 +64,8 @@ export default function Shell() {
   const [instanceTarget, setInstanceTarget] = useState<string | undefined>();
   /** 发现页当前分区；由外壳保存，跨页面跳转时才能直接落到「我的收藏」。 */
   const [discoverSection, setDiscoverSection] = useState<DiscoverSectionKey>("overview");
+  /** 从外部跳转到设置页时指定的目标分区（例如「社团账号」）。 */
+  const [settingsSectionTarget, setSettingsSectionTarget] = useState<SettingsSectionKey | undefined>();
   /** 从「我的收藏」跳到下载页时要直接打开详情的项目。 */
   const [downloadDetailTarget, setDownloadDetailTarget] = useState<DownloadDetailTarget | null>(null);
   /** 全局拖拽 `authlib-injector:yggdrasil-server:...` 后待预选的外置登录来源。 */
@@ -116,6 +127,20 @@ export default function Shell() {
 
   const openAccount = useCallback(() => {
     go("account");
+  }, [go]);
+  const openMcugProfile = useCallback(() => {
+    go("mcugProfile");
+  }, [go]);
+  const openMcugAccountSettings = useCallback(() => {
+    setSettingsSectionTarget("mcugAccount");
+    go("settings");
+  }, [go]);
+  const consumeSettingsSectionTarget = useCallback(() => {
+    setSettingsSectionTarget(undefined);
+  }, []);
+  const openDiscoverFriends = useCallback(() => {
+    setDiscoverSection("friends");
+    go("discover");
   }, [go]);
   const openDiscoverBookmarks = useCallback(() => {
     setDiscoverSection("bookmarks");
@@ -284,7 +309,15 @@ export default function Shell() {
       );
       break;
     case "settings":
-      content = <SettingsPage />;
+      content = (
+        <SettingsPage
+          initialSection={settingsSectionTarget}
+          onInitialSectionConsumed={consumeSettingsSectionTarget}
+        />
+      );
+      break;
+    case "mcugProfile":
+      content = <McugProfilePage />;
       break;
     case "account":
       content = (
@@ -329,7 +362,19 @@ export default function Shell() {
     .join(" ");
 
   return (
-    <NavigationContext.Provider value={{ goHome, openAccount, openDiscoverBookmarks, openInstanceManager, openDownload, openDownloadDetail }}>
+    <NavigationContext.Provider
+      value={{
+        goHome,
+        openAccount,
+        openMcugProfile,
+        openMcugAccountSettings,
+        openDiscoverFriends,
+        openDiscoverBookmarks,
+        openInstanceManager,
+        openDownload,
+        openDownloadDetail,
+      }}
+    >
       <DependencyCheckProvider>
       <div className="shell">
         <PackImport
@@ -435,6 +480,7 @@ export default function Shell() {
                 );
               })}
             </nav>
+            <McugAccountButton />
           </aside>
 
           <main className="page-host">

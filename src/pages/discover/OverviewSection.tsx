@@ -10,6 +10,7 @@ import playIcon from "../../assets/icons/ui/play.svg";
 import plusIcon from "../../assets/icons/ui/plus.svg";
 import SvgIcon from "../../components/SvgIcon";
 import { useI18n } from "../../i18n";
+import { useMcugAccount } from "../../state/mcugAccount";
 import type {
   AnnouncementInfo,
   InstanceInfo,
@@ -59,6 +60,14 @@ export default function OverviewSection({
   onAddServer,
 }: OverviewSectionProps) {
   const { t } = useI18n();
+  const { user, friends, openAccountModal } = useMcugAccount();
+
+  const onlineFriends = friends.friends.filter((f) => {
+    const p = f.user.presence;
+    if (!p) return false;
+    const s = p.status.toUpperCase();
+    return p.isOnline || s === "ONLINE" || s === "PLAYING";
+  });
 
   const onlineServer = servers.find((server) => pings[server.address]?.online) ?? null;
   const fallbackBanner =
@@ -286,19 +295,105 @@ export default function OverviewSection({
           <article className="ov-card ov-members">
             <div className="ov-card-head">
               <h3 className="ov-card-title">{t("discover.overview.onlineMembers")}</h3>
-              <span className="ov-soon-pill">{t("discover.overview.comingSoon")}</span>
+              {user ? (
+                <button
+                  type="button"
+                  className="ov-card-meta-btn"
+                  onClick={() => onNavigate("friends")}
+                >
+                  {t("discover.overview.onlineMembersCount", { count: onlineFriends.length })}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ov-card-meta-btn"
+                  onClick={openAccountModal}
+                >
+                  {t("discover.overview.loginToView")}
+                </button>
+              )}
             </div>
 
-            <div className="ov-members-soon">
-              <div className="ov-members-slots" aria-hidden="true">
-                {[0, 1, 2, 3, 4].map((slot) => (
-                  <span key={slot} className="ov-member-slot">
-                    <SvgIcon src={navAccount} className="ov-member-slot-icon" />
-                  </span>
-                ))}
+            {user ? (
+              onlineFriends.length > 0 ? (
+                <div className="ov-members-live">
+                  <div className="ov-members-slots">
+                    {onlineFriends.slice(0, 6).map((entry) => {
+                      const p = entry.user.presence;
+                      const playing = p?.status.toUpperCase() === "PLAYING" && p.isOnline;
+                      const target = [p?.serverName ?? "", p?.gameVersion ?? ""]
+                        .filter((v) => v.length > 0)
+                        .join(" · ");
+                      const tip = playing
+                        ? `${entry.user.nickname} · ${t("discover.friends.statusPlaying", {
+                            target: target || "Minecraft",
+                          })}`
+                        : `${entry.user.nickname} · ${t("discover.friends.statusOnline")}`;
+                      return (
+                        <button
+                          key={entry.friendshipId}
+                          type="button"
+                          className="ov-member-avatar-btn"
+                          data-tip={tip}
+                          onClick={() => onNavigate("friends")}
+                        >
+                          <span className="ov-member-avatar-frame">
+                            {entry.user.avatarUrl ? (
+                              <img src={entry.user.avatarUrl} alt={entry.user.nickname} draggable={false} />
+                            ) : (
+                              <span className="ov-member-initial">
+                                {(entry.user.nickname || "M").slice(0, 1).toUpperCase()}
+                              </span>
+                            )}
+                          </span>
+                          <span
+                            className={`ov-member-dot${playing ? " is-playing" : ""}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="ov-members-hint">
+                    {friends.incoming.length > 0
+                      ? t("discover.overview.pendingFriendRequests", {
+                          count: friends.incoming.length,
+                        })
+                      : t("discover.overview.onlineMembersHint", {
+                          total: friends.friends.length,
+                        })}
+                  </p>
+                </div>
+              ) : (
+                <div className="ov-members-soon">
+                  <div className="ov-members-slots" aria-hidden="true">
+                    {[0, 1, 2, 3, 4].map((slot) => (
+                      <span key={slot} className="ov-member-slot">
+                        <SvgIcon src={navAccount} className="ov-member-slot-icon" />
+                      </span>
+                    ))}
+                  </div>
+                  <p className="ov-members-hint">
+                    {friends.incoming.length > 0
+                      ? t("discover.overview.pendingFriendRequests", {
+                          count: friends.incoming.length,
+                        })
+                      : t("discover.overview.noOnlineFriends")}
+                  </p>
+                </div>
+              )
+            ) : (
+              <div className="ov-members-soon">
+                <div className="ov-members-slots" aria-hidden="true">
+                  {[0, 1, 2, 3, 4].map((slot) => (
+                    <span key={slot} className="ov-member-slot">
+                      <SvgIcon src={navAccount} className="ov-member-slot-icon" />
+                    </span>
+                  ))}
+                </div>
+                <p className="ov-members-hint">{t("discover.overview.onlineMembersLoginHint")}</p>
               </div>
-              <p className="ov-members-hint">{t("discover.overview.onlineMembersSoonHint")}</p>
-            </div>
+            )}
           </article>
         </div>
       </div>

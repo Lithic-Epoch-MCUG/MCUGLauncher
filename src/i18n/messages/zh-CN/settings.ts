@@ -17,6 +17,7 @@ export const settingsZhCN = {
       system: "系统",
     },
     sections: {
+      mcugAccount: "社团账号",
       appearance: "外观",
       launch: "启动",
       download: "下载",

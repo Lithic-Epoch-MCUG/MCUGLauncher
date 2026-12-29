@@ -285,6 +285,72 @@ export const refreshCommunity = (kernel: Kernel) => kernel.call("refresh_communi
 export const saveRecommendations = (kernel: Kernel, args: CommandArgs<"save_recommendations">) =>
   kernel.call("save_recommendations", args);
 
+// --- MCUG Club Account ------------------------------------------------------
+
+export const getMcugAccount = (kernel: Kernel, args?: CommandArgs<"get_mcug_account">) =>
+  kernel.call("get_mcug_account", args);
+
+export const startMcugLogin = (kernel: Kernel) => kernel.call("start_mcug_login");
+
+export const exchangeMcugCode = (kernel: Kernel, args: CommandArgs<"exchange_mcug_code">) =>
+  kernel.call("exchange_mcug_code", args);
+
+export const cancelMcugLogin = (kernel: Kernel) => kernel.call("cancel_mcug_login");
+
+export const logoutMcugAccount = (kernel: Kernel) => kernel.call("logout_mcug_account");
+
+export const reportMcugPresence = (
+  kernel: Kernel,
+  args: CommandArgs<"report_mcug_presence">,
+) => kernel.call("report_mcug_presence", args);
+
+export const updateMcugProfile = (
+  kernel: Kernel,
+  args: CommandArgs<"update_mcug_profile">,
+) => kernel.call("update_mcug_profile", args);
+
+export const uploadMcugAvatar = (
+  kernel: Kernel,
+  args: CommandArgs<"upload_mcug_avatar">,
+) => kernel.call("upload_mcug_avatar", args);
+
+export const listMcugFriends = (kernel: Kernel) => kernel.call("list_mcug_friends");
+
+export const searchMcugUsers = (
+  kernel: Kernel,
+  args: CommandArgs<"search_mcug_users">,
+) => kernel.call("search_mcug_users", args);
+
+export const sendMcugFriendRequest = (
+  kernel: Kernel,
+  args: CommandArgs<"send_mcug_friend_request">,
+) => kernel.call("send_mcug_friend_request", args);
+
+export const actMcugFriend = (
+  kernel: Kernel,
+  args: CommandArgs<"act_mcug_friend">,
+) => kernel.call("act_mcug_friend", args);
+
+export const deleteMcugFriend = (
+  kernel: Kernel,
+  args: CommandArgs<"delete_mcug_friend">,
+) => kernel.call("delete_mcug_friend", args);
+
+export const submitMcugAnnouncement = (
+  kernel: Kernel,
+  args: CommandArgs<"submit_mcug_announcement">,
+) => kernel.call("submit_mcug_announcement", args);
+
+export const submitMcugRecommendation = (
+  kernel: Kernel,
+  args: CommandArgs<"submit_mcug_recommendation">,
+) => kernel.call("submit_mcug_recommendation", args);
+
+export const submitMcugQuote = (
+  kernel: Kernel,
+  args: CommandArgs<"submit_mcug_quote">,
+) => kernel.call("submit_mcug_quote", args);
+
 /**
  * Wire command name → method name on `Kernel`.
  *
@@ -376,6 +442,22 @@ export const METHOD_NAMES = {
   get_community: "getCommunity",
   refresh_community: "refreshCommunity",
   save_recommendations: "saveRecommendations",
+  get_mcug_account: "getMcugAccount",
+  start_mcug_login: "startMcugLogin",
+  exchange_mcug_code: "exchangeMcugCode",
+  cancel_mcug_login: "cancelMcugLogin",
+  logout_mcug_account: "logoutMcugAccount",
+  report_mcug_presence: "reportMcugPresence",
+  update_mcug_profile: "updateMcugProfile",
+  upload_mcug_avatar: "uploadMcugAvatar",
+  list_mcug_friends: "listMcugFriends",
+  search_mcug_users: "searchMcugUsers",
+  send_mcug_friend_request: "sendMcugFriendRequest",
+  act_mcug_friend: "actMcugFriend",
+  delete_mcug_friend: "deleteMcugFriend",
+  submit_mcug_announcement: "submitMcugAnnouncement",
+  submit_mcug_recommendation: "submitMcugRecommendation",
+  submit_mcug_quote: "submitMcugQuote",
 } as const satisfies Record<KernelCommand, string>;
 
 /**
@@ -469,6 +551,22 @@ export const METHOD_FUNCTIONS = {
   get_community: getCommunity,
   refresh_community: refreshCommunity,
   save_recommendations: saveRecommendations,
+  get_mcug_account: getMcugAccount,
+  start_mcug_login: startMcugLogin,
+  exchange_mcug_code: exchangeMcugCode,
+  cancel_mcug_login: cancelMcugLogin,
+  logout_mcug_account: logoutMcugAccount,
+  report_mcug_presence: reportMcugPresence,
+  update_mcug_profile: updateMcugProfile,
+  upload_mcug_avatar: uploadMcugAvatar,
+  list_mcug_friends: listMcugFriends,
+  search_mcug_users: searchMcugUsers,
+  send_mcug_friend_request: sendMcugFriendRequest,
+  act_mcug_friend: actMcugFriend,
+  delete_mcug_friend: deleteMcugFriend,
+  submit_mcug_announcement: submitMcugAnnouncement,
+  submit_mcug_recommendation: submitMcugRecommendation,
+  submit_mcug_quote: submitMcugQuote,
 } as const satisfies Record<(typeof KERNEL_METHODS)[number], (kernel: Kernel, ...args: never[]) => Promise<unknown>>;
 
 export type MethodFunction = (typeof METHOD_FUNCTIONS)[(typeof KERNEL_METHODS)[number]];

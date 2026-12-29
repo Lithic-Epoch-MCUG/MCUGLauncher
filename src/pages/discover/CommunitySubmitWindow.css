@@ -1,0 +1,109 @@
+.submit-win {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--app-content);
+  color: var(--app-ink);
+}
+
+.submit-win-header {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--app-line);
+  background: var(--app-shell);
+}
+
+.submit-win-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.submit-win-user {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--app-input-bg);
+  color: var(--app-ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.submit-win-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.submit-win-tab {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-input-bg);
+  color: var(--app-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.submit-win-tab:hover {
+  background: var(--app-input-bg-hover);
+  color: var(--app-ink);
+}
+
+.submit-win-tab.is-active {
+  background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .submit-win-tab.is-active {
+  color: var(--app-accent);
+}
+
+.submit-win-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+}
+
+.submit-win-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 220px;
+  text-align: center;
+}
+
+.submit-win-done-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.submit-win-error {
+  margin: 0;
+  color: var(--app-red);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.submit-win-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--app-line);
+  background: var(--app-shell);
+}

@@ -19,6 +19,7 @@ export const settingsEnUS: typeof settingsZhCN = {
       system: "System",
     },
     sections: {
+      mcugAccount: "MCUG Account",
       appearance: "Appearance",
       launch: "Launch",
       download: "Download",

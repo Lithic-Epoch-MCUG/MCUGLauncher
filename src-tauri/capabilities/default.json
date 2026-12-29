@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main, frontend switcher and pack import windows",
-  "windows": ["main*", "frontend-switcher", "pack-import"],
+  "description": "Capability for the main, frontend switcher, pack import and community submit windows",
+  "windows": ["main*", "frontend-switcher", "pack-import", "community-submit*"],
   "permissions": [
     "core:default",
     "core:window:allow-close",

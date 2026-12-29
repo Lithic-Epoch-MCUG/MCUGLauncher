@@ -177,6 +177,22 @@ const DEMO_METHODS = [
   "set_offline_skin",
   "upload_microsoft_skin",
   "reset_microsoft_skin",
+  "get_mcug_account",
+  "start_mcug_login",
+  "exchange_mcug_code",
+  "cancel_mcug_login",
+  "logout_mcug_account",
+  "report_mcug_presence",
+  "update_mcug_profile",
+  "upload_mcug_avatar",
+  "list_mcug_friends",
+  "search_mcug_users",
+  "send_mcug_friend_request",
+  "act_mcug_friend",
+  "delete_mcug_friend",
+  "submit_mcug_announcement",
+  "submit_mcug_recommendation",
+  "submit_mcug_quote",
 ];
 
 export async function demoInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -209,6 +225,27 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
     case "get_community":
     case "refresh_community":
       return snapshot(state.community) as T;
+    case "get_mcug_account":
+      return { loggedIn: false, expired: false, user: null } as T;
+    case "list_mcug_friends":
+      return { friends: [], incoming: [], outgoing: [], blocked: [] } as T;
+    case "search_mcug_users":
+      return [] as T;
+    case "start_mcug_login":
+    case "exchange_mcug_code":
+    case "update_mcug_profile":
+    case "upload_mcug_avatar":
+    case "send_mcug_friend_request":
+    case "act_mcug_friend":
+    case "delete_mcug_friend":
+    case "submit_mcug_announcement":
+    case "submit_mcug_recommendation":
+    case "submit_mcug_quote":
+      throw new DemoApiError("演示模式不支持连接 MCUG 官网服务，请在桌面端测试。");
+    case "cancel_mcug_login":
+    case "logout_mcug_account":
+    case "report_mcug_presence":
+      return saved("演示模式：操作已模拟。") as T;
     case "read_avatar":
       return { ...(onlineSkins.get(text(args, "accountId") || state.overview.activeAccountId || "") ?? state.avatar) } as T;
     case "upload_microsoft_skin":
