@@ -237,7 +237,7 @@ body:has(.modal-overlay, .dl-ai-backdrop, .dl-qd-backdrop, .account-ctx-backdrop
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 30;
+  z-index: 5;
   border-top-left-radius: inherit;
   box-shadow: var(--shadow-host-inset);
   pointer-events: none;

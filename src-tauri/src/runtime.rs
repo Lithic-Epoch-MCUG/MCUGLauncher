@@ -75,6 +75,9 @@ pub struct Data {
 
 impl Data {
     pub fn new() -> Self {
+        let mut state = BackendState::default();
+        state.default_data_sources.announcements =
+            crate::core::community::DEFAULT_ANNOUNCEMENTS_URL.into();
         Self {
             epoch: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -82,7 +85,7 @@ impl Data {
                 .unwrap_or_else(|_| "epoch-0".into()),
             log: std::collections::VecDeque::new(),
             revisions: ResourceRevisions::default(),
-            state: BackendState::default(),
+            state,
             names: Default::default(),
             capes: HashMap::new(),
             tasks: Vec::new(),

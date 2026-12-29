@@ -14,6 +14,535 @@
   min-height: 100%;
 }
 
+/* ---------- 发现页「概览」Bento 卡片 ---------- */
+
+.discover-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 4px;
+}
+
+.ov-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.52fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.ov-hero {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--app-line);
+  border-radius: calc(16px * var(--radius-scale));
+  background: var(--app-card);
+  box-shadow: 0 2px 10px rgb(15 23 42 / 4%);
+}
+
+.ov-hero-banner {
+  position: relative;
+  height: 164px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #163a5f 0%, #1f6b7a 52%, #2b8a6e 100%);
+}
+
+.ov-hero-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 280ms ease;
+}
+
+.ov-hero:hover .ov-hero-img {
+  transform: scale(1.02);
+}
+
+.ov-hero-fallback {
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(circle at 22% 30%, rgb(56 189 248 / 32%), transparent 54%),
+    radial-gradient(circle at 78% 68%, rgb(52 211 153 / 28%), transparent 50%),
+    linear-gradient(135deg, #0f294d 0%, #1c4e80 55%, #19647e 100%);
+}
+
+.ov-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 58%, rgb(0 0 0 / 18%) 100%);
+  pointer-events: none;
+}
+
+.ov-hero-body {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+}
+
+.ov-hero-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ov-hero-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: calc(11px * var(--radius-scale));
+  background: var(--app-input-bg);
+  color: var(--app-ink-2);
+}
+
+.ov-hero-icon.is-accent {
+  background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
+}
+
+:root[data-theme="dark"] .ov-hero-icon.is-accent {
+  color: var(--app-accent);
+}
+
+.ov-tile-glyph {
+  display: block;
+  width: 21px;
+  height: 21px;
+}
+
+.ov-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ov-hero-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ov-hero-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--app-ink);
+  line-height: 1.3;
+}
+
+.ov-version-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 8px;
+  border-radius: calc(7px * var(--radius-scale));
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.ov-version-pill.is-accent {
+  border: 1px solid color-mix(in srgb, var(--app-accent) 28%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 10%, transparent);
+  color: var(--app-accent-deep);
+}
+
+.ov-version-pill.is-success {
+  border: 1px solid color-mix(in srgb, var(--app-green) 32%, transparent);
+  background: color-mix(in srgb, var(--app-green) 12%, transparent);
+  color: var(--app-green);
+}
+
+.ov-version-pill.is-neutral {
+  border: 1px solid var(--app-line);
+  background: var(--app-input-bg);
+  color: var(--app-ink-3);
+}
+
+:root[data-theme="dark"] .ov-version-pill.is-accent {
+  color: var(--app-accent);
+}
+
+.ov-hero-desc {
+  margin: 0;
+  color: var(--app-ink-3);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-hero-action {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.ov-play-tile {
+  display: inline-grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--app-accent) 26%, transparent);
+  border-radius: calc(15px * var(--radius-scale));
+  background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
+  cursor: pointer;
+  transition:
+    transform 140ms cubic-bezier(0.22, 0.88, 0.3, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+:root[data-theme="dark"] .ov-play-tile {
+  color: var(--app-accent);
+}
+
+.ov-play-tile:hover {
+  transform: translateY(-1px);
+  border-color: var(--app-accent);
+  background: var(--app-accent);
+  color: #ffffff;
+}
+
+.ov-play-tile:active {
+  transform: scale(0.95);
+}
+
+.ov-play-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.ov-play-tile.is-play .ov-play-icon {
+  transform: translateX(1px);
+}
+
+.ov-play-label {
+  color: var(--app-accent-deep);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .ov-play-label {
+  color: var(--app-accent);
+}
+
+.ov-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ov-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--app-line);
+  border-radius: calc(16px * var(--radius-scale));
+  background: var(--app-card);
+  box-shadow: 0 2px 10px rgb(15 23 42 / 4%);
+}
+
+.ov-events {
+  flex: 1 1 auto;
+}
+
+.ov-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ov-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--app-ink);
+}
+
+.ov-card-meta,
+.ov-card-meta-btn {
+  color: var(--app-ink-3);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.ov-card-meta-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+
+.ov-card-meta-btn:hover {
+  color: var(--app-accent);
+}
+
+.ov-event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ov-event-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border: 0;
+  border-radius: calc(9px * var(--radius-scale));
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.ov-event-item:hover {
+  background: color-mix(in srgb, var(--app-ink) 4.5%, transparent);
+}
+
+.ov-event-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--app-accent);
+}
+
+.ov-event-dot.is-secondary {
+  background: color-mix(in srgb, var(--app-accent) 55%, var(--app-ink-3));
+}
+
+.ov-event-dot.is-muted {
+  background: var(--app-line-2);
+}
+
+.ov-event-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ov-event-title {
+  color: var(--app-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-event-sub {
+  color: var(--app-ink-3);
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-soon-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--app-input-bg);
+  color: var(--app-ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.ov-members-soon {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ov-members-slots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ov-member-slot {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px dashed var(--app-line-2);
+  border-radius: calc(9px * var(--radius-scale));
+  background: var(--app-input-bg);
+  color: var(--app-ink-3);
+  opacity: 0.72;
+}
+
+.ov-member-slot-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.ov-members-hint {
+  margin: 0;
+  color: var(--app-ink-3);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.ov-bottom-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--app-line);
+  border-radius: calc(16px * var(--radius-scale));
+  background: var(--app-card);
+  box-shadow: 0 2px 10px rgb(15 23 42 / 4%);
+}
+
+.ov-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--app-line);
+  border-radius: calc(12px * var(--radius-scale));
+  background: var(--app-card);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    transform 120ms ease;
+}
+
+.ov-shortcut:hover {
+  border-color: var(--app-line-2);
+  background: color-mix(in srgb, var(--app-ink) 3%, var(--app-card));
+  transform: translateY(-1px);
+}
+
+.ov-shortcut.is-accent {
+  justify-content: center;
+  border-color: color-mix(in srgb, var(--app-accent) 22%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 10%, var(--app-card));
+}
+
+.ov-shortcut.is-accent:hover {
+  border-color: color-mix(in srgb, var(--app-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 16%, var(--app-card));
+}
+
+.ov-shortcut-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: calc(10px * var(--radius-scale));
+  background: var(--app-input-bg);
+  color: var(--app-ink-2);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ov-shortcut:hover .ov-shortcut-icon {
+  background: var(--app-accent-wash);
+  color: var(--app-accent-deep);
+}
+
+:root[data-theme="dark"] .ov-shortcut:hover .ov-shortcut-icon {
+  color: var(--app-accent);
+}
+
+.ov-shortcut-glyph {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.ov-shortcut-jump {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-left: 4px;
+  vertical-align: -1px;
+  opacity: 0.78;
+}
+
+.ov-shortcut-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ov-shortcut-copy.is-centered {
+  align-items: center;
+  text-align: center;
+}
+
+.ov-shortcut-title {
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ov-shortcut.is-accent .ov-shortcut-title {
+  color: var(--app-accent-deep);
+}
+
+:root[data-theme="dark"] .ov-shortcut.is-accent .ov-shortcut-title {
+  color: var(--app-accent);
+}
+
+.ov-shortcut-sub {
+  color: var(--app-ink-3);
+  font-size: 11.5px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (max-width: 900px) {
+  .ov-top {
+    grid-template-columns: 1fr;
+  }
+  .ov-bottom-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* 群友名言常驻右栏底部，不随内容滚动 */
 .discover-quote {
   flex: none;

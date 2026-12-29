@@ -745,7 +745,7 @@ textarea.input {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: 900;
   display: grid;
   place-items: center;
   background: rgb(15 23 42 / 38%);
@@ -823,7 +823,7 @@ textarea.input {
 
 .context-menu {
   position: fixed;
-  z-index: 30;
+  z-index: 950;
   min-width: 120px;
   padding: 3px;
   border: 0;

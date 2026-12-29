@@ -353,7 +353,7 @@ pub async fn test_data_source(name: String, url: String) -> Result<TestResultInf
     data_source_probe::parse_url(&url)
         .map_err(|message| ApiError::validation(message, "url", "数据源地址格式不正确。"))?;
 
-    if matches!(name.as_str(), "公告" | "announcements") {
+    if name == "公告" || name.eq_ignore_ascii_case("announcements") {
         let started = std::time::Instant::now();
         let result = crate::core::community::probe(&url).await;
         return Ok(TestResultInfo {

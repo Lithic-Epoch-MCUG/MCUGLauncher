@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 /** 淡出时长：和 components.css 里 .modal-overlay.is-leaving 的动画保持一致 */
 export const MODAL_EXIT_MS = 160;
@@ -60,7 +61,7 @@ export default function Modal({
     [],
   );
 
-  return (
+  return createPortal(
     <div
       className={`modal-overlay${leaving ? " is-leaving" : ""}`}
       role="dialog"
@@ -76,6 +77,7 @@ export default function Modal({
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

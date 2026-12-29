@@ -9,11 +9,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{announcements::Files, sources::MIB};
-use crate::schema_dto::generated::content::{QuoteInfo, RecommendationInfo};
+use crate::schema_dto::generated::content::{AnnouncementInfo, QuoteInfo, RecommendationInfo};
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Cache {
     pub(super) files: Files,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) items: Option<Vec<AnnouncementInfo>>,
     pub(super) recommendations: Option<Vec<RecommendationInfo>>,
     pub(super) quotes: Vec<QuoteInfo>,
 }

@@ -115,9 +115,8 @@ pub(super) async fn download(client: &Client, url: Url, limit: usize) -> Result<
     Ok(bytes)
 }
 
-pub(super) async fn index(client: &Client, url: Url) -> Result<Resources> {
-    let bytes = download(client, url, MIB).await?;
-    let index: Index = serde_json::from_slice(&bytes).map_err(|_| "索引格式错误")?;
+pub(super) fn parse_index(bytes: &[u8]) -> Result<Resources> {
+    let index: Index = serde_json::from_slice(bytes).map_err(|_| "索引格式错误")?;
     if index.schema_version != 1 || index.resources.announcements.is_none() {
         return Err("索引缺少公告源或版本不支持");
     }

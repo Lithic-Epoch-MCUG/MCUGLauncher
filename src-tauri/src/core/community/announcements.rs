@@ -15,6 +15,33 @@ use crate::schema_dto::generated::content::AnnouncementInfo;
 pub(super) type Files = BTreeMap<String, String>;
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum ApiPayload {
+    Wrapped { items: Vec<ApiAnnouncement> },
+    List(Vec<ApiAnnouncement>),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApiAnnouncement {
+    id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    markdown: String,
+    #[serde(default)]
+    published_at: Option<String>,
+    #[serde(default)]
+    author: String,
+    #[serde(default)]
+    tag: String,
+    #[serde(default)]
+    image_url: String,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Manifest {
     schema_version: u32,
@@ -224,6 +251,145 @@ pub(super) fn render(files: &Files) -> Vec<AnnouncementInfo> {
             .then_with(|| b.id.cmp(&a.id))
     });
     items
+}
+
+/// 解析 MCUG Open API（`{ items: [...] }` 或 `[...]`）返回的公告 JSON，
+/// 自动剥离 Markdown 顶部 YAML Frontmatter 并将站内相对路径补全为完整 HTTPS 地址。
+pub(super) fn parse_api(bytes: &[u8], source_url: &Url) -> Result<Vec<AnnouncementInfo>> {
+    let payload: ApiPayload = serde_json::from_slice(bytes).map_err(|_| "公告 JSON 格式错误")?;
+    let raw_items = match payload {
+        ApiPayload::Wrapped { items } | ApiPayload::List(items) => items,
+    };
+    if raw_items.len() > 128 {
+        return Err("公告数量超限");
+    }
+
+    let mut seen = HashSet::new();
+    let mut items = Vec::with_capacity(raw_items.len());
+    for raw in raw_items {
+        let id = raw.id.trim().to_owned();
+        if id.is_empty() || !seen.insert(id.clone()) {
+            continue;
+        }
+        let site_origin = resolve_site_origin(&raw.image_url, source_url);
+        let image_url = resolve_url(&raw.image_url, &site_origin);
+        let cleaned_md =
+            rewrite_relative_markdown_urls(strip_frontmatter(&raw.markdown), &site_origin);
+        let mut title = raw.title.trim().to_owned();
+        if title.is_empty() {
+            title = cleaned_md
+                .lines()
+                .find_map(|s| s.strip_prefix("# "))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&id)
+                .to_owned();
+        }
+        let mut body = raw.body.trim().to_owned();
+        if body.is_empty() {
+            body = cleaned_md
+                .lines()
+                .map(str::trim)
+                .find(|s| !s.is_empty() && !s.starts_with('#') && !s.starts_with("!["))
+                .unwrap_or_default()
+                .chars()
+                .take(160)
+                .collect();
+        }
+        let published_at = raw
+            .published_at
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+
+        items.push(AnnouncementInfo {
+            id,
+            title,
+            body,
+            markdown: cleaned_md,
+            published_at,
+            author: raw.author.trim().to_owned(),
+            tag: raw.tag.trim().to_owned(),
+            image_url,
+        });
+    }
+
+    // 使用稳定排序：日期降序，同日期保留接口原始顺序（如置顶顺序）。
+    items.sort_by(|a, b| b.published_at.cmp(&a.published_at));
+    Ok(items)
+}
+
+fn resolve_site_origin(image_url: &str, source_url: &Url) -> String {
+    if let Ok(parsed) = super::sources::parse(image_url) {
+        let origin = parsed.origin().ascii_serialization();
+        if origin != "null" {
+            return origin;
+        }
+    }
+    if source_url.host_str() == Some("api.mcug.cn") {
+        return "https://www.mcug.cn".into();
+    }
+    let origin = source_url.origin().ascii_serialization();
+    if origin != "null" {
+        origin
+    } else {
+        String::new()
+    }
+}
+
+fn resolve_url(raw: &str, site_origin: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let candidate =
+        if trimmed.starts_with('/') && !trimmed.starts_with("//") && !site_origin.is_empty() {
+            format!("{site_origin}{trimmed}")
+        } else {
+            trimmed.to_owned()
+        };
+    if super::sources::parse(&candidate).is_ok() {
+        candidate
+    } else {
+        String::new()
+    }
+}
+
+fn strip_frontmatter(raw: &str) -> String {
+    let normalized = raw.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let Some(rest) = normalized.strip_prefix("---\n") else {
+        return normalized.trim().to_owned();
+    };
+    let mut offset = 0;
+    for line in rest.split_inclusive('\n') {
+        let trimmed = line.trim();
+        offset += line.len();
+        if trimmed == "---" || trimmed == "..." {
+            return rest[offset..].trim().to_owned();
+        }
+    }
+    normalized.trim().to_owned()
+}
+
+/// 将 Markdown 中的站内根相对路径 `](/res/...)`、`](/wiki/...)` 补全为完整 URL。
+fn rewrite_relative_markdown_urls(markdown: String, site_origin: &str) -> String {
+    if site_origin.is_empty() || !markdown.contains("](/") {
+        return markdown;
+    }
+    let mut out = String::with_capacity(markdown.len() + 64);
+    let mut rest = markdown.as_str();
+    while let Some(idx) = rest.find("](/") {
+        let after = &rest[idx + 2..];
+        if after.starts_with("//") {
+            out.push_str(&rest[..idx + 3]);
+            rest = &rest[idx + 3..];
+        } else {
+            out.push_str(&rest[..idx + 2]);
+            out.push_str(site_origin);
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]

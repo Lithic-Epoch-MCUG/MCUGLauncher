@@ -12,6 +12,7 @@ import navBookmarks from "../assets/icons/nav/nav-bookmarks.svg";
 import navRecommend from "../assets/icons/nav/nav-recommend.svg";
 import navServers from "../assets/icons/nav/nav-servers.svg";
 import editIcon from "../assets/icons/ui/edit.svg";
+import gridIcon from "../assets/icons/ui/grid.svg";
 import playIcon from "../assets/icons/ui/play.svg";
 import refreshIcon from "../assets/icons/ui/refresh.svg";
 import trashIcon from "../assets/icons/ui/trash.svg";
@@ -26,6 +27,7 @@ import { useI18n } from "../i18n";
 import { useToast } from "../shell/toast";
 import { useLauncher } from "../state/launcher";
 import BookmarksSection from "./discover/BookmarksSection";
+import OverviewSection from "./discover/OverviewSection";
 import "./DiscoverPage.css";
 
 interface ServerDraft {
@@ -48,14 +50,20 @@ interface MenuState {
 
 const EMPTY_DRAFT: ServerDraft = { name: "", address: "", instanceId: null };
 
-export type DiscoverSectionKey = "servers" | "bookmarks" | "announcements" | "recommendations";
+export type DiscoverSectionKey =
+  | "overview"
+  | "announcements"
+  | "recommendations"
+  | "servers"
+  | "bookmarks";
 
-const NAV_GROUPS_DEF: { titleKey: string; items: { key: DiscoverSectionKey; labelKey: string; icon: string }[] }[] = [
+const NAV_GROUPS_DEF: {
+  titleKey?: string;
+  items: { key: DiscoverSectionKey; labelKey: string; icon: string }[];
+}[] = [
   {
-    titleKey: "discover.navGroups.saved",
     items: [
-      { key: "servers", labelKey: "discover.sections.servers", icon: navServers },
-      { key: "bookmarks", labelKey: "discover.sections.bookmarks", icon: navBookmarks },
+      { key: "overview", labelKey: "discover.sections.overview", icon: gridIcon },
     ],
   },
   {
@@ -63,6 +71,13 @@ const NAV_GROUPS_DEF: { titleKey: string; items: { key: DiscoverSectionKey; labe
     items: [
       { key: "announcements", labelKey: "discover.sections.announcements", icon: navAnnouncement },
       { key: "recommendations", labelKey: "discover.sections.recommendations", icon: navRecommend },
+    ],
+  },
+  {
+    titleKey: "discover.navGroups.saved",
+    items: [
+      { key: "servers", labelKey: "discover.sections.servers", icon: navServers },
+      { key: "bookmarks", labelKey: "discover.sections.bookmarks", icon: navBookmarks },
     ],
   },
 ];
@@ -80,7 +95,7 @@ export default function DiscoverPage({
   const checkDependencies = useDependencyCheck();
   const { t } = useI18n();
   const navGroups: NavGroup[] = NAV_GROUPS_DEF.map((group) => ({
-    title: t(group.titleKey),
+    title: group.titleKey ? t(group.titleKey) : undefined,
     items: group.items.map(({ key, labelKey, icon }) => ({ key, label: t(labelKey), icon })),
   }));
   const pingText = (ping: ServerPingInfo | undefined): string => {
@@ -245,6 +260,19 @@ export default function DiscoverPage({
       >
         {(shown) => (
           <>
+            {shown === "overview" ? (
+              <OverviewSection
+                servers={servers}
+                instances={instances}
+                pings={pings}
+                announcements={community.announcements}
+                recommendations={community.recommendations}
+                onNavigate={onSectionChange}
+                onOpenAnnouncement={setAnnouncement}
+                onLaunchServer={(server) => void openServer(server)}
+                onAddServer={() => openServerDialog()}
+              />
+            ) : null}
             {shown === "bookmarks" ? <BookmarksSection /> : null}
             {shown === "servers" ? (
               <section className="stack discover-section" style={{ gap: 10 }}>
@@ -503,7 +531,8 @@ export default function DiscoverPage({
               .filter((value) => value.length > 0)
               .join(" · ")}
           </p>
-          {announcement.imageUrl.length > 0 ? (
+          {announcement.imageUrl.length > 0 &&
+          !announcement.markdown.includes(announcement.imageUrl) ? (
             <img className="announcement-image" src={announcement.imageUrl} alt="" />
           ) : null}
           <Markdown text={announcement.markdown.length > 0 ? announcement.markdown : announcement.body} />

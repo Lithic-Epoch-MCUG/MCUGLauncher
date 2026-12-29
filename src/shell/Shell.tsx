@@ -54,7 +54,7 @@ export default function Shell() {
   /** 实例管理器要直接展开的实例；undefined 表示显示当前游戏目录的实例列表。 */
   const [instanceTarget, setInstanceTarget] = useState<string | undefined>();
   /** 发现页当前分区；由外壳保存，跨页面跳转时才能直接落到「我的收藏」。 */
-  const [discoverSection, setDiscoverSection] = useState<DiscoverSectionKey>("servers");
+  const [discoverSection, setDiscoverSection] = useState<DiscoverSectionKey>("overview");
   /** 从「我的收藏」跳到下载页时要直接打开详情的项目。 */
   const [downloadDetailTarget, setDownloadDetailTarget] = useState<DownloadDetailTarget | null>(null);
   /** 全局拖拽 `authlib-injector:yggdrasil-server:...` 后待预选的外置登录来源。 */
@@ -137,7 +137,7 @@ export default function Shell() {
   }, []);
   /** 顶部导航进入发现时回到默认分区；只有下载页的收藏快捷入口会指定分区。 */
   const goTop = useCallback((key: PageKey) => {
-    if (key === "discover") setDiscoverSection("servers");
+    if (key === "discover") setDiscoverSection("overview");
     if (key === "instances") setInstanceTarget(undefined);
     go(key);
   }, [go]);

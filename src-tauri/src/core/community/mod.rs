@@ -10,11 +10,30 @@ use std::{
     time::Duration,
 };
 
-use crate::model::{CommunityData, DataSourceSet};
+use crate::{
+    model::{CommunityData, DataSourceSet},
+    schema_dto::generated::content::AnnouncementInfo,
+};
 use cache::{Cache, digest};
-use sources::{Resources, Source};
+use sources::{MIB, Resources, Source};
+
+pub(crate) const DEFAULT_ANNOUNCEMENTS_URL: &str = "https://api.mcug.cn/v1/announcements";
 
 type Result<T> = std::result::Result<T, &'static str>;
+
+enum AnnouncementSync {
+    Api(Vec<AnnouncementInfo>),
+    Legacy(announcements::Files),
+}
+
+impl AnnouncementSync {
+    fn count(&self) -> usize {
+        match self {
+            Self::Api(items) => items.len(),
+            Self::Legacy(files) => files.len(),
+        }
+    }
+}
 
 #[derive(Clone, PartialEq, Eq, Default)]
 pub(crate) struct Config {
@@ -60,10 +79,14 @@ pub(crate) struct Update {
 
 impl Update {
     fn new(cache: Cache, warnings: Vec<&'static str>) -> Self {
+        let announcements = match cache.items {
+            Some(items) => items,
+            None => announcements::render(&cache.files),
+        };
         Self {
             remote_recommendations: cache.recommendations.is_some(),
             data: CommunityData {
-                announcements: announcements::render(&cache.files),
+                announcements,
                 quotes: cache.quotes,
                 recommendations: cache.recommendations.unwrap_or_default(),
             },
@@ -100,28 +123,77 @@ async fn read_announcements(
     address: &str,
     previous: &announcements::Files,
     resources: &mut Option<Resources>,
-) -> Result<announcements::Files> {
-    let mut error = "公告索引不可用";
+) -> Result<AnnouncementSync> {
+    let mut error = "公告源不可用";
     for url in sources::indexes(address)? {
-        let index = match sources::index(client, url).await {
+        let bytes = match sources::download(client, url.clone(), MIB).await {
             Ok(value) => value,
             Err(reason) => {
                 error = reason;
                 continue;
             }
         };
-        let Some(source) = resources.insert(index).announcements.as_ref() else {
-            continue;
+        let doc = match serde_json::from_slice::<serde_json::Value>(&bytes) {
+            Ok(value) => value,
+            Err(_) => {
+                error = "公告数据格式错误";
+                continue;
+            }
         };
-        let result = tokio::time::timeout(
-            Duration::from_secs(12),
-            announcements::sync(client, source, previous),
-        )
-        .await;
-        match result {
-            Ok(Ok(files)) => return Ok(files),
-            Ok(Err(reason)) => error = reason,
-            Err(_) => error = "公告同步超时",
+
+        // 1) 兼容旧版 `sources.json` 清单索引（schemaVersion + resources）
+        if doc.get("schemaVersion").is_some() || doc.get("resources").is_some() {
+            let index = match sources::parse_index(&bytes) {
+                Ok(value) => value,
+                Err(reason) => {
+                    error = reason;
+                    continue;
+                }
+            };
+            let Some(source) = resources.insert(index).announcements.as_ref() else {
+                continue;
+            };
+            let result = tokio::time::timeout(
+                Duration::from_secs(12),
+                announcements::sync(client, source, previous),
+            )
+            .await;
+            match result {
+                Ok(Ok(files)) => return Ok(AnnouncementSync::Legacy(files)),
+                Ok(Err(reason)) => error = reason,
+                Err(_) => error = "公告同步超时",
+            }
+            continue;
+        }
+
+        // 2) 支持 MCUG Open API 索引页（例如 `https://api.mcug.cn/v1` 返回 `{ endpoints: { announcements } }`）
+        if let Some(endpoint) = doc
+            .get("endpoints")
+            .and_then(|e| e.get("announcements"))
+            .and_then(serde_json::Value::as_str)
+        {
+            let Ok(target) = url.join(endpoint) else {
+                error = "公告接口地址无效";
+                continue;
+            };
+            let Ok(target) = sources::parse(target.as_str()) else {
+                error = "公告接口地址无效";
+                continue;
+            };
+            match sources::download(client, target.clone(), MIB).await {
+                Ok(ep_bytes) => match announcements::parse_api(&ep_bytes, &target) {
+                    Ok(items) => return Ok(AnnouncementSync::Api(items)),
+                    Err(reason) => error = reason,
+                },
+                Err(reason) => error = reason,
+            }
+            continue;
+        }
+
+        // 3) 直接解析 MCUG Open API 公告列表（`{ items: [...] }` 或 `[...]`）
+        match announcements::parse_api(&bytes, &url) {
+            Ok(items) => return Ok(AnnouncementSync::Api(items)),
+            Err(reason) => error = reason,
         }
     }
     Err(error)
@@ -130,8 +202,8 @@ async fn read_announcements(
 /// 设置页主动测试完整下载链路，既不读缓存也不改动当前社区状态。
 pub(crate) async fn probe(address: &str) -> Result<usize> {
     let client = sources::client()?;
-    let files = read_announcements(&client, address, &Default::default(), &mut None).await?;
-    Ok(files.len())
+    let synced = read_announcements(&client, address, &Default::default(), &mut None).await?;
+    Ok(synced.count())
 }
 
 async fn fetch(
@@ -141,6 +213,7 @@ async fn fetch(
 ) -> Result<bool> {
     let client = sources::client()?;
     let mut index = None;
+    let mut announcements_ok = false;
     let mut changed = false;
     if !config.index.is_empty() {
         // 启动和手动刷新使用同一入口，限制主源与备用源的总等待时间。
@@ -151,14 +224,26 @@ async fn fetch(
         .await
         .unwrap_or(Err("公告同步超时"));
         match response {
-            Ok(files) => {
-                changed = files != cache.files;
+            Ok(AnnouncementSync::Api(items)) => {
+                let same = cache.files.is_empty()
+                    && cache.items.as_ref().is_some_and(|old| {
+                        serde_json::to_vec(old).ok() == serde_json::to_vec(&items).ok()
+                    });
+                changed |= !same;
+                cache.items = Some(items);
+                cache.files.clear();
+                announcements_ok = true;
+            }
+            Ok(AnnouncementSync::Legacy(files)) => {
+                changed |= cache.items.is_some() || files != cache.files;
+                cache.items = None;
                 cache.files = files;
+                announcements_ok = true;
             }
             Err(reason) => warnings.push(reason),
         }
     }
-    let resolved = config.index.is_empty() || index.is_some();
+    let resolved = config.index.is_empty() || index.is_some() || announcements_ok;
     let resources = index.unwrap_or_default();
 
     // 独立地址优先。索引读取失败时不能把缺失字段解释为清空列表。
