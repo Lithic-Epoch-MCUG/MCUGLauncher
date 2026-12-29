@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { openExternalUrl } from "../../api/shellBridge";
-import appLogo from "../../assets/icons/app-logo.png";
+import appLogoMark from "../../assets/icons/app-logo-mark.svg";
 import antigravityIcon from "../../assets/icons/about/antigravity.svg";
 import bangbang93Icon from "../../assets/icons/about/bangbang93.jpg";
 import deepseekIcon from "../../assets/icons/about/deepseek.png";
@@ -90,7 +90,8 @@ export default function AboutSettings({ active }: AboutSettingsProps) {
     <div className="settings-cards about-page">
       <SettingsCard title={t("settings.about.aboutCard")}>
         <CreditRow
-          avatar={<img src={appLogo} alt="" className="about-avatar-img" draggable={false} />}
+          avatar={<img src={appLogoMark} alt="" className="about-avatar-img" draggable={false} />}
+          avatarLightBg
           name="MCUG Launcher"
           badge="GPL-3.0"
           desc={t("settings.about.versionMeta", {

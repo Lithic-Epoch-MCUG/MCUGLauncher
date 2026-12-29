@@ -114,6 +114,9 @@ fn build_main_window(
     {
         builder = builder.disable_drag_drop_handler();
     }
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon)?;
+    }
     if let Some(directory) = data_directory {
         builder = builder.data_directory(directory);
     }
@@ -356,6 +359,11 @@ pub(crate) fn open_frontend_switcher_window(app: &AppHandle) -> Result<(), Strin
     .center()
     .decorations(true);
 
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder
+            .icon(icon)
+            .map_err(|error| format!("设置前端包选择窗口图标失败：{error}"))?;
+    }
     if let Some(dir) = profile {
         builder = builder.data_directory(dir);
     }
