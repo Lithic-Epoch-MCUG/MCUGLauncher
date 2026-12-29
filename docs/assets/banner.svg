@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="_图层_1" data-name="图层 1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #fff;
+      }
+
+      .cls-2, .cls-3, .cls-4 {
+        fill: #001838;
+      }
+
+      .cls-5 {
+        font-size: 12px;
+      }
+
+      .cls-5, .cls-3 {
+        font-family: Consolas, Consolas;
+      }
+
+      .cls-6 {
+        fill: #5f6e82;
+      }
+
+      .cls-7 {
+        fill: #001838;
+      }
+
+      .cls-3 {
+        font-size: 28.08px;
+      }
+
+      .cls-4 {
+        font-family: MiSans-Heavy, MiSans;
+        font-size: 10.8px;
+        font-weight: 800;
+      }
+    </style>
+  </defs>
+  <rect class="cls-1" width="512" height="256" rx="10" ry="10"/>
+  <g>
+    <polygon class="cls-7" points="89.65 50.97 147.98 84.65 147.98 151.99 89.65 185.67 31.33 151.99 31.33 84.65 89.65 50.97"/>
+    <polygon class="cls-1" points="89.65 59.25 137.22 86.72 89.65 114.18 42.08 86.72 89.65 59.25"/>
+    <polygon class="cls-7" points="89.65 75.6 124.57 86.72 89.65 97.83 54.73 86.72 89.65 75.6"/>
+    <polygon class="cls-1" points="38.5 92.93 86.07 120.39 86.07 150.01 38.5 122.55 38.5 92.93"/>
+    <polygon class="cls-1" points="38.5 128.16 86.07 155.62 86.07 163.11 38.5 135.64 38.5 128.16"/>
+    <polygon class="cls-1" points="38.5 141.26 86.07 168.72 86.07 175.32 38.5 147.85 38.5 141.26"/>
+    <g>
+      <path class="cls-1" d="M110.24,114.88l18.9,10.91c6.21,3.59,10.35,11.38,11.73,19.59l-36.56-20.24c-.72-.42-.87-.98-.46-1.7l4.68-8.1c.42-.72.98-.87,1.7-.46Z"/>
+      <rect class="cls-1" x="95.1" y="143.51" width="33.05" height="8.42" rx=".8" ry=".8" transform="translate(-72.12 170.53) rotate(-60)"/>
+    </g>
+  </g>
+  <text class="cls-4" transform="translate(59.24 134.39) rotate(30) scale(.87) skewX(30)"><tspan x="0" y="0">MCUG</tspan></text>
+  <g>
+    <polygon class="cls-1" points="59.68 86.72 88.15 77.66 88.15 95.78 59.68 86.72"/>
+    <path class="cls-2" d="M86.65,79.71v14.02l-22.03-7.01,22.03-7.01M89.65,75.6l-34.92,11.11,34.92,11.11v-22.22h0Z"/>
+  </g>
+  <path class="cls-6" d="M304.46,0l207.54,244.82V10c0-5.52-4.48-10-10-10h-197.54Z"/>
+  <path class="cls-2" d="M345.06,0l166.94,202.2V10c0-5.52-4.48-10-10-10h-156.94Z"/>
+  <text class="cls-3" transform="translate(177.95 104.54)"><tspan x="0" y="0">MCUGLauncher</tspan></text>
+  <text class="cls-5" transform="translate(177.95 135.5)"><tspan x="0" y="0">An open source Minecraft launcher</tspan><tspan x="0" y="14.4">designed by MCUG Community</tspan></text>
+</svg>
