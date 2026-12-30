@@ -120,7 +120,7 @@ pub const METHODS: &[&str] = &[
 ];
 
 /// 所有参数组合都不支持的命令。部分支持的命令按请求参数返回错误。
-const UNSUPPORTED: &[&str] = &[];
+const UNSUPPORTED: &[&str] = &["add_offline_account", "set_offline_skin"];
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

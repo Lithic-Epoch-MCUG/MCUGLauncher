@@ -20,8 +20,7 @@ use crate::{
         external_auth::{injector, launch as external_launch},
         game_launch::{
             LaunchLog, LaunchOptions, PlayerProfile, apply_window_title, diagnose_crash_log,
-            offline_profile, prepare_verified_launch, resolve_memory_mb, sanitize_window_title,
-            system_memory,
+            prepare_verified_launch, resolve_memory_mb, sanitize_window_title, system_memory,
         },
         launch_profile::VersionProfile,
         microsoft,
@@ -50,7 +49,6 @@ struct LaunchRequest {
 }
 
 enum LaunchPlayer {
-    Offline(PlayerProfile),
     Microsoft(AccountInfo),
     External(AccountRecord),
 }
@@ -161,11 +159,7 @@ fn start_launch(
         .iter()
         .find(|account| account.id == account_id)
         .ok_or_else(|| api_error("NOT_FOUND", "所选账号不存在。"))?;
-    let player = if account.kind == "offline" {
-        LaunchPlayer::Offline(offline_profile(&account.player).map_err(|error| {
-            ApiError::validation("离线账号无法启动游戏。", "accountId", error.to_string())
-        })?)
-    } else if account.kind == "microsoft" {
+    let player = if account.kind == "microsoft" {
         LaunchPlayer::Microsoft(account.clone())
     } else if account.kind == "external" {
         let record = backend
@@ -387,7 +381,6 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
         };
         // 文件修复和认证组件下载可能耗时较长，完成后再校验在线凭据。
         let player = match &request.player {
-            LaunchPlayer::Offline(player) => player,
             LaunchPlayer::Microsoft(account) => {
                 launch_phase(&backend, &request.task_id, "authenticating")?;
                 online.insert(resolve_online_profile(&backend, account)?)

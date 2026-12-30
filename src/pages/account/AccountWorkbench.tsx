@@ -31,8 +31,6 @@ interface AccountWorkbenchProps {
   onRefreshSkin: (account: AccountInfo) => Promise<void>;
   onCopyUuid: (account: AccountInfo) => Promise<void>;
   onDeleteAccount: (account: AccountInfo) => void;
-  onChooseOfflineSkin: () => Promise<void>;
-  onResetOfflineSkin: () => Promise<void>;
 }
 
 interface ContextMenuState {
@@ -104,8 +102,6 @@ export default function AccountWorkbench({
   onSkinChanged,
   onCopyUuid,
   onDeleteAccount,
-  onChooseOfflineSkin,
-  onResetOfflineSkin,
 }: AccountWorkbenchProps) {
   const { t } = useI18n();
   const { notify } = useToast();
@@ -132,7 +128,6 @@ export default function AccountWorkbench({
   const [savingSkin, setSavingSkin] = useState(false);
   const [skinTarget, setSkinTarget] = useState<AccountInfo | null>(null);
   const modelOverrides = useRef(new Map<string, { dataUrl: string; variant: PlayerVariant }>());
-  const [skinActionBusy, setSkinActionBusy] = useState(false);
   const [headTopPx, setHeadTopPx] = useState<number | null>(null);
 
   // 舞台实际展示的账号（用于与左右滑动切换动画同步更新皮肤与名牌）
@@ -655,16 +650,6 @@ export default function AccountWorkbench({
     }
   };
 
-  const runOfflineSkinAction = async (fn: () => Promise<void>) => {
-    if (skinActionBusy) return;
-    setSkinActionBusy(true);
-    try {
-      await fn();
-    } finally {
-      setSkinActionBusy(false);
-    }
-  };
-
   const handleRefreshTarget = async (account: AccountInfo) => {
     await onRefreshSkin(account);
     if (account.kind === "microsoft") {
@@ -770,9 +755,7 @@ export default function AccountWorkbench({
             <p className="muted account-cape-hint">{t("account.capePanel.loading")}</p>
           ) : !currentCapeUrl ? (
             <p className="muted account-cape-hint">
-              {focusedAccount?.kind === "offline"
-                ? t("account.capePanel.offlineHint")
-                : t("account.capePanel.emptyHint")}
+              {t("account.capePanel.emptyHint")}
             </p>
           ) : null}
         </div>
@@ -899,43 +882,6 @@ export default function AccountWorkbench({
                     >
                       <SvgIcon src={refreshIcon} />
                     </button>
-                  </>
-                ) : null}
-
-                {ctxAccount.kind === "offline" ? (
-                  <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      aria-label={t("skinPreview.chooseLocalSkin")}
-                      data-tip={t("skinPreview.chooseLocalSkin")}
-                      data-tip-side="left"
-                      className="account-ctx-item"
-                      disabled={skinActionBusy}
-                      onClick={() => {
-                        setCtxMenu(null);
-                        void runOfflineSkinAction(onChooseOfflineSkin);
-                      }}
-                    >
-                      <SvgIcon src={shirtIcon} />
-                    </button>
-                    {!ctxIsFallback ? (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        aria-label={t("skinPreview.resetDefault")}
-                        data-tip={t("skinPreview.resetDefault")}
-                        data-tip-side="left"
-                        className="account-ctx-item"
-                        disabled={skinActionBusy}
-                        onClick={() => {
-                          setCtxMenu(null);
-                          void runOfflineSkinAction(onResetOfflineSkin);
-                        }}
-                      >
-                        <SvgIcon src={refreshIcon} />
-                      </button>
-                    ) : null}
                   </>
                 ) : null}
 

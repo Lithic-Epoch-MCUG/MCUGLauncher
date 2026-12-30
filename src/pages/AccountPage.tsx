@@ -4,10 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import navAccount from "../assets/icons/nav/nav-account.svg";
 import navMicrosoft from "../assets/icons/nav/nav-microsoft.svg";
 import navServers from "../assets/icons/nav/nav-servers.svg";
-import navOffline from "../assets/icons/nav/nav-offline.svg";
 import closeIcon from "../assets/icons/ui/close.svg";
 import * as accounts from "../api/commands/accounts";
-import { pickFile } from "../api/commands/pathPicker";
 import { openExternalUrl } from "../api/shellBridge";
 import { AppInput, AppSelect } from "../components/AppInput";
 import Modal from "../components/Modal";
@@ -29,21 +27,19 @@ import AccountWorkbench from "./account/AccountWorkbench";
 import LoginSourceManager, { type LoginSourceLibrary } from "./LoginSourceManager";
 import "./AccountPage.css";
 
-type AccountSource = "all" | "microsoft" | "offline" | "external";
-type AddAccountTab = "offline" | "microsoft" | "external";
+type AccountSource = "all" | "microsoft" | "external";
+type AddAccountTab = "microsoft" | "external";
 type LoginAttempt = { sessionId?: string; source: "microsoft" | "external" };
 type LoginProfile = { id: string; name: string };
 type DeviceCode = Extract<LoginSessionInfo, { state: "awaitingAuthorization" }>;
 
 const SOURCES: { key: AccountSource; labelKey: string; icon: string }[] = [
   { key: "all", labelKey: "account.sources.all", icon: navAccount },
-  { key: "offline", labelKey: "account.sources.offline", icon: navOffline },
   { key: "microsoft", labelKey: "account.sources.microsoft", icon: navMicrosoft },
   { key: "external", labelKey: "account.sources.external", icon: navServers },
 ];
 
 const ADD_TABS: { key: AddAccountTab; labelKey: string; icon: string }[] = [
-  { key: "offline", labelKey: "account.sources.offline", icon: navOffline },
   { key: "microsoft", labelKey: "account.sources.microsoft", icon: navMicrosoft },
   { key: "external", labelKey: "account.sources.external", icon: navServers },
 ];
@@ -83,13 +79,11 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
       ? t("account.mode.microsoft")
       : mode === "external"
         ? t("account.mode.external")
-        : t("account.mode.offline");
+        : t("account.sources.all");
   const [source, setSource] = useState<AccountSource>("all");
   const [modalStatus, setModalStatus] = useState("");
   const [addOpen, setAddOpen] = useState(false);
-  const [addTab, setAddTab] = useState<AddAccountTab>("offline");
-  const [offlinePlayer, setOfflinePlayer] = useState("");
-  const [offlineBusy, setOfflineBusy] = useState(false);
+  const [addTab, setAddTab] = useState<AddAccountTab>("microsoft");
   const [externalAccount, setExternalAccount] = useState("");
   const [externalPassword, setExternalPassword] = useState("");
   const [loginSourceId, setLoginSourceId] = useState("");
@@ -170,7 +164,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
   }, [notify, refreshState, t]);
 
   useEffect(() => {
-    if (!pendingExternalSource || !overview || offlineBusy || savingSource) return;
+    if (!pendingExternalSource || !overview || savingSource) return;
     cancelAddLogin();
     onExternalSourceConsumed(pendingExternalSource);
     setSource("external");
@@ -181,7 +175,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
     setAddTab("external");
     setAddOpen(true);
     setManageSourcesOpen(false);
-  }, [cancelAddLogin, offlineBusy, onExternalSourceConsumed, overview, pendingExternalSource, savingSource]);
+  }, [cancelAddLogin, onExternalSourceConsumed, overview, pendingExternalSource, savingSource]);
 
   useEffect(() => {
     if (!addOpen || addTab !== "external") return;
@@ -226,7 +220,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
     );
   }, [overview, accountList, avatar]);
 
-  // 自动从后端缓存读取尚未缓存头像的账号（包括非当前激活的微软/离线账号）。
+  // 自动从后端缓存读取尚未缓存头像的账号（包括非当前激活的微软/外置账号）。
   useEffect(() => {
     if (!accountList || accountList.length === 0) return;
     let cancelled = false;
@@ -261,11 +255,10 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
 
   const openAdd = () => {
     setModalStatus("");
-    setOfflinePlayer("");
     setExternalAccount("");
     setDroppedApiUrl(null);
     setSourceLibrary({ status: "loading" });
-    setAddTab(source === "all" ? "offline" : source);
+    setAddTab(source === "all" ? "microsoft" : source);
     setAddOpen(true);
   };
 
@@ -448,58 +441,6 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
     }
   };
 
-  const createOfflineAccount = async (close: () => void) => {
-    const trimmed = offlinePlayer.trim();
-    if (trimmed.length === 0) {
-      setModalStatus(t("account.modal.offlineNameRequired"));
-      return;
-    }
-    if (offlineBusy) return;
-    setOfflineBusy(true);
-    setModalStatus(t("account.modal.offlineCreatingStatus"));
-    try {
-      const result = await accounts.addOfflineAccount(trimmed);
-      await Promise.all([refreshState(), refreshAvatar()]);
-      setSource("offline");
-      notify(result.message);
-      close();
-    } catch (error) {
-      setModalStatus(errorText(error));
-    } finally {
-      setOfflineBusy(false);
-    }
-  };
-
-  const chooseSkin = async () => {
-    try {
-      const path = await pickFile({ title: t("account.chooseLocalSkinTitle") });
-      if (path) await applySkin(path);
-    } catch (error) {
-      notify(errorText(error));
-    }
-  };
-
-  const applySkin = async (path: string) => {
-    notify(t("account.applyingSkin"));
-    try {
-      const updated = await accounts.setOfflineSkin(path);
-      await refreshAvatar();
-      setAccountAvatars((previous) => {
-        const next = { ...previous };
-        for (const item of accountList) {
-          if (item.kind === "offline") {
-            setCachedAccountAvatar(item.id, updated);
-            next[item.id] = updated;
-          }
-        }
-        return next;
-      });
-      notify(path.length === 0 ? t("account.skinReset") : t("account.skinApplied"));
-    } catch (error) {
-      notify(errorText(error));
-    }
-  };
-
   const copyUuid = async (account: AccountInfo) => {
     const uuid = resolveAccountUuid(account);
     if (!uuid) {
@@ -598,8 +539,6 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                   }}
                   onCopyUuid={copyUuid}
                   onDeleteAccount={setDeleteTarget}
-                  onChooseOfflineSkin={chooseSkin}
-                  onResetOfflineSkin={() => applySkin("")}
                 />
               )}
             </div>
@@ -705,41 +644,6 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
                       ))}
                     </div>
                   </div>
-
-                  {addTab === "offline" ? (
-                    <section className="account-add-panel" role="tabpanel">
-                      <div className="account-add-field">
-                        <label className="account-add-label" htmlFor="offline-account-name">
-                          {t("account.modal.offlineNameLabel")} <span className="account-add-required">*</span>
-                        </label>
-                        <AppInput
-                          id="offline-account-name"
-                          placeholder={t("account.modal.offlineNamePlaceholder")}
-                          value={offlinePlayer}
-                          maxLength={16}
-                          autoFocus
-                          onChange={(event) => setOfflinePlayer(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter") {
-                              event.preventDefault();
-                              void createOfflineAccount(close);
-                            }
-                          }}
-                        />
-                      </div>
-                      <p className="muted">{t("account.modal.offlineHint")}</p>
-                      <div className="account-add-actions">
-                        <button
-                          type="button"
-                          className="btn primary"
-                          disabled={loginBusy || offlineBusy}
-                          onClick={() => void createOfflineAccount(close)}
-                        >
-                          {offlineBusy ? t("account.modal.offlineCreating") : t("account.modal.offlineAddBtn")}
-                        </button>
-                      </div>
-                    </section>
-                  ) : null}
 
                   {addTab === "microsoft" ? (
                     <section className="account-add-panel" role="tabpanel">
@@ -913,9 +817,7 @@ export default function AccountPage({ pendingExternalSource, onExternalSourceCon
           )}
         >
           <p className="account-delete-copy">
-            {deleteTarget.kind === "offline"
-              ? t("account.deleteModal.offlineBody", { name: deleteTarget.player || t("account.unnamed") })
-              : t("account.deleteModal.onlineBody", { name: deleteTarget.player || t("account.unnamed") })}
+            {t("account.deleteModal.onlineBody", { name: deleteTarget.player || t("account.unnamed") })}
           </p>
         </Modal>
       ) : null}

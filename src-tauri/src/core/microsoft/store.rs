@@ -121,27 +121,19 @@ pub(crate) fn load_accounts(directory: &Path) -> io::Result<Vec<AccountRecord>> 
     read_accounts(directory.join(FILE_NAME)).map(|records| records.unwrap_or_default())
 }
 
-pub(crate) fn initialize_accounts(
-    directory: &Path,
-) -> io::Result<(Vec<AccountRecord>, Option<String>)> {
+pub(crate) fn initialize_accounts(directory: &Path) -> io::Result<Vec<AccountRecord>> {
     let current = read_accounts(directory.join(FILE_NAME))?;
     let missing = current.is_none();
-    let mut records = match current {
+    let records = match current {
         Some(records) => records,
         None => read_accounts(directory.join(LEGACY_FILE_NAME))?.unwrap_or_default(),
     };
-    let mut created_default_id = None;
-    if !records.iter().any(|record| record.kind == "offline") {
-        let account = AccountRecord::offline("LocalPlayer")?;
-        created_default_id = Some(account.id.clone());
-        records.insert(0, account);
-    }
-    if missing || created_default_id.is_some() {
+    if missing {
         AccountsWrite::stage(directory, &records)
             .and_then(|staged| staged.commit(directory))
             .map_err(|error| io::Error::other(error.message))?;
     }
-    Ok((records, created_default_id))
+    Ok(records)
 }
 
 fn read_accounts(path: std::path::PathBuf) -> io::Result<Option<Vec<AccountRecord>>> {
