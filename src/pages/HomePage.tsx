@@ -58,7 +58,6 @@ interface TrackedLaunch {
 
 function accountKindLabel(kind: string): string {
   if (kind === "microsoft") return translate("home.accountKind.microsoft");
-  if (kind === "offline") return translate("home.accountKind.offline");
   if (kind === "mua" || kind === "external") return translate("home.accountKind.external");
   return kind || translate("home.notLoggedIn");
 }

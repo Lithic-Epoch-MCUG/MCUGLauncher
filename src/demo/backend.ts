@@ -165,7 +165,7 @@ const DEMO_METHODS = [
   "get_overview", "get_settings", "list_accounts", "list_instances", "list_all_instances",
   "read_launch_options", "analyze_instance_dependencies", "list_instance_mods", "list_servers", "list_bookmarks", "list_tasks", "list_game_sessions",
   "get_community", "refresh_community", "read_avatar", "read_cape", "export_skin",
-  "get_system_info", "kernel_manifest", "select_instance", "add_offline_account",
+  "get_system_info", "kernel_manifest", "select_instance",
   "select_account", "forget_account", "save_settings", "toggle_bookmark",
   "toggle_mod", "delete_mod", "launch_game", "launch_to_server", "stop_game", "task_action",
   "save_server", "delete_server", "ping_server", "start_login", "get_login_session",
@@ -174,7 +174,6 @@ const DEMO_METHODS = [
   "check_updates", "preview_updates", "apply_updates", "open_folder", "read_log", "pick_file", "pick_folder", "pick_save", "reset_window",
   "backup_saves", "list_instance_saves", "list_save_backups", "restore_save", "queue_content_version", "preview_pack", "confirm_pack",
   "save_recommendations", "save_custom_sources", "use_data_sources", "remove_game_root",
-  "set_offline_skin",
   "upload_microsoft_skin",
   "reset_microsoft_skin",
   "get_mcug_account",
@@ -304,18 +303,6 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
         { kind: "accounts", instanceId: null },
         { kind: "avatar", instanceId: null },
       ]) as T;
-    }
-    case "add_offline_account": {
-      const player = text(args, "player");
-      if (player.length < 1 || player.length > 16 || /[^A-Za-z0-9_]/.test(player)) {
-        throw new DemoApiError("离线名称须为 1–16 位英文字母、数字或下划线。", "VALIDATION_ERROR");
-      }
-      if (state.accounts.some((item) => item.player === player)) {
-        throw new DemoApiError("已存在同名账号。", "CONFLICT");
-      }
-      const id = `offline:demo:${player}`;
-      state.accounts.push({ id, kind: "offline", player, status: "ready" });
-      return saved("离线账号已创建。", [{ kind: "accounts", instanceId: null }], [id]) as T;
     }
     case "forget_account": {
       const accountId = text(args, "accountId");
@@ -582,7 +569,6 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
     case "save_custom_sources":
     case "use_data_sources":
     case "remove_game_root":
-    case "set_offline_skin":
       return saved("演示模式：操作已模拟", []) as T;
 
     case "list_instance_saves":

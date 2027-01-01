@@ -125,7 +125,7 @@ pub fn save_settings(
         kind: "settings".into(),
         instance_id: None,
     }];
-    let account_id = {
+    {
         let mut data = backend.data.lock().unwrap();
         data.ensure_settings_revision(expected_revision)?;
         let mut config = data.state.config.clone();
@@ -167,35 +167,8 @@ pub fn save_settings(
                 instance_id: data.state.selected_instance_id.clone(),
             });
         }
-        let state = &mut data.state;
-        let account_id = patch
-            .player
-            .filter(|value| !value.is_empty())
-            .and_then(|player| {
-                let account = state.accounts.iter_mut().find(|account| {
-                    state.active_account_id.as_deref() == Some(account.id.as_str())
-                        && account.kind == "offline"
-                        && account.player != player
-                })?;
-                account.player = player;
-                Some(account.id.clone())
-            });
-        if account_id.is_some() {
-            data.touch(StateResource::Accounts);
-        }
-        account_id
-    };
-    if account_id.is_some() {
-        changed.extend(["accounts", "avatar"].map(|kind| ResourceKeyInfo {
-            kind: kind.into(),
-            instance_id: None,
-        }));
     }
-    Ok(SavedInfo::changed(
-        "设置已保存。",
-        changed,
-        account_id.into_iter().collect(),
-    ))
+    Ok(SavedInfo::changed("设置已保存。", changed, vec![]))
 }
 
 /// 从已登记列表移除游戏目录，不会删除目录中的文件。

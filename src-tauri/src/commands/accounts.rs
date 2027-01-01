@@ -2,17 +2,16 @@
 //!
 //! 登录状态是判别式会话；访问令牌不得通过 DTO 返回到前端。
 
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
 use super::{EVENT_AVATAR, emit, generated_id};
 use crate::{
-    core::avatar::{self, SkinSaveError},
+    core::avatar,
     core::external_auth::session::ExternalSession,
     core::microsoft::{self, Session},
     core::skin_export,
     model::{ApiError, AvatarInfo, LoginSessionInfo, ResourceKeyInfo, SavedInfo},
-    runtime::StateResource,
     state::Backend,
 };
 
@@ -34,7 +33,7 @@ pub async fn read_avatar(
             .resolve_avatar(account_id.as_deref(), force_refresh)
     })
     .await
-    .unwrap_or_else(|_| avatar::fallback_avatar("", "offline"))
+    .unwrap_or_else(|_| avatar::fallback_avatar("", "none"))
 }
 
 /// 查询指定账号或当前账号的披风。
@@ -163,22 +162,11 @@ pub fn select_account(
     ))
 }
 
-/// 创建本机离线账号。
+/// Compatibility entry point for older frontpacks.
 #[tauri::command]
-pub fn add_offline_account(
-    backend: State<'_, Backend>,
-    player: String,
-) -> Result<SavedInfo, ApiError> {
-    let mut data = backend.data.lock().unwrap();
-    let id = backend.add_offline_account(&mut data, &player)?;
-    Ok(SavedInfo::changed(
-        "离线账号已创建。",
-        vec![ResourceKeyInfo {
-            kind: "accounts".into(),
-            instance_id: None,
-        }],
-        vec![id],
-    ))
+pub fn add_offline_account(player: String) -> Result<SavedInfo, ApiError> {
+    let _ = player;
+    Err(ApiError::unsupported("add_offline_account"))
 }
 
 /// 按稳定 ID 移除本机保存的账号。
@@ -213,63 +201,11 @@ pub fn forget_account(
     ))
 }
 
-/// 设置或清除离线皮肤；空 `path` 表示清除。
-///
-/// 只对离线账号生效：正版与 MUA 的皮肤来自认证站，不能在这里覆盖。
-/// 设置时会校验文件确实是 PNG 且尺寸合法（64 的整数倍），并把它复制到
-/// 数据目录，避免用户之后移动/删除原文件导致皮肤失效。
-///
-/// 返回值是更新后的头像信息，前端可以直接替换头像，不必再调 `read_avatar`。
+/// Compatibility entry point for older frontpacks.
 #[tauri::command]
-pub fn set_offline_skin(
-    app: AppHandle,
-    backend: State<'_, Backend>,
-    path: String,
-) -> Result<AvatarInfo, ApiError> {
-    let trimmed = path.trim();
-    let data_dir = backend.config_dir().to_path_buf();
-
-    if trimmed.is_empty() {
-        {
-            let mut data = backend.data.lock().unwrap();
-            let mut next = data.state.config.clone();
-            next.offline_skin = None;
-            let expected = data.revisions.settings;
-            backend.save_config(&mut data, next, expected)?;
-            data.touch(StateResource::Accounts);
-        }
-        backend.avatar_cache.clear();
-        let avatar = backend.resolve_current_avatar();
-        emit(&app, EVENT_AVATAR, avatar.clone());
-        return Ok(avatar);
-    }
-
-    // 所有文件读取、PNG 校验、原子写入与 base64 编码都在全局锁外完成。
-    let saved =
-        avatar::save_offline_skin(&data_dir, Path::new(trimmed)).map_err(|error| match error {
-            SkinSaveError::Validation { message, detail } => {
-                ApiError::validation(message, "path", detail)
-            }
-            SkinSaveError::Io { message, retryable } => ApiError {
-                code: "IO_ERROR".into(),
-                message,
-                retryable,
-                field_errors: HashMap::new(),
-            },
-        })?;
-
-    {
-        let mut data = backend.data.lock().unwrap();
-        let mut next = data.state.config.clone();
-        next.offline_skin = Some(saved.destination.to_string_lossy().into_owned());
-        let expected = data.revisions.settings;
-        backend.save_config(&mut data, next, expected)?;
-        data.touch(StateResource::Accounts);
-    }
-    backend.avatar_cache.store_saved(&saved);
-    let avatar = backend.resolve_current_avatar();
-    emit(&app, EVENT_AVATAR, avatar.clone());
-    Ok(avatar)
+pub fn set_offline_skin(path: String) -> Result<AvatarInfo, ApiError> {
+    let _ = path;
+    Err(ApiError::unsupported("set_offline_skin"))
 }
 
 /// 返回值仅表示本地缓存是否成功落盘，远端失败始终返回错误。

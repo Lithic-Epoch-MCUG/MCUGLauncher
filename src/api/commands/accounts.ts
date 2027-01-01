@@ -50,18 +50,11 @@ export const selectLoginProfile = (authSessionId: string, profileId?: string) =>
 export const cancelLogin = (authSessionId: string) =>
   call<LoginSessionInfo>("cancel_login", { authSessionId });
 
-/** 新建并选中一个离线账号。 */
-export const addOfflineAccount = (player: string) =>
-  call<SavedInfo>("add_offline_account", { player });
-
 /** 按稳定 ID 切换当前账号。 */
 export const selectAccount = (accountId: string) => call<SavedInfo>("select_account", { accountId });
 
 /** 按稳定 ID 移除本机保存的账号。 */
 export const forgetAccount = (accountId: string) => call<SavedInfo>("forget_account", { accountId });
-
-/** 设置离线皮肤；`path` 为空字符串表示清除。 */
-export const setOfflineSkin = (path: string) => call<AvatarInfo>("set_offline_skin", { path });
 
 /** 成功时返回本地磁盘缓存是否已同步。 */
 export const uploadMicrosoftSkin = (args: CommandArgs<"upload_microsoft_skin">) =>

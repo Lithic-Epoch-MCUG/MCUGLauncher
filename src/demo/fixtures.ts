@@ -143,7 +143,6 @@ export function createDemoState(): DemoState {
     },
     accounts: [
       { id: "account-demo", kind: "microsoft", player: "Steve_CN", status: "ready" },
-      { id: "account-offline", kind: "offline", player: "Alex_Demo", status: "ready" },
     ],
     catalog: {
       items: demoInstances,
