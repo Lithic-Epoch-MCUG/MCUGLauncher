@@ -1,4 +1,4 @@
-import { AppInput } from '../../components/AppInput';
+import { AppSearchInput } from '../../components/AppInput';
 import SvgIcon from '../../components/SvgIcon';
 import cubeIcon from '../../assets/icons/ui/cube.svg';
 import chevronRightIcon from '../../assets/icons/ui/chevron-right.svg';
@@ -44,7 +44,7 @@ export default function VanillaVersionList({
     return (
         <div className="vn-page">
             <div className="vn-toolbar">
-                <AppInput
+                <AppSearchInput
                     className="vn-search"
                     placeholder={t('download.searchVersionPlaceholder')}
                     value={query}

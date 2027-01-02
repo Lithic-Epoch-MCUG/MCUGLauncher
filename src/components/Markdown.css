@@ -79,6 +79,67 @@
   padding: 1px 5px;
   border-radius: calc(5px * var(--radius-scale));
   background: var(--app-input-bg);
-  font-family: Consolas, "Microsoft YaHei UI", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
+}
+
+/* ---------- 文章详情排版（对齐 mcug.cn 公告正文风格） ---------- */
+
+.markdown.is-article {
+  gap: 14px;
+  font-size: 14.5px;
+  line-height: 1.82;
+  color: var(--app-ink);
+}
+
+.markdown.is-article h2,
+.markdown.is-article h3 {
+  margin: 18px 0 2px;
+  font-size: 18.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  scroll-margin-top: 16px;
+}
+
+.markdown.is-article h2:first-child,
+.markdown.is-article h3:first-child {
+  margin-top: 4px;
+}
+
+.markdown.is-article h4 {
+  margin: 12px 0 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  scroll-margin-top: 16px;
+}
+
+.markdown.is-article .md-list {
+  gap: 8px;
+  padding-left: 20px;
+}
+
+.markdown.is-article .md-list li::marker {
+  color: color-mix(in srgb, var(--app-accent) 45%, var(--app-ink-3));
+}
+
+.markdown.is-article .md-link {
+  color: var(--app-accent-deep);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--app-accent) 42%, transparent);
+  padding-bottom: 1px;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+:root[data-theme="dark"] .markdown.is-article .md-link {
+  color: var(--app-accent);
+}
+
+.markdown.is-article .md-link:hover {
+  color: var(--app-accent);
+  border-bottom-color: var(--app-accent);
+}
+
+.markdown.is-article .md-image {
+  max-height: 420px;
+  border-radius: calc(12px * var(--radius-scale));
 }

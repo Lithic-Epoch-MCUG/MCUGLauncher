@@ -4,6 +4,7 @@
 //! 真实进程生命周期由游戏会话资源和准备任务资源报告。
 
 use std::{
+    collections::BTreeMap,
     fs, io,
     path::PathBuf,
     sync::Arc,
@@ -95,6 +96,149 @@ pub async fn scan_java(
     })
     .await
     .map_err(|error| api_error("INTERNAL_ERROR", error.to_string()))
+}
+
+/// 读取按 Java 主版本配置的优先路径（键为字符串形式的主版本号，如 `"25"`、`"21"`、`"17"`、`"8"`）。
+#[tauri::command]
+pub fn get_java_versions(backend: State<'_, Backend>) -> BTreeMap<String, String> {
+    let data = backend.data.lock().unwrap();
+    data.state
+        .config
+        .java_versions
+        .iter()
+        .map(|(major, path)| (major.to_string(), path.clone()))
+        .collect()
+}
+
+/// 设置或清除指定 Java 主版本的优先路径（传入空字符串即清除，恢复自动选择）。
+#[tauri::command]
+pub fn set_java_version(
+    backend: State<'_, Backend>,
+    major: u32,
+    path: String,
+) -> Result<SavedInfo, ApiError> {
+    if major == 0 {
+        return Err(ApiError::validation(
+            "Java 主版本无效。",
+            "major",
+            "Java 主版本必须大于 0。",
+        ));
+    }
+    let _change = backend.begin_file_change()?;
+    let trimmed = path.trim().to_string();
+    {
+        let mut data = backend.data.lock().unwrap();
+        let expected = data.revisions.settings;
+        let mut config = data.state.config.clone();
+        if trimmed.is_empty() {
+            config.java_versions.remove(&major);
+        } else {
+            config.java_versions.insert(major, trimmed.clone());
+        }
+        backend.save_config(&mut data, config, expected)?;
+    }
+    Ok(SavedInfo::changed(
+        if trimmed.is_empty() {
+            format!("已清除 Java {major} 路径。")
+        } else {
+            format!("已保存 Java {major} 路径。")
+        },
+        vec![ResourceKeyInfo {
+            kind: "settings".into(),
+            instance_id: None,
+        }],
+        vec![major.to_string()],
+    ))
+}
+
+/// 校验单个指定路径是否为有效的 Java 可执行文件并返回其版本与发行商信息。
+#[tauri::command]
+pub async fn detect_java_runtime(path: String) -> Result<JavaInfo, ApiError> {
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() {
+        return Ok(JavaInfo {
+            path: String::new(),
+            major: 0,
+            arch: String::new(),
+            vendor: String::new(),
+            error: "未指定 Java 路径。".into(),
+        });
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        match crate::core::java_runtime::detect_java(std::path::Path::new(&trimmed)) {
+            Ok(runtime) => JavaInfo {
+                path: runtime.executable.to_string_lossy().into_owned(),
+                major: i64::from(runtime.major),
+                arch: runtime.arch,
+                vendor: runtime.vendor,
+                error: String::new(),
+            },
+            Err(error) => JavaInfo {
+                path: trimmed,
+                major: 0,
+                arch: String::new(),
+                vendor: String::new(),
+                error: error.to_string(),
+            },
+        }
+    })
+    .await
+    .map_err(|error| api_error("INTERNAL_ERROR", error.to_string()))
+}
+
+/// 从 Mojang 官方运行时源下载并安装指定主版本的 Java，同时记录到对应主版本配置。
+#[tauri::command]
+pub async fn install_java_runtime(
+    backend: State<'_, Backend>,
+    major: u32,
+) -> Result<JavaInfo, ApiError> {
+    if major == 0 {
+        return Err(ApiError::validation(
+            "Java 主版本无效。",
+            "major",
+            "Java 主版本必须大于 0。",
+        ));
+    }
+    let config_dir = backend.config_dir().to_path_buf();
+    let managed_dir = crate::portable::area(&config_dir, "runtime").join("java-runtimes");
+    let game_roots: Vec<PathBuf> = {
+        let data = backend.data.lock().unwrap();
+        data.state
+            .config
+            .verified_roots()
+            .filter(|root| !root.trim().is_empty())
+            .map(PathBuf::from)
+            .collect()
+    };
+    let cache = Arc::clone(&backend.java_cache);
+    let installed = tauri::async_runtime::spawn_blocking(move || {
+        let client =
+            crate::core::file_download::DownloadClient::minecraft().map_err(io::Error::other)?;
+        let runtime = crate::core::java_install::install_java(&client, &managed_dir, major)?;
+        let _ = cache.scan(&config_dir, "", &managed_dir, &game_roots, true);
+        Ok::<_, io::Error>(runtime)
+    })
+    .await
+    .map_err(|error| api_error("INTERNAL_ERROR", error.to_string()))?
+    .map_err(launch_io_error)?;
+
+    let exec_path = installed.executable.to_string_lossy().into_owned();
+    let _change = backend.begin_file_change()?;
+    {
+        let mut data = backend.data.lock().unwrap();
+        let expected = data.revisions.settings;
+        let mut config = data.state.config.clone();
+        config.java_versions.insert(major, exec_path.clone());
+        backend.save_config(&mut data, config, expected)?;
+    }
+
+    Ok(JavaInfo {
+        path: exec_path,
+        major: i64::from(installed.major),
+        arch: installed.arch,
+        vendor: installed.vendor,
+        error: String::new(),
+    })
 }
 
 #[tauri::command]
@@ -330,9 +474,25 @@ fn run_game(app: &AppHandle, request: LaunchRequest) {
                     .log(&format!("重复模组检查失败：{e}")),
             }
         }
+        let configured_java = if request.settings.java.trim().is_empty()
+            || request.settings.java.trim().eq_ignore_ascii_case("auto")
+        {
+            backend
+                .data
+                .lock()
+                .unwrap()
+                .state
+                .config
+                .java_versions
+                .get(&version.required_java())
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            request.settings.java.clone()
+        };
         let java = backend.java_cache.select(
             backend.config_dir(),
-            &request.settings.java,
+            &configured_java,
             version.required_java(),
             &crate::portable::area(backend.config_dir(), "runtime").join("java-runtimes"),
             &game_roots,

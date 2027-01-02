@@ -49,8 +49,9 @@
   --app-sidebar: #1a2c3c;
   --app-sidebar-text: #e6eef5;
 
-  /* 字体 */
-  --font-ui: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  /* 字体（内置全量可变字体 MiSans VF + Maple Mono Normal VF） */
+  --font-ui: "MiSans VF", "MiSans", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Maple Mono Normal VF", "Maple Mono Sans CN", "Maple Mono Normal CN", "Maple Mono CN", "MiSans VF", ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
   --font-quote: Georgia, "Times New Roman", serif;
 
   /* 圆角：以不支持 corner-shape 的平台（Linux WebKitGTK / macOS）为视觉半径基准；

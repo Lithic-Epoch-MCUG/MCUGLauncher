@@ -27,6 +27,7 @@ export {
   type SubmitMcugAnnouncementRequest,
   type SubmitMcugQuoteRequest,
   type SubmitMcugRecommendationRequest,
+  type SubmitMcugServerRequest,
   type ThirdPartySourceInput,
 } from "./commands.js";
 

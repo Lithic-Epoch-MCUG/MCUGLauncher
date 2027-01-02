@@ -11,6 +11,7 @@ use crate::{
         self, AuthError, McugAccountInfo, McugAccountStateInfo, McugFriendsSnapshotInfo,
         McugProfileUpdateRequest, McugSearchUserInfo, McugSubmissionResult,
         SubmitMcugAnnouncementRequest, SubmitMcugQuoteRequest, SubmitMcugRecommendationRequest,
+        SubmitMcugServerRequest,
     },
     model::{ApiError, SavedInfo},
     state::Backend,
@@ -252,6 +253,17 @@ pub async fn submit_mcug_announcement(
 ) -> Result<McugSubmissionResult, ApiError> {
     let config_dir = backend.config_dir().to_owned();
     mcug_auth::submit_announcement(&config_dir, request)
+        .await
+        .map_err(map_error)
+}
+
+#[tauri::command]
+pub async fn submit_mcug_server(
+    backend: State<'_, Backend>,
+    request: SubmitMcugServerRequest,
+) -> Result<McugSubmissionResult, ApiError> {
+    let config_dir = backend.config_dir().to_owned();
+    mcug_auth::submit_server(&config_dir, request)
         .await
         .map_err(map_error)
 }

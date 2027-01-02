@@ -3,8 +3,9 @@ import banIcon from '../../assets/icons/ui/ban.svg';
 import checkIcon from '../../assets/icons/ui/check.svg';
 import chevronDownIcon from '../../assets/icons/ui/chevron-down.svg';
 import filterIcon from '../../assets/icons/ui/filter.svg';
+import searchIcon from '../../assets/icons/ui/search.svg';
 import trashIcon from '../../assets/icons/ui/trash.svg';
-import { AppInput } from '../../components/AppInput';
+import { AppSearchInput } from '../../components/AppInput';
 import SvgIcon from '../../components/SvgIcon';
 import { usePresence } from '../../shell/usePresence';
 import { useI18n } from '../../i18n';
@@ -124,19 +125,7 @@ function GameVersionFilterGroup({ versions, selected, onToggle }: GameVersionFil
             {expanded ? (
                 <div className="dl-gv-body">
                     <div className="dl-gv-search-wrap">
-                        <svg
-                            className="dl-gv-search-icon"
-                            viewBox="0 0 20 20"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                        >
-                            <circle cx="9" cy="9" r="5.5" />
-                            <path d="M13.5 13.5L17 17" />
-                        </svg>
+                        <SvgIcon src={searchIcon} className="dl-gv-search-icon" />
                         <input
                             type="text"
                             className="dl-gv-search"
@@ -262,7 +251,7 @@ export default function FilterPanel({
 
             {mounted ? (
                 <div className={`dl-filter-pop${closing ? ' is-closing' : ''}`}>
-                    <AppInput
+                    <AppSearchInput
                         placeholder={t('download.filters.searchNameDesc')}
                         value={railQuery}
                         onChange={(event) => onRailQueryChange(event.target.value)}

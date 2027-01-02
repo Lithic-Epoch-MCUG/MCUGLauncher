@@ -41,51 +41,68 @@
 
 .home-account-wrap {
   position: relative;
+  display: flex;
+  align-items: center;
   flex: none;
 }
 
 .home-avatar-btn {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 40px;
+  height: 40px;
   padding: 0;
-  border: 1px solid var(--app-line-2);
-  border-radius: calc(18px * var(--radius-scale));
-  background: var(--app-card);
+  border: 0;
+  border-radius: 9px;
+  corner-shape: round;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: 0 1px 4px rgb(15 23 42 / 14%);
   cursor: pointer;
   transition:
-    border-color 140ms ease,
-    background-color 140ms ease,
-    transform 100ms ease;
+    box-shadow 140ms ease,
+    transform 120ms ease;
 }
 
 .home-avatar-btn:hover,
 .home-avatar-btn.is-open {
-  border-color: var(--app-accent);
-  background: var(--app-accent-wash);
+  box-shadow: 0 3px 9px rgb(15 23 42 / 18%);
+  transform: translateY(-1px);
+}
+
+:root[data-theme="dark"] .home-avatar-btn {
+  box-shadow: 0 1px 6px rgb(0 0 0 / 34%);
+}
+
+:root[data-theme="dark"] .home-avatar-btn:hover,
+:root[data-theme="dark"] .home-avatar-btn.is-open {
+  box-shadow: 0 3px 10px rgb(0 0 0 / 44%);
 }
 
 .home-avatar-btn:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 .home-avatar-img {
   display: block;
-  width: 36px;
-  height: 36px;
-  border-radius: calc(12px * var(--radius-scale));
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  corner-shape: round;
   object-fit: cover;
+  image-rendering: pixelated;
 }
 
 .home-account-avatar {
   display: block;
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: calc(14px * var(--radius-scale));
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  corner-shape: round;
   object-fit: cover;
+  image-rendering: pixelated;
 }
 
 /* ---------- 中间：实例选择 + 点击下拉 ---------- */
@@ -439,6 +456,6 @@
 }
 
 .home-guide-dismiss-icon {
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
 }

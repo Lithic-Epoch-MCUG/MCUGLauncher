@@ -43,6 +43,11 @@
   height: 100%;
 }
 
+.shell-brand.is-mac-right {
+  width: auto;
+  padding: 0 12px 0 4px;
+}
+
 .shell-brand-icon {
   display: block;
   width: 26px;
@@ -72,6 +77,84 @@
   gap: 6px;
   height: 100%;
   padding-right: 8px;
+}
+
+/* macOS 纯几何扁平三键（无液态玻璃高光/渐变，严格 12px 实心圆 + 悬停几何符号） */
+.shell-win-controls.is-mac {
+  justify-content: center;
+  gap: 8px;
+  width: 68px;
+  padding-right: 0;
+}
+
+.shell-mac-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  corner-shape: round;
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 16%);
+  cursor: pointer;
+  transition: background-color 110ms ease, transform 90ms ease;
+}
+
+.shell-mac-btn:active {
+  transform: scale(0.92);
+}
+
+.shell-mac-btn.is-close {
+  background: #ff5f57;
+  color: rgb(77 0 0 / 82%);
+}
+
+.shell-mac-btn.is-close:active {
+  background: #df4740;
+}
+
+.shell-mac-btn.is-min {
+  background: #febc2e;
+  color: rgb(110 64 0 / 84%);
+}
+
+.shell-mac-btn.is-min:active {
+  background: #df9f1c;
+}
+
+.shell-mac-btn.is-max {
+  background: #28c840;
+  color: rgb(0 82 0 / 84%);
+}
+
+.shell-mac-btn.is-max:active {
+  background: #1ea833;
+}
+
+.shell-win-controls.is-mac.is-unfocused:not(:hover):not(:focus-within) .shell-mac-btn {
+  background: #d3d6dc;
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 10%);
+}
+
+:root[data-theme="dark"] .shell-win-controls.is-mac.is-unfocused:not(:hover):not(:focus-within) .shell-mac-btn {
+  background: #3d424d;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 8%);
+}
+
+.shell-mac-glyph {
+  display: block;
+  width: 9px;
+  height: 9px;
+  opacity: 0;
+  transition: opacity 90ms ease;
+  pointer-events: none;
+}
+
+.shell-win-controls.is-mac:hover .shell-mac-glyph,
+.shell-win-controls.is-mac:focus-within .shell-mac-glyph {
+  opacity: 1;
 }
 
 .shell-win-btn {

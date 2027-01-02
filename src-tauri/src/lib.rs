@@ -678,6 +678,10 @@ pub fn run() {
             commands::settings::save_settings,
             commands::settings::remove_game_root,
             commands::launch::scan_java,
+            commands::launch::get_java_versions,
+            commands::launch::set_java_version,
+            commands::launch::detect_java_runtime,
+            commands::launch::install_java_runtime,
             commands::settings::save_custom_sources,
             commands::settings::use_data_sources,
             commands::settings::test_data_source,
@@ -747,6 +751,7 @@ pub fn run() {
             commands::mcug_auth::act_mcug_friend,
             commands::mcug_auth::delete_mcug_friend,
             commands::mcug_auth::submit_mcug_announcement,
+            commands::mcug_auth::submit_mcug_server,
             commands::mcug_auth::submit_mcug_recommendation,
             commands::mcug_auth::submit_mcug_quote,
         ])

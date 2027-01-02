@@ -4,6 +4,7 @@ const HEAD_SIZE = 96;
 const HEAD_PIXEL_RATIO = 2;
 
 const avatarCache = new Map<string, string>();
+const flatAvatarCache = new Map<string, string>();
 let sharedViewer: SkinViewer | null = null;
 let webglUnavailable = false;
 let renderQueue: Promise<void> = Promise.resolve();
@@ -97,6 +98,59 @@ function renderFace2dFallback(skinSource: string): Promise<string> {
 /** 同步读取已缓存的 3D 头像 data URL（用于组件首帧无闪烁展示）。 */
 export function getCachedSkinHeadAvatar(skinSource: string): string | null {
   return avatarCache.get(skinSource) ?? null;
+}
+
+/** 同步读取已缓存的满铺 2D 像素头像 data URL。 */
+export function getCachedFlatSkinHeadAvatar(
+  skinSource: string,
+  hatMode: "flat" | "expanded" = "flat",
+): string | null {
+  return flatAvatarCache.get(`${skinSource}#${hatMode}`) ?? null;
+}
+
+/**
+ * 裁切皮肤正面 8×8 脸部与外层帽子并严格铺满画布（零透明边距）：
+ * - `flat`：帽子层 1:1 贴合里层（与 Modrinth 一致，默认）
+ * - `expanded`：帽子层按 Minecraft 9/8（1.125×）视差比例居中略微放大叠加
+ */
+export function renderFlatSkinHeadAvatar(
+  skinSource: string,
+  hatMode: "flat" | "expanded" = "flat",
+): Promise<string> {
+  const cacheKey = `${skinSource}#${hatMode}`;
+  const cached = flatAvatarCache.get(cacheKey);
+  if (cached) return Promise.resolve(cached);
+
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = () => {
+      const unit = Math.max(1, Math.floor(image.naturalWidth / 64));
+      const faceSize = 8 * unit;
+      const canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        reject(new Error("Canvas 2D context unavailable"));
+        return;
+      }
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(image, faceSize, faceSize, faceSize, faceSize, 0, 0, 64, 64);
+      if (image.naturalWidth >= 64 * unit && image.naturalHeight >= 32 * unit) {
+        if (hatMode === "expanded") {
+          ctx.drawImage(image, 40 * unit, faceSize, faceSize, faceSize, -4, -4, 72, 72);
+        } else {
+          ctx.drawImage(image, 40 * unit, faceSize, faceSize, faceSize, 0, 0, 64, 64);
+        }
+      }
+      const dataUrl = canvas.toDataURL("image/png");
+      flatAvatarCache.set(cacheKey, dataUrl);
+      resolve(dataUrl);
+    };
+    image.onerror = () => reject(new Error("Failed to load skin image"));
+    image.src = skinSource;
+  });
 }
 
 /**

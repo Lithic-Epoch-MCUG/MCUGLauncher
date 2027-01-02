@@ -61,6 +61,32 @@ function lookup(messages: Record<string, unknown>, key: string): string | undefi
     return typeof value === 'string' ? value : undefined;
 }
 
+function collectLeafKeys(node: Record<string, unknown>, prefix = ''): string[] {
+    const keys: string[] = [];
+    for (const [k, v] of Object.entries(node)) {
+        const path = prefix ? `${prefix}.${k}` : k;
+        if (typeof v === 'string') {
+            keys.push(path);
+        } else if (v && typeof v === 'object' && !Array.isArray(v)) {
+            keys.push(...collectLeafKeys(v as Record<string, unknown>, path));
+        }
+    }
+    return keys;
+}
+
+const BASELINE_MESSAGE_KEYS = collectLeafKeys(zhCN as unknown as Record<string, unknown>);
+
+/** 计算语言包相对内置简体中文基准键集的真实翻译完整度（0–100）。 */
+export function getLanguagePackCoverage(pack: LanguagePack): number {
+    if (BASELINE_MESSAGE_KEYS.length === 0 || pack.code === 'zh-CN') return 100;
+    let translated = 0;
+    for (const key of BASELINE_MESSAGE_KEYS) {
+        const val = lookup(pack.messages, key);
+        if (val !== undefined && val.trim().length > 0) translated += 1;
+    }
+    return Math.round((translated / BASELINE_MESSAGE_KEYS.length) * 100);
+}
+
 /** 支持 {name} 占位符；缺变量时保留原样，便于发现漏传 */
 function interpolate(template: string, vars?: Vars): string {
     if (!vars) return template;

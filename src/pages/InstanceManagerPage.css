@@ -170,9 +170,10 @@
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border: 1px solid var(--app-line);
-  border-radius: calc(14px * var(--radius-scale));
-  background: var(--app-card);
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--app-input-bg);
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -186,25 +187,35 @@
   height: 30px;
   padding: 0 13px;
   border: 0;
-  border-radius: calc(10px * var(--radius-scale));
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: var(--app-ink-2);
   font: inherit;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
 }
 
 .inst-lib-root-tab:hover:not(.is-active):not(:disabled) {
   color: var(--app-ink);
-  background: color-mix(in srgb, var(--app-ink) 5%, transparent);
 }
 
 .inst-lib-root-tab.is-active {
-  background: var(--app-accent-wash);
-  color: var(--app-accent-deep);
+  background: #ffffff;
+  color: var(--app-ink);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 9%);
+}
+
+:root[data-theme="dark"] .inst-lib-root-tab.is-active {
+  background: #38404e;
+  color: var(--app-ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 34%);
 }
 
 .inst-lib-root-add {
@@ -216,7 +227,8 @@
   margin-left: 2px;
   padding: 0;
   border: 0;
-  border-radius: calc(9px * var(--radius-scale));
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: var(--app-ink-3);
   font-size: 16px;
@@ -329,49 +341,10 @@
   flex-wrap: wrap;
 }
 
-.inst-lib-search {
-  flex: 1 1 260px;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 13px;
-  border: 1px solid transparent;
-  border-radius: calc(12px * var(--radius-scale));
-  background: var(--app-input-bg);
-  transition: border-color 140ms ease, background-color 140ms ease;
-}
-
-.inst-lib-search:focus-within {
-  border-color: var(--app-accent);
-  box-shadow: none;
-}
-
-.inst-lib-search-icon {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  color: var(--app-ink-3);
-}
-
-.inst-lib-search-input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--app-ink);
-  font: inherit;
-  font-size: 13px;
-  outline: none;
-}
-
-.inst-lib-search-input:focus-visible {
-  outline: none;
-}
-
-.inst-lib-search-input::placeholder {
-  color: var(--app-ink-3);
+.inst-lib-toolbar .inst-lib-search-box {
+  flex: 1 1 220px;
+  width: auto;
+  min-width: 160px;
 }
 
 .inst-lib-selects {

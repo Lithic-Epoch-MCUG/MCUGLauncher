@@ -1,4 +1,4 @@
-import { AppInput } from '../../components/AppInput';
+import { AppSearchInput } from '../../components/AppInput';
 import { useI18n } from '../../i18n';
 
 interface SearchRowProps {
@@ -13,7 +13,7 @@ export default function SearchRow({ placeholder, value, onChange, onSubmit }: Se
     const { t } = useI18n();
     return (
         <div className="dl-searchrow">
-            <AppInput
+            <AppSearchInput
                 className="dl-search-input"
                 placeholder={placeholder}
                 value={value}

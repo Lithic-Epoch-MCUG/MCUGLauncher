@@ -262,32 +262,35 @@
   gap: 4px;
 }
 
-/* 分段式选择器：深浅模式、主页按钮对齐 */
+/* 分段式选择器（去主题色胶囊风格） */
 .segmented {
   display: inline-flex;
   flex: none;
+  align-items: center;
   gap: 2px;
   padding: 3px;
-  border: 1px solid var(--app-line);
-  border-radius: calc(13px * var(--radius-scale));
-  background: var(--app-bg);
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--app-input-bg);
 }
 
 .segmented-option {
-  min-width: 76px;
   height: 28px;
-  padding: 0 12px;
+  padding: 0 13px;
   border: 0;
-  border-radius: calc(10px * var(--radius-scale));
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
-  color: var(--app-ink-3);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--app-ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color 120ms linear,
-    color 120ms linear;
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
 }
 
 .segmented-option:hover {
@@ -295,9 +298,15 @@
 }
 
 .segmented-option.is-selected {
-  background: var(--app-card);
-  color: var(--app-accent-deep);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+  background: #ffffff;
+  color: var(--app-ink);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 9%);
+}
+
+:root[data-theme="dark"] .segmented-option.is-selected {
+  background: #38404e;
+  color: var(--app-ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 34%);
 }
 
 /* 主题色圆形色板 */
@@ -663,7 +672,7 @@
 .log-box {
   min-height: 260px;
   max-height: 420px;
-  font-family: Consolas, 'Microsoft YaHei UI', monospace;
+  font-family: var(--font-mono);
   white-space: pre;
   resize: vertical;
 }
@@ -732,9 +741,48 @@
 .about-emblem.is-font {
   background: color-mix(in srgb, var(--app-ink) 8%, transparent);
   color: var(--app-ink);
-  font-family: "Minecraft Seven", var(--font-ui), monospace;
+  font-family: "MinecraftSeven", var(--font-ui), var(--font-mono);
   font-size: 13px;
   font-weight: 400;
+}
+
+.about-emblem.is-misans {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: #161616;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.about-emblem.is-misans .is-accent {
+  color: #1e6fff;
+}
+
+.about-emblem.is-maple {
+  background: #161513;
+  color: #e5c07b;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+:root[data-theme="dark"] .about-emblem.is-maple {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+}
+
+.about-emblem.is-oss {
+  background: color-mix(in srgb, var(--app-ink) 7%, transparent);
+  color: var(--app-ink-2);
+}
+
+.about-emblem.is-oss svg {
+  width: 17px;
+  height: 17px;
 }
 
 .about-loader-grid {
@@ -770,6 +818,21 @@
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1.35;
+}
+
+.about-row-name.is-font-misans {
+  font-family: var(--font-ui);
+}
+
+.about-row-name.is-font-maple {
+  font-family: var(--font-mono);
+}
+
+.about-row-name.is-font-m7 {
+  font-family: "MinecraftSeven", var(--font-ui), var(--font-mono);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
 }
 
 .about-badge {
@@ -881,7 +944,7 @@
   min-width: 112px;
   height: 30px;
   padding: 0 10px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -892,4 +955,181 @@
   border-color: var(--app-accent);
   color: var(--app-accent-deep);
   background: var(--app-accent-wash);
+}
+
+/* 设置二级界面进入/退出方向性过渡动画 */
+.settings-subpage-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 100%;
+}
+
+.settings-cards.is-fill-empty {
+  flex: 1 1 auto;
+  min-height: 100%;
+}
+
+.settings-subpage-stage.is-exit-push,
+.settings-subpage-stage.is-enter-push,
+.settings-subpage-stage.is-exit-pop,
+.settings-subpage-stage.is-enter-pop {
+  will-change: transform, opacity;
+}
+
+.settings-subpage-stage.is-exit-push {
+  pointer-events: none;
+  animation: settings-subpage-exit-push 120ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.settings-subpage-stage.is-enter-push {
+  animation: settings-subpage-enter-push 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.settings-subpage-stage.is-exit-pop {
+  pointer-events: none;
+  animation: settings-subpage-exit-pop 120ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.settings-subpage-stage.is-enter-pop {
+  animation: settings-subpage-enter-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes settings-subpage-exit-push {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+@keyframes settings-subpage-enter-push {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes settings-subpage-exit-pop {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+@keyframes settings-subpage-enter-pop {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* 设置二级界面返回顶栏与入口行 */
+.settings-subpage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px;
+}
+
+.settings-subpage-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-subpage-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+
+.settings-subpage-back-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.settings-subpage-title {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-subpage-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.settings-drill-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 12px;
+  font-size: 12px;
+}
+
+.settings-drill-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.settings-drill-summary {
+  color: var(--app-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.settings-drill-chevron {
+  width: 14px;
+  height: 14px;
+  color: var(--app-ink-3);
+  flex: none;
+}
+
+.plugin-multi-note {
+  color: var(--app-accent-deep);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.plugin-empty-state {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  padding: 24px 16px;
+  color: var(--app-ink-3);
+  font-size: 13px;
+  text-align: center;
 }

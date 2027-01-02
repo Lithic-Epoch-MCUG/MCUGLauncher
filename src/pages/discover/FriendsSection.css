@@ -8,9 +8,9 @@
   gap: 10px;
   min-height: 280px;
   padding: 28px 20px;
-  border: 1px solid var(--app-line);
+  border: 0;
   border-radius: calc(16px * var(--radius-scale));
-  background: var(--app-card);
+  background: var(--mcug-surface, #f5f6f8);
   text-align: center;
 }
 
@@ -94,41 +94,50 @@
 }
 
 .fr-tabs {
-  display: flex;
+  display: inline-flex;
+  align-self: flex-start;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--app-input-bg);
 }
 
 .fr-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 12px;
+  height: 28px;
+  padding: 0 13px;
   border: 0;
   border-radius: 999px;
-  background: var(--app-input-bg);
+  corner-shape: round;
+  background: transparent;
   color: var(--app-ink-2);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
 }
 
 .fr-tab:hover {
-  background: var(--app-input-bg-hover);
   color: var(--app-ink);
 }
 
 .fr-tab.is-active {
-  background: var(--app-accent-wash);
-  color: var(--app-accent-deep);
-  font-weight: 600;
+  background: #ffffff;
+  color: var(--app-ink);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 9%);
 }
 
 :root[data-theme="dark"] .fr-tab.is-active {
-  color: var(--app-accent);
+  background: #38404e;
+  color: var(--app-ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 34%);
 }
 
 .fr-badge-dot {
@@ -156,10 +165,15 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--app-line);
-  border-radius: calc(13px * var(--radius-scale));
-  background: var(--app-card);
+  padding: 11px 14px;
+  border: 0;
+  border-radius: calc(14px * var(--radius-scale));
+  background: var(--mcug-surface, #f5f6f8);
+  transition: background-color 120ms ease;
+}
+
+.fr-row:hover {
+  background: var(--mcug-surface-hover, #eceff3);
 }
 
 .fr-avatar-wrap {

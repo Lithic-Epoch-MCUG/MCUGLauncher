@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { listContentVersions } from '../../api/commands/content';
 import downloadIcon from '../../assets/icons/ui/download.svg';
+import searchIcon from '../../assets/icons/ui/search.svg';
 import SvgIcon from '../../components/SvgIcon';
 import {
     filterVersionsForInstance,
@@ -232,29 +233,7 @@ export default function AddToInstanceDialog({
 
                 <div className="dl-ai-body">
                     <div className="dl-gv-search-wrap dl-ai-search-wrap">
-                        <svg
-                            className="dl-gv-search-icon"
-                            viewBox="0 0 16 16"
-                            width="13"
-                            height="13"
-                            aria-hidden="true"
-                        >
-                            <circle
-                                cx="7"
-                                cy="7"
-                                r="4.5"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.5"
-                            />
-                            <path
-                                d="M10.4 10.4L13.5 13.5"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.5"
-                                strokeLinecap="round"
-                            />
-                        </svg>
+                        <SvgIcon src={searchIcon} className="dl-gv-search-icon" />
                         <input
                             type="search"
                             className="dl-gv-search"

@@ -1,15 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  getCachedJava,
-  saveSettings as saveSettingsCommand,
-  scanJava as scanJavaCommand,
-} from "../../api/commands/settings";
+import { saveSettings as saveSettingsCommand } from "../../api/commands/settings";
 import { AppInput } from "../../components/AppInput";
 import { LIMITS } from "../../constants";
-import { cleanJavaPath } from "../../shell/javaDisplayPreference";
 import { useI18n } from "../../i18n";
 import type { AppSettingsPatch } from "@mcugl/plugin-sdk/generated";
-import JavaListPicker from "./JavaListPicker";
 import SettingRow from "./SettingRow";
 import SettingsCard from "./SettingsCard";
 import { useSettingsData } from "./SettingsData";
@@ -19,12 +13,11 @@ interface LaunchSettingsProps {
   active: boolean;
 }
 
-/** 启动：Java 列表、内存与分辨率，全部更改即刻保存。 */
+/** 启动：内存、分辨率与启动默认选项，全部更改即刻保存。 */
 export default function LaunchSettings({ active }: LaunchSettingsProps) {
   const { settings, resourceVersions, refreshSettingsResources } = useSettingsData();
   const { say } = useSettingsStatus();
   const { t } = useI18n();
-  const [java, setJava] = useState("");
   const [ram, setRam] = useState("4096");
   const [width, setWidth] = useState("1280");
   const [height, setHeight] = useState("720");
@@ -37,15 +30,8 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const debounceTimerRef = useRef<number | null>(null);
 
-  const [javaItems, setJavaItems] = useState<Awaited<ReturnType<typeof scanJavaCommand>>>(
-    () => getCachedJava() ?? [],
-  );
-  const [javaScanning, setJavaScanning] = useState(false);
-  const [javaScannedOnce, setJavaScannedOnce] = useState(false);
-
   useEffect(() => {
     if (hydrated) return;
-    setJava(cleanJavaPath(settings.java));
     setRam(String(settings.ram));
     setWidth(String(settings.width));
     setHeight(String(settings.height));
@@ -63,49 +49,18 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
     [],
   );
 
-  const scanJava = async (refresh = false) => {
-    setJavaScanning(true);
-    try {
-      const found = await scanJavaCommand(refresh);
-      setJavaItems(found);
-      if (refresh) {
-        say(
-          "launch:java",
-          found.length === 0
-            ? t("settings.launch.javaNotFound")
-            : t("settings.launch.javaFoundCount", { count: found.length }),
-        );
-      }
-    } catch (error) {
-      say("launch:java", error instanceof Error ? error.message : t("settings.launch.javaScanFailed"));
-    } finally {
-      setJavaScanning(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!active || javaScannedOnce) return;
-    setJavaScannedOnce(true);
-    void scanJava(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, javaScannedOnce]);
-
   if (!active) return null;
 
   /** 串行提交设置补丁，防止快速连续切换时触发版本号冲突。 */
-  const persistSettings = (
-    channel: "launch:settings" | "launch:java",
-    patch: AppSettingsPatch,
-    successMessage?: string,
-  ) => {
+  const persistSettings = (patch: AppSettingsPatch, successMessage?: string) => {
     saveChainRef.current = saveChainRef.current.then(async () => {
       try {
         const result = await saveSettingsCommand(patch, revisionRef.current);
         revisionRef.current += 1;
         await refreshSettingsResources(result.changed);
-        if (successMessage) say(channel, successMessage);
+        if (successMessage) say("launch:settings", successMessage);
       } catch (error) {
-        say(channel, error instanceof Error ? error.message : t("settings.launch.saveFailed"));
+        say("launch:settings", error instanceof Error ? error.message : t("settings.launch.saveFailed"));
       }
     });
     return saveChainRef.current;
@@ -120,7 +75,7 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
       return;
     }
     if (value === settings.ram) return;
-    void persistSettings("launch:settings", { ram: value });
+    void persistSettings({ ram: value });
   };
 
   const commitSize = (rawW: string, rawH: string, announceError = true) => {
@@ -128,18 +83,24 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
     const h = Number.parseInt(rawH, 10);
     if (!Number.isFinite(w) || w < LIMITS.windowWidthMin || w > LIMITS.windowWidthMax) {
       if (announceError) {
-        say("launch:settings", t("settings.launch.widthRangeError", { min: LIMITS.windowWidthMin, max: LIMITS.windowWidthMax }));
+        say(
+          "launch:settings",
+          t("settings.launch.widthRangeError", { min: LIMITS.windowWidthMin, max: LIMITS.windowWidthMax }),
+        );
       }
       return;
     }
     if (!Number.isFinite(h) || h < LIMITS.windowHeightMin || h > LIMITS.windowHeightMax) {
       if (announceError) {
-        say("launch:settings", t("settings.launch.heightRangeError", { min: LIMITS.windowHeightMin, max: LIMITS.windowHeightMax }));
+        say(
+          "launch:settings",
+          t("settings.launch.heightRangeError", { min: LIMITS.windowHeightMin, max: LIMITS.windowHeightMax }),
+        );
       }
       return;
     }
     if (w === settings.width && h === settings.height) return;
-    void persistSettings("launch:settings", { width: w, height: h });
+    void persistSettings({ width: w, height: h });
   };
 
   const scheduleCommit = (fn: () => void) => {
@@ -152,33 +113,9 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
     }, 450);
   };
 
-  const handleSelectJava = (nextPath: string) => {
-    const cleaned = cleanJavaPath(nextPath);
-    setJava(cleaned);
-    void persistSettings(
-      "launch:java",
-      { java: cleaned },
-      cleaned ? t("settings.launch.javaSwitched") : t("settings.launch.javaRestoredAuto"),
-    );
-  };
-
   return (
     <div className="settings-cards">
       <SettingsCard title={t("settings.launch.cardTitle")}>
-        <SettingRow
-          title={t("settings.launch.javaList")}
-          control={
-            <JavaListPicker
-              value={java}
-              scannedItems={javaItems}
-              scanning={javaScanning}
-              onSelect={handleSelectJava}
-              onRescan={() => void scanJava(true)}
-              onMessage={(msg) => say("launch:java", msg)}
-            />
-          }
-        />
-
         <SettingRow
           title={t("settings.launch.autoMemory")}
           control={
@@ -191,7 +128,7 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
               onClick={() => {
                 const next = !autoMemory;
                 setAutoMemory(next);
-                void persistSettings("launch:settings", { autoMemory: next });
+                void persistSettings({ autoMemory: next });
               }}
             >
               <span className="switch-thumb" />
@@ -284,7 +221,7 @@ export default function LaunchSettings({ active }: LaunchSettingsProps) {
               onClick={() => {
                 const next = !autoChinese;
                 setAutoChinese(next);
-                void persistSettings("launch:settings", { autoChinese: next });
+                void persistSettings({ autoChinese: next });
               }}
             >
               <span className="switch-thumb" />

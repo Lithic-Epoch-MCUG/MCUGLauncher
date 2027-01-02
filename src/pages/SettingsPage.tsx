@@ -10,9 +10,12 @@ import CommunityManagementSettings from "./settings/CommunityManagementSettings"
 import DeveloperSettings from "./settings/DeveloperSettings";
 import DownloadSettings from "./settings/DownloadSettings";
 import ExtensionsSettings from "./settings/ExtensionsSettings";
+import JavaSettings from "./settings/JavaSettings";
+import LanguageSettings from "./settings/LanguageSettings";
 import LaunchSettings from "./settings/LaunchSettings";
 import MaintenanceSettings from "./settings/MaintenanceSettings";
 import McugAccountSettings from "./settings/McugAccountSettings";
+import ThemeSettings from "./settings/ThemeSettings";
 import { SettingsDataProvider } from "./settings/SettingsData";
 import navAbout from "../assets/icons/nav/nav-about.svg";
 import navAccount from "../assets/icons/nav/nav-account.svg";
@@ -21,17 +24,23 @@ import navAppearance from "../assets/icons/nav/nav-appearance.svg";
 import navDeveloper from "../assets/icons/nav/nav-developer.svg";
 import navDownload from "../assets/icons/nav/nav-download.svg";
 import navExtensions from "../assets/icons/nav/nav-extensions.svg";
+import navJava from "../assets/icons/nav/nav-java.svg";
+import navLanguage from "../assets/icons/nav/nav-language.svg";
 import navLaunch from "../assets/icons/nav/nav-launch.svg";
 import navRecovery from "../assets/icons/nav/nav-recovery.svg";
+import navTheme from "../assets/icons/nav/nav-theme.svg";
 import "./SettingsPage.css";
 
 export type SettingsSectionKey =
+  | "theme"
+  | "appearance"
+  | "language"
   | "mcugAccount"
   | "launch"
+  | "java"
   | "download"
   | "extensions"
   | "communityManage"
-  | "appearance"
   | "maintenance"
   | "developer"
   | "about";
@@ -73,10 +82,18 @@ export default function SettingsPage({
   const navGroups = useMemo<NavGroup[]>(
     () => [
       {
+        title: t("settings.navGroups.appearance"),
+        items: [
+          { key: "theme", label: t("settings.sections.theme"), icon: navTheme },
+          { key: "appearance", label: t("settings.sections.appearance"), icon: navAppearance },
+          { key: "language", label: t("settings.sections.language"), icon: navLanguage },
+        ],
+      },
+      {
         title: t("settings.navGroups.preferences"),
         items: [
-          { key: "appearance", label: t("settings.sections.appearance"), icon: navAppearance },
           { key: "launch", label: t("settings.sections.launch"), icon: navLaunch },
+          { key: "java", label: t("settings.sections.java"), icon: navJava },
           { key: "download", label: t("settings.sections.download"), icon: navDownload },
           { key: "extensions", label: t("settings.sections.extensions"), icon: navExtensions },
         ],
@@ -126,12 +143,15 @@ export default function SettingsPage({
           <>
             <McugAccountSettings active={shown === "mcugAccount"} />
             <LaunchSettings active={shown === "launch"} />
+            <JavaSettings active={shown === "java"} />
             <DownloadSettings active={shown === "download"} />
             <ExtensionsSettings active={shown === "extensions"} />
             {isAdmin ? (
               <CommunityManagementSettings active={shown === "communityManage"} />
             ) : null}
+            <ThemeSettings active={shown === "theme"} />
             <AppearanceSettings active={shown === "appearance"} />
+            <LanguageSettings active={shown === "language"} />
             <MaintenanceSettings active={shown === "maintenance"} />
             <DeveloperSettings active={shown === "developer"} />
             <AboutSettings active={shown === "about"} />

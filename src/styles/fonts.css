@@ -1,0 +1,33 @@
+/* 内置全量可变字体（WOFF2 无损压缩）：UI 正文 MiSans VF + 等宽 Maple Mono Normal VF */
+
+@font-face {
+  font-family: "MiSans VF";
+  src: url("../assets/fonts/MiSansVF.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Maple Mono Normal VF";
+  src: url("../assets/fonts/MapleMonoNormal-VF.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Maple Mono Normal VF";
+  src: url("../assets/fonts/MapleMonoNormal-Italic-VF.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "MinecraftSeven";
+  src: url("../assets/fonts/Minecraft-Seven_v2.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}

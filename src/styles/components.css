@@ -425,7 +425,7 @@
   height: 21px;
   padding: 0 6px;
   border-radius: calc(6px * var(--radius-scale));
-  font-family: ui-monospace, "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1;
@@ -573,6 +573,63 @@ textarea.input {
   height: auto;
   padding: 8px 10px;
   resize: vertical;
+}
+
+/* 统一带左侧搜索图标的输入框（沿用 .input 视觉） */
+.app-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.app-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  width: 15px;
+  height: 15px;
+  transform: translateY(-50%);
+  color: var(--app-ink-3);
+  pointer-events: none;
+}
+
+.input.app-search-input {
+  width: 100%;
+  padding-left: 33px;
+}
+
+.input.app-search-input.has-clear {
+  padding-right: 30px;
+}
+
+.app-search-clear {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  corner-shape: round;
+  background: transparent;
+  color: var(--app-ink-3);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.app-search-clear:hover {
+  background: rgb(128 140 156 / 14%);
+  color: var(--app-ink);
+}
+
+.app-search-clear-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .field {

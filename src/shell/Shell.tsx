@@ -1,7 +1,7 @@
 import { DependencyCheckProvider } from "./DependencyCheck";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "../api/invoke";
-import { appWindow, mainWindowAcceptsPackDrops, openPackImportWindow, sendWindowsFileDrop } from "../api/window";
+import { mainWindowAcceptsPackDrops, openPackImportWindow, sendWindowsFileDrop } from "../api/window";
 import PackImport from "./PackImport";
 import type { PendingExternalSource } from "../pages/AccountPage";
 import { hasPotentialUriDrop, parseAuthlibInjectorDrop } from "../utils/yggdrasilDrop";
@@ -15,10 +15,6 @@ import instancesIcon from "../assets/icons/capsule/InstancesIcon.svg";
 import launchIcon from "../assets/icons/capsule/LaunchIcon.svg";
 import settingsIcon from "../assets/icons/capsule/SettingsIcon.svg";
 import cubeIcon from "../assets/icons/ui/cube.svg";
-import winCloseIcon from "../assets/icons/ui/win-close.svg";
-import winMaximizeIcon from "../assets/icons/ui/win-maximize.svg";
-import winMinimizeIcon from "../assets/icons/ui/win-minimize.svg";
-import winRestoreIcon from "../assets/icons/ui/win-restore.svg";
 import AccountPage from "../pages/AccountPage";
 import DiscoverPage, { type DiscoverSectionKey } from "../pages/DiscoverPage";
 import DownloadPage from "../pages/DownloadPage";
@@ -29,6 +25,7 @@ import SettingsPage, { type SettingsSectionKey } from "../pages/SettingsPage";
 import { PluginMountView, usePluginExtensions } from "../state/pluginExtensions";
 import McugAccountButton from "./McugAccountButton";
 import TopStatus from "./TopStatusButtons";
+import { useWindowChrome, WindowControls, windowDragProps } from "./WindowControls";
 import { useLauncherCore } from "../state/launcher";
 import { useI18n } from "../i18n";
 import { NavigationContext, type DownloadDetailTarget } from "./navigation";
@@ -72,30 +69,9 @@ export default function Shell() {
   const [pendingExternalSource, setPendingExternalSource] = useState<PendingExternalSource | null>(null);
   const [dragKind, setDragKind] = useState<"pack" | null>(null);
   const [packImportOpen, setPackImportOpen] = useState(false);
-  const [maximized, setMaximized] = useState(false);
+  const { style: windowControlsStyle, maximized, focused: windowFocused } = useWindowChrome();
   const dragDepthRef = useRef(0);
   const openingPackWindow = useRef(false);
-
-  useEffect(() => {
-    let alive = true;
-    let unlisten: (() => void) | undefined;
-    const syncMaximized = () => {
-      void appWindow.isMaximized().then((value) => {
-        if (!alive) return;
-        setMaximized(value);
-        document.documentElement.dataset.windowMaximized = value ? "true" : "false";
-      });
-    };
-    syncMaximized();
-    void appWindow.onResized(syncMaximized).then((fn) => {
-      if (alive) unlisten = fn;
-      else fn();
-    });
-    return () => {
-      alive = false;
-      unlisten?.();
-    };
-  }, []);
 
   // 页面切换的淡出淡入：page 是选中态，shown 是正在渲染的页
   const [shown, setShown] = useState<PageKey>("home");
@@ -383,56 +359,27 @@ export default function Shell() {
           onQueued={() => void refreshTasks().catch(() => {})}
         />
 
-        {/* 顶部全宽自绘标题栏：最左侧默认图标 + 中间拖拽区 + 右侧状态入口与自绘三键 */}
-        <header className="shell-topbar">
-          <div
-            className="shell-brand"
-            data-tauri-drag-region
-            onMouseDown={(event) => {
-              if (event.button === 0 && event.detail === 1) void appWindow.startDragging();
-            }}
-            onDoubleClick={() => void appWindow.toggleMaximize()}
-          >
-            <img src={appLogo} alt="MCUG Launcher" className="shell-brand-icon" draggable={false} />
-          </div>
+        {/* 顶部全宽自绘标题栏：支持 Windows（右侧线性图标）与 macOS（左侧纯几何扁平交通灯）切换 */}
+        <header className={`shell-topbar${windowControlsStyle === "mac" ? " is-mac-controls" : ""}`}>
+          {windowControlsStyle === "mac" ? (
+            <WindowControls style="mac" maximized={maximized} focused={windowFocused} />
+          ) : (
+            <div className="shell-brand" {...windowDragProps}>
+              <img src={appLogo} alt="MCUG Launcher" className="shell-brand-icon" draggable={false} />
+            </div>
+          )}
 
-          <div
-            className="shell-drag-region"
-            data-tauri-drag-region
-            onMouseDown={(event) => {
-              if (event.button === 0 && event.detail === 1) void appWindow.startDragging();
-            }}
-            onDoubleClick={() => void appWindow.toggleMaximize()}
-          />
+          <div className="shell-drag-region" {...windowDragProps} />
 
           <div className="shell-topbar-actions">
             <TopStatus />
-            <div className="shell-win-controls" aria-label={t("shell.windowControls")}>
-              <button
-                type="button"
-                className="shell-win-btn"
-                aria-label={t("shell.minimize")}
-                onClick={() => void appWindow.minimize()}
-              >
-                <SvgIcon src={winMinimizeIcon} className="shell-win-icon" />
-              </button>
-              <button
-                type="button"
-                className="shell-win-btn"
-                aria-label={maximized ? t("shell.restore") : t("shell.maximize")}
-                onClick={() => void appWindow.toggleMaximize()}
-              >
-                <SvgIcon src={maximized ? winRestoreIcon : winMaximizeIcon} className="shell-win-icon" />
-              </button>
-              <button
-                type="button"
-                className="shell-win-btn is-close"
-                aria-label={t("shell.closeWindow")}
-                onClick={() => void appWindow.close()}
-              >
-                <SvgIcon src={winCloseIcon} className="shell-win-icon" />
-              </button>
-            </div>
+            {windowControlsStyle === "win" ? (
+              <WindowControls style="win" maximized={maximized} focused={windowFocused} />
+            ) : (
+              <div className="shell-brand is-mac-right" {...windowDragProps}>
+                <img src={appLogo} alt="MCUG Launcher" className="shell-brand-icon" draggable={false} />
+              </div>
+            )}
           </div>
         </header>
 

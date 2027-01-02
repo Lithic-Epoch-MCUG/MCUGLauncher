@@ -96,7 +96,7 @@
   border-radius: calc(5px * var(--radius-scale));
   background: rgb(20 30 42 / 7%);
   color: var(--app-ink);
-  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
 }
 

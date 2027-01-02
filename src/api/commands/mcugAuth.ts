@@ -10,6 +10,7 @@ import type {
   SubmitMcugAnnouncementRequest,
   SubmitMcugQuoteRequest,
   SubmitMcugRecommendationRequest,
+  SubmitMcugServerRequest,
 } from "@mcugl/plugin-sdk";
 import type { SavedInfo } from "../../types/launcher";
 import { call } from "../invoke";
@@ -26,6 +27,7 @@ export type {
   SubmitMcugAnnouncementRequest,
   SubmitMcugQuoteRequest,
   SubmitMcugRecommendationRequest,
+  SubmitMcugServerRequest,
 };
 
 export const getMcugAccount = (refresh = false) =>
@@ -80,6 +82,9 @@ export const deleteMcugFriend = (friendshipId: string) =>
 
 export const submitMcugAnnouncement = (request: SubmitMcugAnnouncementRequest) =>
   call<McugSubmissionResult>("submit_mcug_announcement", { request });
+
+export const submitMcugServer = (request: SubmitMcugServerRequest) =>
+  call<McugSubmissionResult>("submit_mcug_server", { request });
 
 export const submitMcugRecommendation = (request: SubmitMcugRecommendationRequest) =>
   call<McugSubmissionResult>("submit_mcug_recommendation", { request });

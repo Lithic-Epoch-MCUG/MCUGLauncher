@@ -169,7 +169,7 @@ const DEMO_METHODS = [
   "select_account", "forget_account", "save_settings", "toggle_bookmark",
   "toggle_mod", "delete_mod", "launch_game", "launch_to_server", "stop_game", "task_action",
   "save_server", "delete_server", "ping_server", "start_login", "get_login_session",
-  "select_login_profile", "cancel_login", "scan_java", "verify_key", "test_data_source",
+  "select_login_profile", "cancel_login", "scan_java", "get_java_versions", "set_java_version", "detect_java_runtime", "install_java_runtime", "verify_key", "test_data_source",
   "list_vanilla_versions", "list_loaders", "search_content", "list_content_versions",
   "check_updates", "preview_updates", "apply_updates", "open_folder", "read_log", "pick_file", "pick_folder", "pick_save", "reset_window",
   "backup_saves", "list_instance_saves", "list_save_backups", "restore_save", "queue_content_version", "preview_pack", "confirm_pack",
@@ -190,6 +190,7 @@ const DEMO_METHODS = [
   "act_mcug_friend",
   "delete_mcug_friend",
   "submit_mcug_announcement",
+  "submit_mcug_server",
   "submit_mcug_recommendation",
   "submit_mcug_quote",
 ];
@@ -238,6 +239,7 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
     case "act_mcug_friend":
     case "delete_mcug_friend":
     case "submit_mcug_announcement":
+    case "submit_mcug_server":
     case "submit_mcug_recommendation":
     case "submit_mcug_quote":
       throw new DemoApiError("演示模式不支持连接 MCUG 官网服务，请在桌面端测试。");
@@ -534,10 +536,33 @@ export async function demoInvoke<T>(command: string, args?: Record<string, unkno
 
     case "scan_java": {
       const java: JavaInfo[] = [
-        { path: state.settings.java, major: 21, arch: "x64", vendor: "Eclipse Adoptium", error: "" },
+        { path: state.settings.java || "C:\\Program Files\\Java\\jdk-25\\bin\\javaw.exe", major: 25, arch: "x64", vendor: "Azul Systems", error: "" },
         { path: "C:\\Program Files\\Java\\jdk-17\\bin\\javaw.exe", major: 17, arch: "x64", vendor: "Microsoft", error: "" },
       ];
       return java as T;
+    }
+    case "get_java_versions":
+      return {
+        "25": state.settings.java || "C:\\Program Files\\Java\\jdk-25\\bin\\javaw.exe",
+        "17": "C:\\Program Files\\Java\\jdk-17\\bin\\javaw.exe",
+      } as T;
+    case "set_java_version":
+      return saved("演示模式：已保存 Java 路径") as T;
+    case "detect_java_runtime": {
+      const p = text(args, "path");
+      const m = p.match(/(\d+)/);
+      const major = m ? Number.parseInt(m[1], 10) : 21;
+      return { path: p, major, arch: "x64", vendor: "Demo", error: p ? "" : "未指定 Java 路径。" } as T;
+    }
+    case "install_java_runtime": {
+      const major = Number(args?.major ?? 21);
+      return {
+        path: `C:\\Users\\Demo\\AppData\\Roaming\\MCUGLauncher\\runtime\\java-runtimes\\java-${major}\\bin\\javaw.exe`,
+        major,
+        arch: "x64",
+        vendor: "Microsoft",
+        error: "",
+      } as T;
     }
     case "verify_key":
       return { role: "admin", ok: true, message: "演示模式：密钥校验一律通过" } as T;

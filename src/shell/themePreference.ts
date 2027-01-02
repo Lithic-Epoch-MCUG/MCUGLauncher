@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { broadcastThemePreference, listenThemePreference } from "../api/window";
 
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
@@ -231,6 +232,16 @@ export function initThemePreference(): void {
         listeners.forEach((listener) => listener());
       }
     });
+    window.addEventListener("storage", (event) => {
+      if (event.key === MODE_KEY || event.key === ACCENT_KEY || event.key === null) {
+        applyThemePreference();
+        listeners.forEach((listener) => listener());
+      }
+    });
+    void listenThemePreference(() => {
+      applyThemePreference();
+      listeners.forEach((listener) => listener());
+    });
   }
 }
 
@@ -238,6 +249,7 @@ export function setThemeMode(mode: ThemeMode): void {
   window.localStorage.setItem(MODE_KEY, mode);
   applyThemePreference();
   listeners.forEach((listener) => listener());
+  broadcastThemePreference();
 }
 
 export function setAccentId(id: string): void {
@@ -245,6 +257,7 @@ export function setAccentId(id: string): void {
   window.localStorage.setItem(ACCENT_KEY, id);
   applyThemePreference();
   listeners.forEach((listener) => listener());
+  broadcastThemePreference();
 }
 
 export function useThemeMode(): ThemeMode {

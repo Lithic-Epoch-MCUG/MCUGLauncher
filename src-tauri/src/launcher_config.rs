@@ -43,6 +43,9 @@ pub(crate) struct LauncherConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_account_id: Option<String>,
     pub java: String,
+    /// 按 Java 主版本配置的优先路径（如 25 / 21 / 17 / 8），启动游戏时按所需主版本优先选用。
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub java_versions: std::collections::BTreeMap<u32, String>,
     pub width: i32,
     pub height: i32,
     pub ram: i32,
@@ -94,6 +97,7 @@ impl Default for LauncherConfig {
             selected_instance_id: None,
             active_account_id: None,
             java: String::new(),
+            java_versions: Default::default(),
             width: 1280,
             height: 720,
             ram: 8192,

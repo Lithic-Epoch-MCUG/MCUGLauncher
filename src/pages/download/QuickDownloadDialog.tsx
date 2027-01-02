@@ -6,6 +6,7 @@ import SvgIcon from '../../components/SvgIcon';
 import checkIcon from '../../assets/icons/ui/check.svg';
 import closeIcon from '../../assets/icons/ui/close.svg';
 import downloadIcon from '../../assets/icons/ui/download.svg';
+import searchIcon from '../../assets/icons/ui/search.svg';
 import {
     filterVersionsForInstance,
     pickPreferredVersion,
@@ -786,19 +787,7 @@ export default function QuickDownloadDialog({
                                         >
                                             <div className="dl-gv-body">
                                                 <div className="dl-gv-search-wrap">
-                                                    <svg
-                                                        className="dl-gv-search-icon"
-                                                        viewBox="0 0 20 20"
-                                                        fill="none"
-                                                        stroke="currentColor"
-                                                        strokeWidth="1.8"
-                                                        strokeLinecap="round"
-                                                        strokeLinejoin="round"
-                                                        aria-hidden="true"
-                                                    >
-                                                        <circle cx="9" cy="9" r="5.5" />
-                                                        <path d="M13.5 13.5L17 17" />
-                                                    </svg>
+                                                    <SvgIcon src={searchIcon} className="dl-gv-search-icon" />
                                                     <input
                                                         type="text"
                                                         className="dl-gv-search"

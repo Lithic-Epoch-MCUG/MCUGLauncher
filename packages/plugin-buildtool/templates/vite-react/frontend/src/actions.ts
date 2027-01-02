@@ -232,6 +232,34 @@ export const ACTIONS: Action[] = [
     fields: [],
   },
   {
+    id: "get_java_versions",
+    command: "get_java_versions",
+    group: "instances",
+    title: "读取按版本配置的 Java 路径",
+    fields: [],
+  },
+  {
+    id: "set_java_version",
+    command: "set_java_version",
+    group: "instances",
+    title: "设置指定主版本的 Java 路径",
+    fields: [text("major", "major", "21"), text("path", "path")],
+  },
+  {
+    id: "detect_java_runtime",
+    command: "detect_java_runtime",
+    group: "instances",
+    title: "校验指定路径的 Java 运行时",
+    fields: [text("path", "path")],
+  },
+  {
+    id: "install_java_runtime",
+    command: "install_java_runtime",
+    group: "instances",
+    title: "安装指定主版本的官方 Java 运行时",
+    fields: [text("major", "major", "21")],
+  },
+  {
     id: "read_launch_options",
     command: "read_launch_options",
     group: "instances",
@@ -874,6 +902,13 @@ export const ACTIONS: Action[] = [
     group: "content",
     title: "投稿 MCUG 社区公告",
     fields: [json("request", "request（JSON）", '{"title":"测试公告","content":"正文"}')],
+  },
+  {
+    id: "submit_mcug_server",
+    command: "submit_mcug_server",
+    group: "content",
+    title: "投稿 MCUG 社团服务器",
+    fields: [json("request", "request（JSON）", '{"name":"示例服","version":"1.21.4","summary":"玩法简介"}')],
   },
   {
     id: "submit_mcug_recommendation",

@@ -206,20 +206,18 @@
   color: var(--app-accent-deep);
 }
 
-/* ---------- 胶囊导航栏 ---------- */
+/* ---------- 胶囊导航栏（去主题色全胶囊分段风格） ---------- */
 
 .dl-mr-tabs {
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  gap: 4px;
-  padding: 4px;
+  gap: 2px;
+  padding: 3px;
+  border: 0;
   border-radius: 999px;
-  background-color: var(--app-glass);
-  background-image: var(--app-glass-grain);
-  background-size: 160px 160px;
-  backdrop-filter: var(--app-glass-blur);
-  box-shadow: var(--shadow-card);
+  corner-shape: round;
+  background: var(--app-input-bg);
 }
 
 .dl-mr-tab {
@@ -227,33 +225,42 @@
   align-items: center;
   gap: 6px;
   height: 30px;
-  padding: 0 14px;
+  padding: 0 13px;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: var(--app-ink-2);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   transition:
     background-color 140ms ease,
-    color 140ms ease;
+    color 140ms ease,
+    box-shadow 140ms ease;
 }
 
 .dl-mr-tab:hover:not(.is-active) {
-  background: rgb(128 140 156 / 12%);
   color: var(--app-ink);
 }
 
 .dl-mr-tab.is-active {
-  background: var(--app-accent);
-  color: #ffffff;
+  background: #ffffff;
+  color: var(--app-ink);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 9%);
+}
+
+:root[data-theme="dark"] .dl-mr-tab.is-active {
+  background: #38404e;
+  color: var(--app-ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 34%);
 }
 
 .dl-mr-tab-count {
   padding: 0 6px;
   border-radius: 999px;
-  background: rgb(128 140 156 / 16%);
+  corner-shape: round;
+  background: color-mix(in srgb, var(--app-ink) 9%, transparent);
   color: var(--app-ink-3);
   font-size: 10.5px;
   font-weight: 600;
@@ -261,8 +268,13 @@
 }
 
 .dl-mr-tab.is-active .dl-mr-tab-count {
-  background: rgb(255 255 255 / 22%);
-  color: #ffffff;
+  background: var(--app-input-bg);
+  color: var(--app-ink-2);
+}
+
+:root[data-theme="dark"] .dl-mr-tab.is-active .dl-mr-tab-count {
+  background: color-mix(in srgb, var(--app-ink) 12%, transparent);
+  color: var(--app-ink-2);
 }
 
 /* ---------- 双栏主体（基于 @container 自适应窗口宽度） ---------- */
@@ -597,7 +609,7 @@
   background: rgb(20 30 42 / 5%);
   color: var(--app-ink-2);
   font-size: 11px;
-  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-family: var(--font-mono);
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }

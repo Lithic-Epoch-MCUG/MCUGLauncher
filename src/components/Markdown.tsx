@@ -2,12 +2,51 @@ import type { ReactNode } from "react";
 import { openExternalUrl } from "../api/shellBridge";
 import "./Markdown.css";
 
+export interface MarkdownHeading {
+  id: string;
+  level: 1 | 2 | 3;
+  text: string;
+}
+
 interface MarkdownProps {
   text: string;
+  variant?: "default" | "article";
 }
 
 function isSafeHttpUrl(url: string): boolean {
   return /^https?:\/\//i.test(url.trim());
+}
+
+/** 剥离标题里的行内 Markdown 符号，便于目录（TOC）干净显示。 */
+function stripInlineMarkup(raw: string): string {
+  return raw
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .trim();
+}
+
+/** 提取正文中的各级标题，生成与 `<Markdown />` 渲染一致的锚点 ID。 */
+export function extractMarkdownHeadings(text: string): MarkdownHeading[] {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const headings: MarkdownHeading[] = [];
+  let headingIdx = 0;
+
+  for (const line of lines) {
+    if (line.startsWith("### ")) {
+      const label = stripInlineMarkup(line.slice(4));
+      if (label) headings.push({ id: `md-h-${headingIdx++}`, level: 3, text: label });
+    } else if (line.startsWith("## ")) {
+      const label = stripInlineMarkup(line.slice(3));
+      if (label) headings.push({ id: `md-h-${headingIdx++}`, level: 2, text: label });
+    } else if (line.startsWith("# ")) {
+      const label = stripInlineMarkup(line.slice(2));
+      if (label) headings.push({ id: `md-h-${headingIdx++}`, level: 1, text: label });
+    }
+  }
+  return headings;
 }
 
 /** 解析行内 Markdown：图片、外链、加粗、斜体与行内代码。 */
@@ -67,11 +106,12 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
-/** 轻量 Markdown 渲染：标题、列表、引用、图片、链接与行内样式，供社区公告展示使用。 */
-export default function Markdown({ text }: MarkdownProps) {
+/** 轻量 Markdown 渲染：标题（带锚点 ID）、列表、引用、图片、链接与行内样式。 */
+export default function Markdown({ text, variant = "default" }: MarkdownProps) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let index = 0;
+  let headingIdx = 0;
 
   while (index < lines.length) {
     const line = lines[index];
@@ -100,17 +140,23 @@ export default function Markdown({ text }: MarkdownProps) {
       continue;
     }
     if (line.startsWith("### ")) {
-      blocks.push(<h4 key={key}>{renderInline(line.slice(4), key)}</h4>);
+      const label = stripInlineMarkup(line.slice(4));
+      const id = label ? `md-h-${headingIdx++}` : undefined;
+      blocks.push(<h4 key={key} id={id}>{renderInline(line.slice(4), key)}</h4>);
       index += 1;
       continue;
     }
     if (line.startsWith("## ")) {
-      blocks.push(<h3 key={key}>{renderInline(line.slice(3), key)}</h3>);
+      const label = stripInlineMarkup(line.slice(3));
+      const id = label ? `md-h-${headingIdx++}` : undefined;
+      blocks.push(<h3 key={key} id={id}>{renderInline(line.slice(3), key)}</h3>);
       index += 1;
       continue;
     }
     if (line.startsWith("# ")) {
-      blocks.push(<h2 key={key}>{renderInline(line.slice(2), key)}</h2>);
+      const label = stripInlineMarkup(line.slice(2));
+      const id = label ? `md-h-${headingIdx++}` : undefined;
+      blocks.push(<h2 key={key} id={id}>{renderInline(line.slice(2), key)}</h2>);
       index += 1;
       continue;
     }
@@ -125,6 +171,15 @@ export default function Markdown({ text }: MarkdownProps) {
         const itemKey = `md-li-${index}`;
         items.push(<li key={itemKey}>{renderInline(lines[index].slice(2), itemKey)}</li>);
         index += 1;
+        // 兼容项间带单个空行的松散无序列表
+        if (
+          index < lines.length
+          && lines[index].trim().length === 0
+          && index + 1 < lines.length
+          && (lines[index + 1].startsWith("- ") || lines[index + 1].startsWith("* "))
+        ) {
+          index += 1;
+        }
       }
       blocks.push(<ul key={key} className="md-list">{items}</ul>);
       continue;
@@ -134,5 +189,9 @@ export default function Markdown({ text }: MarkdownProps) {
     index += 1;
   }
 
-  return <div className="markdown">{blocks}</div>;
+  return (
+    <div className={`markdown${variant === "article" ? " is-article" : ""}`}>
+      {blocks}
+    </div>
+  );
 }

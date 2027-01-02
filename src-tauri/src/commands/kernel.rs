@@ -53,6 +53,10 @@ pub const METHODS: &[&str] = &[
     "save_settings",
     "remove_game_root",
     "scan_java",
+    "get_java_versions",
+    "set_java_version",
+    "detect_java_runtime",
+    "install_java_runtime",
     "save_custom_sources",
     "use_data_sources",
     "test_data_source",
@@ -115,6 +119,7 @@ pub const METHODS: &[&str] = &[
     "act_mcug_friend",
     "delete_mcug_friend",
     "submit_mcug_announcement",
+    "submit_mcug_server",
     "submit_mcug_recommendation",
     "submit_mcug_quote",
 ];
@@ -261,7 +266,7 @@ mod tests {
 
     #[test]
     fn manifest_only_lists_real_methods() {
-        assert_eq!(METHODS.len(), 100);
+        assert_eq!(METHODS.len(), 105);
         assert!(
             METHODS.windows(4).any(
                 |methods| methods == ["read_avatar", "read_cape", "export_skin", "start_login"]

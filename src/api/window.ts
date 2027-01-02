@@ -1,9 +1,12 @@
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const PACK_IMPORT_WINDOW = "pack-import";
+const WINDOW_CONTROLS_STYLE_EVENT = "mcugl:window-controls-style";
+const THEME_PREFERENCE_EVENT = "mcugl:theme-preference";
 
 type WindowsWebView = EventTarget & {
   postMessageWithAdditionalObjects?: (message: string, objects: (File | FileSystemHandle)[]) => void;
@@ -76,16 +79,30 @@ export async function listenForFileDrops(onDrop: (paths: string[]) => void): Pro
 export async function openPackImportWindow(): Promise<void> {
   const existing = await WebviewWindow.getByLabel(PACK_IMPORT_WINDOW);
   if (existing) {
+    try {
+      await existing.unminimize();
+    } catch {
+      /* 未最小化时忽略 */
+    }
     await existing.setFocus();
     return;
   }
+  const customCorners = document.documentElement.dataset.windowCorners === "custom";
+  const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
+  const params = new URLSearchParams({ "pack-import": "1" });
+  if (customCorners) params.set("corners", "custom");
+
   const importer = new WebviewWindow(PACK_IMPORT_WINDOW, {
-    url: "index.html?pack-import=1",
+    url: `index.html?${params.toString()}`,
     title: "导入整合包",
-    width: 540,
-    height: 480,
+    width: 580,
+    height: 520,
+    minWidth: 460,
+    minHeight: 400,
     center: true,
-    parent: getCurrentWindow().label,
+    decorations: false,
+    skipTaskbar: false,
+    ...(customCorners && !isMac ? { transparent: true } : {}),
   });
   await new Promise<void>((resolve, reject) => {
     void importer.once("tauri://created", () => resolve()).catch(reject);
@@ -93,40 +110,92 @@ export async function openPackImportWindow(): Promise<void> {
   });
 }
 
-export type CommunitySubmitWindowKind = "announcement" | "recommendation" | "quote";
+/** 跨窗口广播标题栏三键样式切换（Windows / macOS）。 */
+export function broadcastWindowControlsStyle(style: "win" | "mac"): void {
+  if (!inTauri) return;
+  void emit(WINDOW_CONTROLS_STYLE_EVENT, style).catch(() => undefined);
+}
 
-/** 为社区投稿（公告/推荐/语录）单独开启独立窗口，避免占用启动器主界面。 */
+/** 监听来自其他窗口的标题栏三键样式变更。 */
+export async function listenWindowControlsStyle(
+  onStyle: (style: "win" | "mac") => void,
+): Promise<() => void> {
+  if (!inTauri) return () => {};
+  try {
+    return await listen<string>(WINDOW_CONTROLS_STYLE_EVENT, ({ payload }) => {
+      if (payload === "win" || payload === "mac") onStyle(payload);
+    });
+  } catch {
+    return () => {};
+  }
+}
+
+/** 跨窗口广播深浅色与主题色变更。 */
+export function broadcastThemePreference(): void {
+  if (!inTauri) return;
+  void emit(THEME_PREFERENCE_EVENT, null).catch(() => undefined);
+}
+
+/** 监听来自其他窗口的深浅色与主题色变更。 */
+export async function listenThemePreference(onChange: () => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  try {
+    return await listen(THEME_PREFERENCE_EVENT, () => onChange());
+  } catch {
+    return () => {};
+  }
+}
+
+export type CommunitySubmitWindowKind = "announcement" | "server" | "recommendation" | "quote";
+
+const COMMUNITY_SUBMIT_WINDOW = "community-submit";
+const COMMUNITY_SUBMIT_KIND_EVENT = "mcugl:community-submit-kind";
+
+/** 为社区投稿（公告/服务器/推荐/语录）开启独立无边框自绘壳层窗口；若窗口已打开则切换至对应 Tab 并聚焦。 */
 export async function openCommunitySubmitWindow(
   kind: CommunitySubmitWindowKind,
   title: string,
   onClosed?: () => void,
 ): Promise<boolean> {
   if (!inTauri) return false;
-  const label = `community-submit-${kind}`;
-  const existing = await WebviewWindow.getByLabel(label);
+  const existing = await WebviewWindow.getByLabel(COMMUNITY_SUBMIT_WINDOW);
   if (existing) {
+    try {
+      await existing.unminimize();
+    } catch {
+      /* 未最小化时忽略 */
+    }
+    try {
+      await existing.setTitle(title);
+    } catch {
+      /* 忽略标题更新异常 */
+    }
+    try {
+      await existing.emit(COMMUNITY_SUBMIT_KIND_EVENT, kind);
+    } catch {
+      /* 忽略事件派发异常 */
+    }
     await existing.setFocus();
     return true;
   }
   const theme = document.documentElement.dataset.theme ?? "";
-  const dims =
-    kind === "announcement"
-      ? { width: 580, height: 660 }
-      : kind === "recommendation"
-        ? { width: 560, height: 610 }
-        : { width: 520, height: 470 };
+  const customCorners = document.documentElement.dataset.windowCorners === "custom";
+  const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
   const params = new URLSearchParams({ "community-submit": kind });
   if (theme) params.set("theme", theme);
+  if (customCorners) params.set("corners", "custom");
 
-  const child = new WebviewWindow(label, {
+  const child = new WebviewWindow(COMMUNITY_SUBMIT_WINDOW, {
     url: `index.html?${params.toString()}`,
     title,
-    width: dims.width,
-    height: dims.height,
-    minWidth: 460,
-    minHeight: 420,
+    width: 1080,
+    height: 740,
+    minWidth: 780,
+    minHeight: 540,
     center: true,
-    parent: getCurrentWindow().label,
+    decorations: false,
+    skipTaskbar: false,
+    ...(customCorners && !isMac ? { transparent: true } : {}),
   });
   if (onClosed) {
     void child.once("tauri://destroyed", () => onClosed()).catch(() => undefined);
@@ -136,6 +205,27 @@ export async function openCommunitySubmitWindow(
     void child.once("tauri://error", ({ payload }) => reject(new Error(String(payload)))).catch(reject);
   });
   return true;
+}
+
+/** 在投稿子窗口内监听主窗口发来的 Tab 切换事件。 */
+export async function listenCommunitySubmitKind(
+  onKind: (kind: CommunitySubmitWindowKind) => void,
+): Promise<() => void> {
+  if (!inTauri) return () => {};
+  try {
+    return await getCurrentWindow().listen<string>(COMMUNITY_SUBMIT_KIND_EVENT, ({ payload }) => {
+      if (
+        payload === "announcement" ||
+        payload === "server" ||
+        payload === "recommendation" ||
+        payload === "quote"
+      ) {
+        onKind(payload);
+      }
+    });
+  } catch {
+    return () => {};
+  }
 }
 
 async function run(action: (win: ReturnType<typeof getCurrentWindow>) => Promise<void>): Promise<void> {

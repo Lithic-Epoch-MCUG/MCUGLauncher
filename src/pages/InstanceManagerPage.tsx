@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { pickFolder } from "../api/commands/pathPicker";
 import { removeGameRoot, saveSettings } from "../api/commands/settings";
 import { listAllInstances, selectInstance as selectInstanceCommand } from "../api/commands/state";
-import { AppSelect } from "../components/AppInput";
+import { AppSearchInput, AppSelect } from "../components/AppInput";
 import FadeScrollbar from "../components/FadeScrollbar";
 import SvgIcon from "../components/SvgIcon";
 import checkIcon from "../assets/icons/ui/check.svg";
@@ -853,19 +853,12 @@ export default function InstanceManagerPage({ initialInstanceId }: InstanceManag
 
         {/* 工具栏：搜索框 + 排序 + 分组方式 */}
         <div className="inst-lib-toolbar">
-          <label className="inst-lib-search">
-            <svg className="inst-lib-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="7.2" cy="7.2" r="4.6" stroke="currentColor" strokeWidth="1.5" />
-              <path d="M10.7 10.7L13.8 13.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-            <input
-              type="text"
-              className="inst-lib-search-input"
-              value={searchQuery}
-              placeholder={t("instances.searchPlaceholder", { count: instances.length })}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </label>
+          <AppSearchInput
+            className="inst-lib-search-box"
+            value={searchQuery}
+            placeholder={t("instances.searchPlaceholder", { count: instances.length })}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
 
           <div className="inst-lib-selects">
             <AppSelect

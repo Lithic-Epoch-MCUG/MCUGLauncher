@@ -1,0 +1,218 @@
+/* 设置页「语言」分区：参照 Modrinth 语言列表设计（无旗帜标识）。 */
+
+.lang-section {
+  gap: 12px;
+}
+
+.lang-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, #d97706 42%, transparent);
+  border-radius: calc(12px * var(--radius-scale));
+  background: color-mix(in srgb, #f59e0b 11%, var(--app-card));
+  color: var(--app-ink);
+}
+
+:root[data-theme="dark"] .lang-notice {
+  border-color: color-mix(in srgb, #f59e0b 36%, transparent);
+  background: color-mix(in srgb, #f59e0b 12%, var(--app-card));
+}
+
+.lang-notice-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  color: #b45309;
+}
+
+:root[data-theme="dark"] .lang-notice-icon {
+  color: #fbbf24;
+}
+
+.lang-notice-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--app-ink);
+}
+
+.lang-lead-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px;
+}
+
+.lang-lead {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--app-ink-2);
+}
+
+.lang-import-btn {
+  flex: none;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.lang-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lang-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lang-group-title {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--app-ink);
+}
+
+.lang-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lang-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: calc(11px * var(--radius-scale));
+  background: transparent;
+  color: var(--app-ink);
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.lang-row:hover {
+  background: var(--app-input-bg);
+}
+
+.lang-row:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent) 32%, transparent);
+}
+
+.lang-row.is-selected {
+  border-color: var(--app-accent);
+  background: color-mix(in srgb, var(--app-accent) 13%, var(--app-card));
+}
+
+:root[data-theme="dark"] .lang-row.is-selected {
+  background: color-mix(in srgb, var(--app-accent) 20%, var(--app-card));
+}
+
+.lang-row-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.lang-row-native {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--app-ink);
+}
+
+.lang-row-localized {
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--app-ink-3);
+}
+
+.lang-row-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.lang-row-progress {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-ink-3);
+}
+
+.lang-row-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(8px * var(--radius-scale));
+  background: transparent;
+  color: var(--app-ink-3);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.lang-row-remove:hover {
+  background: var(--app-red-bg);
+  color: var(--app-red);
+}
+
+.lang-row-remove-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.lang-radio {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--app-line-2);
+  border-radius: 50%;
+  corner-shape: round;
+  background: transparent;
+  color: #fff;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.lang-radio.is-selected {
+  border-color: var(--app-accent);
+  background: var(--app-accent);
+}
+
+.lang-radio-check {
+  width: 12px;
+  height: 12px;
+}
+
+.lang-empty {
+  padding: 28px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--app-ink-3);
+}

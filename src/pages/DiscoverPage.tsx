@@ -23,12 +23,12 @@ import { AppInput, AppSelect } from "../components/AppInput";
 import type { NavGroup } from "../components/SectionNav";
 import SplitPage from "../components/SplitPage";
 import SvgIcon from "../components/SvgIcon";
-import Markdown from "../components/Markdown";
 import Modal from "../components/Modal";
 import { useI18n } from "../i18n";
 import { useToast } from "../shell/toast";
 import { useLauncher } from "../state/launcher";
 import { useMcugAccount } from "../state/mcugAccount";
+import AnnouncementsSection from "./discover/AnnouncementsSection";
 import BookmarksSection from "./discover/BookmarksSection";
 import CommunitySubmitModal, { type CommunitySubmitKind } from "./discover/CommunitySubmitModal";
 import FriendsSection from "./discover/FriendsSection";
@@ -139,6 +139,21 @@ export default function DiscoverPage({
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
   }, [menu]);
+
+  useEffect(() => {
+    if (section !== "announcements") {
+      setAnnouncement(null);
+    }
+  }, [section]);
+
+  const openAnnouncementDetail = (item: AnnouncementInfo | null) => {
+    setAnnouncement(item);
+    if (item && section !== "announcements") {
+      onSectionChange("announcements");
+    }
+    const scroller = document.querySelector(".discover-content");
+    if (scroller) scroller.scrollTop = 0;
+  };
 
   if (!overview || !instanceCatalog || !servers || !community) {
     return (
@@ -333,7 +348,12 @@ export default function DiscoverPage({
         navLabel={t("discover.navLabel")}
         groups={navGroups}
         active={section}
-        onSelect={(key) => onSectionChange(key as DiscoverSectionKey)}
+        onSelect={(key) => {
+          if (key === "announcements" && section === "announcements") {
+            setAnnouncement(null);
+          }
+          onSectionChange(key as DiscoverSectionKey);
+        }}
         contentClassName="discover-content"
         footer={quoteCard}
       >
@@ -347,7 +367,7 @@ export default function DiscoverPage({
                 announcements={community.announcements}
                 recommendations={community.recommendations}
                 onNavigate={onSectionChange}
-                onOpenAnnouncement={setAnnouncement}
+                onOpenAnnouncement={(item) => openAnnouncementDetail(item)}
                 onLaunchServer={(server) => void openServer(server)}
                 onAddServer={() => openServerDialog()}
               />
@@ -455,38 +475,12 @@ export default function DiscoverPage({
             ) : null}
 
             {shown === "announcements" ? (
-              <section className="stack discover-section" style={{ gap: 10 }}>
-                <div className="row" style={{ gap: 8 }}>
-                  <h2 className="h2">{t("discover.sections.announcements")}</h2>
-                  <span className="spacer" />
-                  <span className="muted">{t("discover.announcements.count", { count: community.announcements.length })}</span>
-                  <button
-                    type="button"
-                    className="btn link"
-                    onClick={() => openSubmitModal("announcement")}
-                  >
-                    {t("discover.announcements.submitBtn")}
-                  </button>
-                </div>
-
-                {community.announcements.length === 0 ? (
-                  <div className="empty">{t("discover.announcements.empty")}</div>
-                ) : (
-                  community.announcements.map((item) => (
-                    <button key={item.id} type="button" className="ann-row" onClick={() => setAnnouncement(item)}>
-                      <span className="ann-title">
-                        {item.tag.length > 0 ? `[${item.tag}] ${item.title}` : item.title}
-                      </span>
-                      {item.body.length > 0 ? <span className="ann-body">{item.body}</span> : null}
-                      <span className="muted">
-                        {[item.author, item.publishedAt?.slice(0, 10) ?? "", item.imageUrl ? t("discover.announcements.hasImage") : ""]
-                          .filter((value) => value.length > 0)
-                          .join(" · ")}
-                      </span>
-                    </button>
-                  ))
-                )}
-              </section>
+              <AnnouncementsSection
+                announcements={community.announcements}
+                selected={announcement}
+                onSelect={openAnnouncementDetail}
+                onSubmitAnnouncement={() => openSubmitModal("announcement")}
+              />
             ) : null}
 
             {shown === "recommendations" ? (
@@ -606,30 +600,6 @@ export default function DiscoverPage({
             </AppSelect>
           </Field>
           {dialog.status.length > 0 ? <p className="status">{dialog.status}</p> : null}
-        </Modal>
-      ) : null}
-
-      {announcement ? (
-        <Modal
-          title={announcement.title}
-          width={640}
-          onClose={() => setAnnouncement(null)}
-          footer={(close) => (
-            <button type="button" className="btn primary" onClick={() => close()}>
-              {t("common.close")}
-            </button>
-          )}
-        >
-          <p className="muted">
-            {[announcement.tag, announcement.author, announcement.publishedAt?.slice(0, 10) ?? ""]
-              .filter((value) => value.length > 0)
-              .join(" · ")}
-          </p>
-          {announcement.imageUrl.length > 0 &&
-          !announcement.markdown.includes(announcement.imageUrl) ? (
-            <img className="announcement-image" src={announcement.imageUrl} alt="" />
-          ) : null}
-          <Markdown text={announcement.markdown.length > 0 ? announcement.markdown : announcement.body} />
         </Modal>
       ) : null}
 

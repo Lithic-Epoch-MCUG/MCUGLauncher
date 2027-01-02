@@ -10,7 +10,7 @@ import {
 } from "../../api/commands/mcugAuth";
 import navAccount from "../../assets/icons/nav/nav-account.svg";
 import refreshIcon from "../../assets/icons/ui/refresh.svg";
-import { AppInput } from "../../components/AppInput";
+import { AppSearchInput } from "../../components/AppInput";
 import SvgIcon from "../../components/SvgIcon";
 import { useI18n } from "../../i18n";
 import { useToast } from "../../shell/toast";
@@ -343,7 +343,7 @@ export default function FriendsSection() {
 
       {/* 搜索社团玩家 */}
       <div className="fr-search-bar">
-        <AppInput
+        <AppSearchInput
           value={query}
           placeholder={t("discover.friends.searchPlaceholder")}
           onChange={(event) => setQuery(event.target.value)}

@@ -29,6 +29,21 @@ export const scanJava = async (refresh = false): Promise<JavaInfo[]> => {
   return result;
 };
 
+/** 读取按 Java 主版本保存的路径映射（如 `{ "21": "...", "17": "..." }`）。 */
+export const getJavaVersions = () => call<Record<string, string>>("get_java_versions");
+
+/** 保存或清除指定 Java 主版本的路径（传入空字符串表示清除）。 */
+export const setJavaVersion = (major: number, path: string) =>
+  call<SavedInfo>("set_java_version", { major, path });
+
+/** 校验指定路径是否为有效的 Java 可执行文件。 */
+export const detectJavaRuntime = (path: string) =>
+  call<JavaInfo>("detect_java_runtime", { path });
+
+/** 从 Mojang 官方运行时源下载并安装指定主版本的 Java。 */
+export const installJavaRuntime = (major: number) =>
+  call<JavaInfo>("install_java_runtime", { major });
+
 /** 保存自定义数据源地址，可在同一次写入中启用。 */
 export const saveCustomSources = (sources: DataSourceSet, expectedRevision: number, activate = false) =>
   call<SavedInfo>("save_custom_sources", { sources, expectedRevision, activate });

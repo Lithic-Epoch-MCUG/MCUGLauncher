@@ -20,6 +20,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import checkIcon from "../assets/icons/ui/check.svg";
+import closeIcon from "../assets/icons/ui/close.svg";
+import searchIcon from "../assets/icons/ui/search.svg";
 import { usePresence } from "../shell/usePresence";
 import SvgIcon from "./SvgIcon";
 import "./AppSelect.css";
@@ -31,6 +33,42 @@ export const AppInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInp
   function AppInput(props, ref) {
     const { className, ...rest } = props;
     return <input {...rest} ref={ref} className={className ? `input ${className}` : "input"} />;
+  },
+);
+
+export interface AppSearchInputProps extends InputHTMLAttributes<HTMLInputElement> {
+  /** 提供时在输入框非空时显示右侧清空按钮。 */
+  onClear?: () => void;
+  clearLabel?: string;
+}
+
+/**
+ * 统一搜索输入框：沿用全局 .input 视觉，并在左侧统一挂载标准搜索图标。
+ */
+export const AppSearchInput = forwardRef<HTMLInputElement, AppSearchInputProps>(
+  function AppSearchInput(props, ref) {
+    const { className, onClear, clearLabel, ...rest } = props;
+    const showClear = Boolean(onClear) && String(rest.value ?? "").trim().length > 0;
+    return (
+      <div className={className ? `app-search-box ${className}` : "app-search-box"}>
+        <SvgIcon src={searchIcon} className="app-search-icon" />
+        <input
+          {...rest}
+          ref={ref}
+          className={`input app-search-input${showClear ? " has-clear" : ""}`}
+        />
+        {showClear ? (
+          <button
+            type="button"
+            className="app-search-clear"
+            aria-label={clearLabel ?? "Clear"}
+            onClick={onClear}
+          >
+            <SvgIcon src={closeIcon} className="app-search-clear-icon" />
+          </button>
+        ) : null}
+      </div>
+    );
   },
 );
 

@@ -249,6 +249,17 @@ export const getSystemInfo = (kernel: Kernel) => kernel.call("get_system_info");
 export const scanJava = (kernel: Kernel, args?: CommandArgs<"scan_java">) =>
   kernel.call("scan_java", args);
 
+export const getJavaVersions = (kernel: Kernel) => kernel.call("get_java_versions");
+
+export const setJavaVersion = (kernel: Kernel, args: CommandArgs<"set_java_version">) =>
+  kernel.call("set_java_version", args);
+
+export const detectJavaRuntime = (kernel: Kernel, args: CommandArgs<"detect_java_runtime">) =>
+  kernel.call("detect_java_runtime", args);
+
+export const installJavaRuntime = (kernel: Kernel, args: CommandArgs<"install_java_runtime">) =>
+  kernel.call("install_java_runtime", args);
+
 export const verifyKey = (kernel: Kernel, args: CommandArgs<"verify_key">) =>
   kernel.call("verify_key", args);
 
@@ -341,6 +352,11 @@ export const submitMcugAnnouncement = (
   args: CommandArgs<"submit_mcug_announcement">,
 ) => kernel.call("submit_mcug_announcement", args);
 
+export const submitMcugServer = (
+  kernel: Kernel,
+  args: CommandArgs<"submit_mcug_server">,
+) => kernel.call("submit_mcug_server", args);
+
 export const submitMcugRecommendation = (
   kernel: Kernel,
   args: CommandArgs<"submit_mcug_recommendation">,
@@ -394,6 +410,10 @@ export const METHOD_NAMES = {
   save_settings: "saveSettings",
   remove_game_root: "removeGameRoot",
   scan_java: "scanJava",
+  get_java_versions: "getJavaVersions",
+  set_java_version: "setJavaVersion",
+  detect_java_runtime: "detectJavaRuntime",
+  install_java_runtime: "installJavaRuntime",
   save_custom_sources: "saveCustomSources",
   use_data_sources: "useDataSources",
   test_data_source: "testDataSource",
@@ -456,6 +476,7 @@ export const METHOD_NAMES = {
   act_mcug_friend: "actMcugFriend",
   delete_mcug_friend: "deleteMcugFriend",
   submit_mcug_announcement: "submitMcugAnnouncement",
+  submit_mcug_server: "submitMcugServer",
   submit_mcug_recommendation: "submitMcugRecommendation",
   submit_mcug_quote: "submitMcugQuote",
 } as const satisfies Record<KernelCommand, string>;
@@ -503,6 +524,10 @@ export const METHOD_FUNCTIONS = {
   save_settings: saveSettings,
   remove_game_root: removeGameRoot,
   scan_java: scanJava,
+  get_java_versions: getJavaVersions,
+  set_java_version: setJavaVersion,
+  detect_java_runtime: detectJavaRuntime,
+  install_java_runtime: installJavaRuntime,
   save_custom_sources: saveCustomSources,
   use_data_sources: useDataSources,
   test_data_source: testDataSource,
@@ -565,6 +590,7 @@ export const METHOD_FUNCTIONS = {
   act_mcug_friend: actMcugFriend,
   delete_mcug_friend: deleteMcugFriend,
   submit_mcug_announcement: submitMcugAnnouncement,
+  submit_mcug_server: submitMcugServer,
   submit_mcug_recommendation: submitMcugRecommendation,
   submit_mcug_quote: submitMcugQuote,
 } as const satisfies Record<(typeof KERNEL_METHODS)[number], (kernel: Kernel, ...args: never[]) => Promise<unknown>>;

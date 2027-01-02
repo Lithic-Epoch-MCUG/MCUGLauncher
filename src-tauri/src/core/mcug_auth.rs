@@ -29,6 +29,7 @@ const API_FRIENDS_URL: &str = "https://api.mcug.cn/v1/friends";
 const API_FRIENDS_SEARCH_URL: &str = "https://api.mcug.cn/v1/friends/search";
 const API_FRIENDS_REQUEST_URL: &str = "https://api.mcug.cn/v1/friends/request";
 const API_ANNOUNCEMENTS_URL: &str = "https://api.mcug.cn/v1/announcements";
+const API_SERVERS_URL: &str = "https://api.mcug.cn/v1/servers";
 const API_RECOMMENDATIONS_URL: &str = "https://api.mcug.cn/v1/recommendations";
 const API_QUOTES_URL: &str = "https://api.mcug.cn/v1/quotes";
 const SITE_ORIGIN: &str = "https://www.mcug.cn";
@@ -162,6 +163,36 @@ pub struct SubmitMcugAnnouncementRequest {
     pub image_url: Option<String>,
     #[serde(default)]
     pub expires_at: Option<String>,
+    #[serde(default)]
+    pub featured: Option<bool>,
+    #[serde(default)]
+    pub publish_now: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmitMcugServerRequest {
+    pub name: String,
+    pub version: String,
+    pub summary: String,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub authentication: Option<String>,
+    #[serde(default)]
+    pub loader: Option<String>,
+    #[serde(default)]
+    pub client_info: Option<String>,
+    #[serde(default)]
+    pub download_url: Option<String>,
+    #[serde(default)]
+    pub audience: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub wiki_slug: Option<String>,
+    #[serde(default)]
+    pub run_status: Option<String>,
     #[serde(default)]
     pub publish_now: Option<bool>,
 }
@@ -1428,8 +1459,58 @@ pub(crate) async fn submit_announcement(
     let publish_now = request.publish_now.unwrap_or(false);
     if publish_now {
         payload.insert("publishNow".into(), Value::Bool(true));
+        if request.featured.unwrap_or(false) {
+            payload.insert("featured".into(), Value::Bool(true));
+        }
     }
     post_submission(config_dir, API_ANNOUNCEMENTS_URL, payload, publish_now).await
+}
+
+/// 投稿社团服务器：`POST /v1/servers`。
+pub(crate) async fn submit_server(
+    config_dir: &Path,
+    request: SubmitMcugServerRequest,
+) -> Result<McugSubmissionResult, AuthError> {
+    let name = request.name.trim();
+    if name.chars().count() < 2 {
+        return Err(AuthError::Validation(
+            "请填写至少 2 个字的服务器名称。".into(),
+        ));
+    }
+    let version = request.version.trim();
+    if version.is_empty() {
+        return Err(AuthError::Validation("请填写游戏版本。".into()));
+    }
+    let summary = request.summary.trim();
+    if summary.chars().count() < 4 {
+        return Err(AuthError::Validation(
+            "请填写至少 4 个字的玩法简介。".into(),
+        ));
+    }
+    let mut payload = Map::new();
+    payload.insert("name".into(), Value::String(name.to_owned()));
+    payload.insert("version".into(), Value::String(version.to_owned()));
+    payload.insert("summary".into(), Value::String(summary.to_owned()));
+    for (key, value) in [
+        ("address", request.address.as_deref()),
+        ("authentication", request.authentication.as_deref()),
+        ("loader", request.loader.as_deref()),
+        ("clientInfo", request.client_info.as_deref()),
+        ("downloadUrl", request.download_url.as_deref()),
+        ("audience", request.audience.as_deref()),
+        ("note", request.note.as_deref()),
+        ("wikiSlug", request.wiki_slug.as_deref()),
+        ("runStatus", request.run_status.as_deref()),
+    ] {
+        if let Some(trimmed) = value.map(str::trim).filter(|s| !s.is_empty()) {
+            payload.insert(key.into(), Value::String(trimmed.to_owned()));
+        }
+    }
+    let publish_now = request.publish_now.unwrap_or(false);
+    if publish_now {
+        payload.insert("publishNow".into(), Value::Bool(true));
+    }
+    post_submission(config_dir, API_SERVERS_URL, payload, publish_now).await
 }
 
 /// 投稿群友推荐：`POST /v1/recommendations`。
@@ -1437,16 +1518,25 @@ pub(crate) async fn submit_recommendation(
     config_dir: &Path,
     request: SubmitMcugRecommendationRequest,
 ) -> Result<McugSubmissionResult, AuthError> {
-    let kind = request.kind.trim().to_ascii_lowercase();
-    if !matches!(kind.as_str(), "server" | "material" | "shader") {
-        return Err(AuthError::Validation("请选择有效的推荐类型。".into()));
+    let raw_kind = request.kind.trim();
+    let kind = match raw_kind.to_ascii_lowercase().as_str() {
+        "server" => "服务器",
+        "material" => "资源包",
+        "shader" => "光影",
+        _ => raw_kind,
+    };
+    if !matches!(
+        kind,
+        "整合包" | "模组" | "服务器" | "光影" | "资源包" | "地图" | "其他"
+    ) {
+        return Err(AuthError::Validation("请选择有效的推荐分类。".into()));
     }
     let name = request.name.trim();
     if name.is_empty() {
         return Err(AuthError::Validation("请输入推荐名称。".into()));
     }
     let mut payload = Map::new();
-    payload.insert("type".into(), Value::String(kind));
+    payload.insert("type".into(), Value::String(kind.to_owned()));
     payload.insert("name".into(), Value::String(name.to_owned()));
     if let Some(author) = request
         .author
@@ -1511,18 +1601,20 @@ pub(crate) async fn submit_quote(
     config_dir: &Path,
     request: SubmitMcugQuoteRequest,
 ) -> Result<McugSubmissionResult, AuthError> {
-    let kind = request.kind.trim().to_ascii_lowercase();
-    if !matches!(kind.as_str(), "text" | "image") {
-        return Err(AuthError::Validation(
-            "语录类型仅支持 text 或 image。".into(),
-        ));
+    let raw_kind = request.kind.trim();
+    let kind = match raw_kind.to_ascii_lowercase().as_str() {
+        "text" | "image" => "语录",
+        _ => raw_kind,
+    };
+    if !matches!(kind, "语录" | "名场面" | "开发手记" | "社团梗" | "其他") {
+        return Err(AuthError::Validation("请选择有效的语录分类。".into()));
     }
     let text = request.text.trim();
     if text.is_empty() {
         return Err(AuthError::Validation("请输入语录内容。".into()));
     }
     let mut payload = Map::new();
-    payload.insert("type".into(), Value::String(kind));
+    payload.insert("type".into(), Value::String(kind.to_owned()));
     payload.insert("text".into(), Value::String(text.to_owned()));
     if let Some(author) = request
         .author

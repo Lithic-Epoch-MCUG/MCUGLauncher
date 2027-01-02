@@ -1,0 +1,450 @@
+/* 设置页「Java」分区：参照 Modrinth Java 管理卡片与「选择 Java 配置」弹窗。 */
+
+.java-page {
+  gap: 14px;
+}
+
+.java-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.java-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.java-slot-title {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-ink);
+}
+
+.java-slot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.java-slot-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--app-line-2);
+  border-radius: calc(10px * var(--radius-scale));
+  background: var(--app-bg);
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background-color 140ms ease;
+}
+
+.java-slot-input-wrap.is-editing {
+  border-color: var(--app-accent);
+  background: var(--app-card);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--app-accent) 16%, transparent);
+}
+
+.java-slot-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.java-slot-input[readonly] {
+  cursor: default;
+}
+
+.java-slot-input::placeholder {
+  color: var(--app-ink-3);
+}
+
+.java-slot-test {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(7px * var(--radius-scale));
+  background: transparent;
+  color: var(--app-ink-2);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.java-slot-test:hover:not(:disabled) {
+  background: var(--app-input-bg);
+  color: var(--app-ink);
+}
+
+.java-slot-test:disabled {
+  color: var(--app-ink-3);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.java-slot-test svg {
+  width: 16px;
+  height: 16px;
+}
+
+.java-slot-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.java-slot-status {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.java-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.java-status-pill.is-valid {
+  color: var(--app-green);
+}
+
+.java-status-pill.is-warn {
+  color: #d97706;
+}
+
+:root[data-theme="dark"] .java-status-pill.is-warn {
+  color: #fbbf24;
+}
+
+.java-status-pill.is-error {
+  color: var(--app-red);
+}
+
+.java-status-pill.is-checking {
+  color: var(--app-ink-3);
+}
+
+.java-status-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.java-slot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.java-install-btn {
+  height: 32px;
+  padding: 0 13px;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.java-install-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.java-detect-wrap {
+  position: relative;
+}
+
+.java-detect-split {
+  display: inline-flex;
+  align-items: stretch;
+  height: 32px;
+  border: 1px solid var(--app-line-2);
+  border-radius: calc(9px * var(--radius-scale));
+  background: var(--app-card);
+  overflow: hidden;
+}
+
+.java-detect-main,
+.java-detect-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--app-ink);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.java-detect-main {
+  gap: 6px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.java-detect-caret {
+  width: 28px;
+  padding: 0;
+  border-left: 1px solid var(--app-line-2);
+  color: var(--app-ink-2);
+}
+
+.java-detect-main:hover:not(:disabled),
+.java-detect-caret:hover:not(:disabled),
+.java-detect-caret.is-open {
+  background: var(--app-input-bg);
+  color: var(--app-ink);
+}
+
+.java-detect-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.java-detect-caret-icon {
+  width: 13px;
+  height: 13px;
+  transition: transform 140ms ease;
+}
+
+.java-detect-caret.is-open .java-detect-caret-icon {
+  transform: rotate(180deg);
+}
+
+/* 更多 Java 选项下拉菜单（安装 / 浏览 / 编辑路径） */
+.java-slot-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  min-width: 148px;
+  padding: 6px;
+  border: 1px solid var(--app-line);
+  border-radius: calc(12px * var(--radius-scale));
+  background: var(--app-card);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 14%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.java-slot-menu.is-up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+:root[data-theme="dark"] .java-slot-menu {
+  box-shadow: 0 10px 28px rgb(0 0 0 / 48%);
+}
+
+.java-slot-menu-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(8px * var(--radius-scale));
+  background: transparent;
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 100ms ease, color 100ms ease, opacity 100ms ease;
+}
+
+.java-slot-menu-action:hover:not(:disabled) {
+  background: var(--app-input-bg);
+}
+
+.java-slot-menu-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.java-slot-menu-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--app-ink-2);
+  flex: none;
+}
+
+/* 「选择 Java 配置」弹窗 */
+.java-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.java-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--app-line);
+}
+
+.java-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--app-ink);
+}
+
+.java-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--app-line);
+  border-radius: 50%;
+  corner-shape: round;
+  background: transparent;
+  color: var(--app-ink-2);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.java-modal-close:hover {
+  background: var(--app-input-bg);
+  color: var(--app-ink);
+}
+
+.java-modal-close-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.java-modal-table {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--app-line);
+  border-radius: calc(12px * var(--radius-scale));
+  background: var(--app-card);
+  overflow: hidden;
+  max-height: min(360px, 56vh);
+  overflow-y: auto;
+}
+
+.java-modal-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--app-line);
+}
+
+.java-modal-row.is-head {
+  border-top: 0;
+  background: var(--app-bg);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-ink-2);
+}
+
+.java-modal-col-ver {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.java-modal-row.is-head .java-modal-col-ver,
+.java-modal-row.is-head .java-modal-col-path,
+.java-modal-row.is-head .java-modal-col-act {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-ink-2);
+}
+
+.java-modal-col-path {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--app-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.java-modal-col-act {
+  display: inline-flex;
+  justify-content: flex-end;
+}
+
+.java-modal-pick {
+  height: 30px;
+  padding: 0 11px;
+  gap: 5px;
+  border: 1px solid var(--app-line-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.java-modal-pick.is-selected {
+  color: var(--app-ink-3);
+  background: var(--app-bg);
+  opacity: 0.78;
+}
+
+.java-modal-pick-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.java-modal-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--app-ink-3);
+}
+
+.java-modal-cancel {
+  height: 32px;
+  padding: 0 12px;
+  gap: 6px;
+  border: 1px solid var(--app-line-2);
+  font-size: 12.5px;
+}
+
+.java-modal-cancel-icon {
+  width: 14px;
+  height: 14px;
+}

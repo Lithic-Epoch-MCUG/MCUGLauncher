@@ -12,7 +12,6 @@ import modrinthIcon from "../../assets/icons/about/modrinth.jpg";
 import openaiIcon from "../../assets/icons/about/openai.png";
 import skinview3dIcon from "../../assets/icons/about/skinview3d.png";
 import tauriIcon from "../../assets/icons/about/tauri.png";
-import yushijinhunIcon from "../../assets/icons/about/yushijinhun.png";
 import fabricIcon from "../../assets/icons/loaders/fabric.svg";
 import forgeIcon from "../../assets/icons/loaders/forge.svg";
 import neoforgeIcon from "../../assets/icons/loaders/neoforge.svg";
@@ -36,12 +35,21 @@ interface CreditRowProps {
   avatar: ReactNode;
   avatarLightBg?: boolean;
   name: string;
+  nameClassName?: string;
   badge?: string;
   desc: string;
   actions?: CreditAction[];
 }
 
-function CreditRow({ avatar, avatarLightBg, name, badge, desc, actions }: CreditRowProps) {
+function CreditRow({
+  avatar,
+  avatarLightBg,
+  name,
+  nameClassName,
+  badge,
+  desc,
+  actions,
+}: CreditRowProps) {
   return (
     <div className="about-row">
       <div className={`about-avatar${avatarLightBg ? " is-light-bg" : ""}`} aria-hidden="true">
@@ -49,7 +57,9 @@ function CreditRow({ avatar, avatarLightBg, name, badge, desc, actions }: Credit
       </div>
       <div className="about-row-copy">
         <div className="about-row-head">
-          <span className="about-row-name">{name}</span>
+          <span className={`about-row-name${nameClassName ? ` ${nameClassName}` : ""}`}>
+            {name}
+          </span>
           {badge ? <span className="about-badge">{badge}</span> : null}
         </div>
         <span className="about-row-desc">{desc}</span>
@@ -216,18 +226,6 @@ export default function AboutSettings({ active }: AboutSettingsProps) {
         />
 
         <CreditRow
-          avatar={<img src={yushijinhunIcon} alt="" className="about-avatar-photo" draggable={false} />}
-          name={t("settings.about.thanks.authlibName")}
-          desc={t("settings.about.thanks.authlibDesc")}
-          actions={[
-            {
-              label: t("settings.about.thanks.authlibBtn"),
-              url: "https://github.com/yushijinhun/authlib-injector",
-            },
-          ]}
-        />
-
-        <CreditRow
           avatar={
             <span className="about-loader-grid">
               <span style={{ color: "#8b7b6b" }}>
@@ -269,7 +267,54 @@ export default function AboutSettings({ active }: AboutSettingsProps) {
         />
 
         <CreditRow
+          avatar={
+            <span className="about-emblem is-misans">
+              <span>A</span>
+              <span className="is-accent">a</span>
+            </span>
+          }
+          avatarLightBg
+          name={t("settings.about.thanks.misansName")}
+          nameClassName="is-font-misans"
+          desc={t("settings.about.thanks.misansDesc")}
+          actions={[
+            {
+              label: t("settings.about.thanks.misansBtn"),
+              url: "https://hyperos.mi.com/font/zh/",
+            },
+          ]}
+        />
+
+        <CreditRow
+          avatar={<span className="about-emblem is-maple">Aa</span>}
+          name={t("settings.about.thanks.mapleName")}
+          nameClassName="is-font-maple"
+          desc={t("settings.about.thanks.mapleDesc")}
+          actions={[
+            {
+              label: t("settings.about.thanks.mapleBtn"),
+              url: "https://github.com/subframe7536/maple-font",
+            },
+          ]}
+        />
+
+        <CreditRow
           avatar={<span className="about-emblem is-font">M7</span>}
+          name={t("settings.about.thanks.m7Name")}
+          nameClassName="is-font-m7"
+          desc={t("settings.about.thanks.m7Desc")}
+        />
+
+        <CreditRow
+          avatar={
+            <span className="about-emblem is-oss">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m18 16 4-4-4-4" />
+                <path d="m6 8-4 4 4 4" />
+                <path d="m14.5 4-5 16" />
+              </svg>
+            </span>
+          }
           name={t("settings.about.thanks.ossName")}
           desc={t("settings.about.thanks.ossDesc")}
         />

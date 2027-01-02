@@ -472,6 +472,7 @@ export default function HomePage() {
                 skin={activeSkinImage}
                 fallback={avatar?.fallback}
                 seed={activeAccount ? (resolveAccountUuid(activeAccount) ?? activeAccount.player) : playerName}
+                fit="fill"
                 className="home-avatar-img"
               />
             </button>
@@ -483,6 +484,7 @@ export default function HomePage() {
                     skin={activeSkinImage}
                     fallback={avatar?.fallback}
                     seed={activeAccount ? (resolveAccountUuid(activeAccount) ?? activeAccount.player) : playerName}
+                    fit="fill"
                     className="home-account-avatar"
                   />
                   <div className="home-account-meta">

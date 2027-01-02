@@ -167,6 +167,10 @@ export interface CommandArgsMap {
   save_settings: { patch: AppSettingsPatch; expectedRevision: number };
   remove_game_root: { root: string; expectedRevision: number };
   scan_java: { refresh?: boolean };
+  get_java_versions: undefined;
+  set_java_version: { major: number; path: string };
+  detect_java_runtime: { path: string };
+  install_java_runtime: { major: number };
   save_custom_sources: {
     sources: DataSourceSet;
     expectedRevision: number;
@@ -285,6 +289,7 @@ export interface CommandArgsMap {
   act_mcug_friend: { friendshipId: string; action: "accept" | "reject" | "block" | "unblock" };
   delete_mcug_friend: { friendshipId: string };
   submit_mcug_announcement: { request: SubmitMcugAnnouncementRequest };
+  submit_mcug_server: { request: SubmitMcugServerRequest };
   submit_mcug_recommendation: { request: SubmitMcugRecommendationRequest };
   submit_mcug_quote: { request: SubmitMcugQuoteRequest };
 
@@ -343,6 +348,10 @@ export interface CommandResultMap {
   save_settings: SavedInfo;
   remove_game_root: SavedInfo;
   scan_java: JavaInfo[];
+  get_java_versions: Record<string, string>;
+  set_java_version: SavedInfo;
+  detect_java_runtime: JavaInfo;
+  install_java_runtime: JavaInfo;
   save_custom_sources: SavedInfo;
   use_data_sources: SavedInfo;
   test_data_source: TestResultInfo;
@@ -405,6 +414,7 @@ export interface CommandResultMap {
   act_mcug_friend: SavedInfo;
   delete_mcug_friend: SavedInfo;
   submit_mcug_announcement: McugSubmissionResult;
+  submit_mcug_server: McugSubmissionResult;
   submit_mcug_recommendation: McugSubmissionResult;
   submit_mcug_quote: McugSubmissionResult;
 
@@ -502,11 +512,28 @@ export interface SubmitMcugAnnouncementRequest {
   servers?: string[];
   imageUrl?: string;
   expiresAt?: string;
+  featured?: boolean;
+  publishNow?: boolean;
+}
+
+export interface SubmitMcugServerRequest {
+  name: string;
+  version: string;
+  summary: string;
+  address?: string;
+  authentication?: string;
+  loader?: string;
+  clientInfo?: string;
+  downloadUrl?: string;
+  audience?: string;
+  note?: string;
+  wikiSlug?: string;
+  runStatus?: string;
   publishNow?: boolean;
 }
 
 export interface SubmitMcugRecommendationRequest {
-  type: "server" | "material" | "shader";
+  type: string;
   name: string;
   author?: string;
   description?: string;
@@ -518,7 +545,7 @@ export interface SubmitMcugRecommendationRequest {
 }
 
 export interface SubmitMcugQuoteRequest {
-  type: "text" | "image";
+  type: string;
   text: string;
   author?: string;
   source?: string;
@@ -530,7 +557,7 @@ export type CommandName = keyof CommandArgsMap;
 export type CommandArgs<C extends CommandName> = CommandArgsMap[C];
 export type CommandResult<C extends CommandName> = CommandResultMap[C];
 
-/** The 100 methods advertised by `mcugl.kernel/v1`, in registration order. */
+/** The 105 methods advertised by `mcugl.kernel/v1`, in registration order. */
 export const KERNEL_METHODS = [
   "get_overview",
   "get_settings",
@@ -568,6 +595,10 @@ export const KERNEL_METHODS = [
   "save_settings",
   "remove_game_root",
   "scan_java",
+  "get_java_versions",
+  "set_java_version",
+  "detect_java_runtime",
+  "install_java_runtime",
   "save_custom_sources",
   "use_data_sources",
   "test_data_source",
@@ -630,6 +661,7 @@ export const KERNEL_METHODS = [
   "act_mcug_friend",
   "delete_mcug_friend",
   "submit_mcug_announcement",
+  "submit_mcug_server",
   "submit_mcug_recommendation",
   "submit_mcug_quote",
 ] as const satisfies readonly (keyof CommandArgsMap)[];

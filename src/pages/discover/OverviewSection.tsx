@@ -251,9 +251,12 @@ export default function OverviewSection({
                 >
                   <span className="ov-event-dot" aria-hidden="true" />
                   <span className="ov-event-copy">
+                    {item.publishedAt ? (
+                      <span className="ov-event-date">{item.publishedAt.slice(0, 10)}</span>
+                    ) : null}
                     <span className="ov-event-title">{item.title}</span>
                     <span className="ov-event-sub">
-                      {item.body || item.publishedAt?.slice(0, 10) || item.author}
+                      {item.body || item.author}
                     </span>
                   </span>
                 </button>

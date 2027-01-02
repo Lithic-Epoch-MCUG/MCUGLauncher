@@ -1,0 +1,400 @@
+/* Word 风格 Tiptap 富文本编辑器：1:1 复刻 MCUG-Website RichMarkdownEditor.tsx，完整适配深浅色。 */
+
+.rme-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rme-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: calc(14px * var(--radius-scale));
+  background: color-mix(in srgb, var(--submit-tonal) 94%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.rme-toolbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.rme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(8px * var(--radius-scale));
+  background: transparent;
+  color: var(--app-ink-2);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.rme-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--app-ink) 6%, transparent);
+  color: var(--app-ink);
+}
+
+.rme-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.rme-btn.is-active {
+  background: var(--submit-surface);
+  color: var(--mcug-blue);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
+}
+
+:root[data-theme="dark"] .rme-btn.is-active {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+}
+
+.rme-btn.is-image-btn {
+  width: auto;
+  gap: 5px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-ink);
+}
+
+.rme-ico {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.rme-ico-sm {
+  width: 12.5px;
+  height: 12.5px;
+  flex: none;
+}
+
+.rme-ico-accent {
+  color: var(--mcug-blue);
+}
+
+.rme-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: color-mix(in srgb, var(--app-ink) 12%, transparent);
+}
+
+.rme-source-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--app-ink-2);
+}
+
+.rme-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: calc(11px * var(--radius-scale));
+  background: var(--submit-surface);
+}
+
+.rme-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(8px * var(--radius-scale));
+  background: transparent;
+  color: var(--app-ink-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.rme-mode-btn:hover {
+  color: var(--app-ink);
+}
+
+.rme-mode-btn.is-active {
+  background: var(--submit-tonal);
+  color: var(--app-ink);
+  font-weight: 600;
+}
+
+/* ---------- 轻量行内浮条（链接 / 插图） ---------- */
+
+.rme-popover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: calc(12px * var(--radius-scale));
+  background: var(--submit-tonal);
+}
+
+.rme-popover-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(8px * var(--radius-scale));
+  background: var(--submit-surface);
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.rme-popover-input.is-alt {
+  flex: 0 1 150px;
+}
+
+.rme-popover-input::placeholder {
+  color: var(--app-ink-3);
+}
+
+.rme-popover-btn {
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: calc(8px * var(--radius-scale));
+  background: var(--submit-surface);
+  color: var(--app-ink-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.rme-popover-btn:hover {
+  background: var(--submit-tonal-hover);
+  color: var(--app-ink);
+}
+
+.rme-popover-btn.is-primary {
+  background: var(--mcug-blue);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.rme-popover-btn.is-primary:hover {
+  background: var(--mcug-blue-hover);
+  color: #ffffff;
+}
+
+.rme-popover-btn.is-danger {
+  color: var(--mcug-red);
+}
+
+/* ---------- 可视化 WYSIWYG 排版（对齐官网 prose-neutral） ---------- */
+
+.rme-visual-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rme-tiptap {
+  min-height: 360px;
+  padding: 6px 4px;
+  color: var(--app-ink);
+  font-size: 14.5px;
+  line-height: 1.8;
+  outline: none;
+  word-break: break-word;
+}
+
+.rme-tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: color-mix(in srgb, var(--app-ink) 32%, transparent);
+  pointer-events: none;
+}
+
+.rme-tiptap > *:first-child {
+  margin-top: 0;
+}
+
+.rme-tiptap p {
+  margin: 0.55em 0;
+}
+
+.rme-tiptap h2 {
+  margin: 1.15em 0 0.45em;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--app-ink);
+}
+
+.rme-tiptap h3 {
+  margin: 1em 0 0.4em;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--app-ink);
+}
+
+.rme-tiptap h4 {
+  margin: 0.9em 0 0.35em;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--app-ink);
+}
+
+.rme-tiptap ul,
+.rme-tiptap ol {
+  margin: 0.55em 0;
+  padding-left: 1.5em;
+}
+
+.rme-tiptap ul {
+  list-style-type: disc;
+}
+
+.rme-tiptap ol {
+  list-style-type: decimal;
+}
+
+.rme-tiptap li {
+  margin: 0.25em 0;
+}
+
+.rme-tiptap li p {
+  margin: 0;
+}
+
+.rme-tiptap blockquote {
+  margin: 0.75em 0;
+  padding: 6px 14px;
+  border-left: 3px solid var(--mcug-blue);
+  border-radius: 0 calc(8px * var(--radius-scale)) calc(8px * var(--radius-scale)) 0;
+  background: color-mix(in srgb, var(--mcug-blue) 5%, transparent);
+  color: var(--app-ink-2);
+}
+
+.rme-tiptap code {
+  padding: 1.5px 5px;
+  border-radius: calc(5px * var(--radius-scale));
+  background: color-mix(in srgb, var(--app-ink) 7%, transparent);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  font-weight: 500;
+  color: var(--app-ink);
+}
+
+.rme-tiptap pre {
+  margin: 0.8em 0;
+  padding: 12px 14px;
+  border-radius: calc(12px * var(--radius-scale));
+  background: var(--submit-tonal);
+  overflow-x: auto;
+}
+
+.rme-tiptap pre code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.6;
+  font-weight: 400;
+}
+
+.rme-tiptap hr {
+  margin: 1.2em 0;
+  border: 0;
+  border-top: 1px solid var(--app-line);
+}
+
+.rme-tiptap .rme-link,
+.rme-tiptap a {
+  color: var(--mcug-blue);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.rme-tiptap .rme-inline-img,
+.rme-tiptap img {
+  display: block;
+  max-width: 100%;
+  margin: 12px 0;
+  border-radius: calc(12px * var(--radius-scale));
+}
+
+.rme-foot-visual {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--app-ink-3);
+}
+
+/* ---------- Markdown 源码模式 ---------- */
+
+.rme-source-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rme-source-textarea {
+  width: 100%;
+  min-height: 360px;
+  padding: 16px;
+  border: 0;
+  border-radius: calc(16px * var(--radius-scale));
+  background: var(--submit-tonal);
+  color: var(--app-ink);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.7;
+  resize: vertical;
+  outline: none;
+}
+
+.rme-source-textarea::placeholder {
+  color: var(--app-ink-3);
+}
+
+.rme-foot-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+  font-size: 11.5px;
+  color: var(--app-ink-3);
+}

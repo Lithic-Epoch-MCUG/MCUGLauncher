@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { confirmPack, previewPack } from "../api/commands/content";
 import { pickFile, pickFolder } from "../api/commands/pathPicker";
-import { listenForFileDrops, mainWindowAcceptsPackDrops } from "../api/window";
+import { appWindow, listenForFileDrops, mainWindowAcceptsPackDrops } from "../api/window";
+import appLogo from "../assets/icons/app-logo.png";
 import { AppInput } from "../components/AppInput";
 import Modal from "../components/Modal";
 import { useI18n } from "../i18n";
 import type { PackPreviewInfo } from "../types/launcher";
 import { useToast } from "./toast";
+import { useWindowChrome, WindowControls, windowDragProps } from "./WindowControls";
 import "./PackImport.css";
 
 interface PackImportProps {
@@ -182,7 +184,7 @@ export default function PackImport({ open, onOpenChange, standalone, onQueued }:
   );
 
   if (standalone) {
-    return <main className="pack-import-window"><h2>{t("packImport.title")}</h2>{content}</main>;
+    return <main className="pack-import-window">{content}</main>;
   }
   return open ? (
     <Modal
@@ -197,6 +199,57 @@ export default function PackImport({ open, onOpenChange, standalone, onQueued }:
 }
 
 export function PackImportWindow() {
+  const { t } = useI18n();
+  const { style: windowControlsStyle, maximized, focused: windowFocused } = useWindowChrome();
   const [open, setOpen] = useState(true);
-  return <PackImport open={open} onOpenChange={setOpen} standalone />;
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("corners") === "custom") {
+      document.documentElement.dataset.windowCorners = "custom";
+    }
+  }, []);
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) {
+      void appWindow.close();
+    }
+  };
+
+  return (
+    <div className="shell pack-import-shell">
+      <header className={`shell-topbar${windowControlsStyle === "mac" ? " is-mac-controls" : ""}`}>
+        {windowControlsStyle === "mac" ? (
+          <>
+            <WindowControls style="mac" maximized={maximized} focused={windowFocused} />
+            <span className="pack-import-topbar-title" {...windowDragProps}>
+              {t("packImport.title")}
+            </span>
+          </>
+        ) : (
+          <div className="pack-import-topbar-brand" {...windowDragProps}>
+            <img className="shell-brand-icon" src={appLogo} alt="" aria-hidden="true" draggable={false} />
+            <span className="pack-import-topbar-title">{t("packImport.title")}</span>
+          </div>
+        )}
+
+        <div className="shell-drag-region" {...windowDragProps} />
+
+        <div className="shell-topbar-actions">
+          {windowControlsStyle === "mac" ? (
+            <div className="shell-brand is-mac-right" {...windowDragProps}>
+              <img className="shell-brand-icon" src={appLogo} alt="" aria-hidden="true" draggable={false} />
+            </div>
+          ) : (
+            <WindowControls style="win" maximized={maximized} focused={windowFocused} />
+          )}
+        </div>
+      </header>
+
+      <div className="pack-import-stage">
+        <PackImport open={open} onOpenChange={handleOpenChange} standalone />
+      </div>
+    </div>
+  );
 }
